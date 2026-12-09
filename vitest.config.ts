@@ -19,10 +19,19 @@ const WORKSPACE_SOURCE_ALIAS = {
   ),
 };
 
+/**
+ * Hands vite's oxc transform the root tsconfig that includes the test files, so
+ * its lookup never walks past the repo root into an enclosing checkout.
+ */
+const TEST_TSCONFIG = fileURLToPath(
+  new URL('./tsconfig.eslint.json', import.meta.url)
+);
+
 export default defineConfig({
   test: {
     projects: [
       {
+        tsconfig: TEST_TSCONFIG,
         resolve: { alias: WORKSPACE_SOURCE_ALIAS },
         test: {
           name: 'node',
@@ -33,6 +42,7 @@ export default defineConfig({
       },
       {
         plugins: [react()],
+        tsconfig: TEST_TSCONFIG,
         resolve: { alias: WORKSPACE_SOURCE_ALIAS },
         test: {
           name: 'dom',
