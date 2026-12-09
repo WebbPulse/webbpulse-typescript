@@ -10,6 +10,21 @@ import {
 
 const BASE = 'https://api.example.test';
 
+/**
+ * Asserts that a value is an instance of a class and returns it narrowed.
+ *
+ * @param value - The value under test, typically a caught rejection.
+ * @param ctor - The class it must be an instance of.
+ * @returns The value, typed as an instance of `ctor`.
+ * @throws Error when the value is not an instance of `ctor`.
+ */
+function instanceOf<E>(value: unknown, ctor: new (...args: never[]) => E): E {
+  if (!(value instanceof ctor)) {
+    throw new Error(`Expected an instance of ${ctor.name}.`);
+  }
+  return value;
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-12-09T12:00:00Z'));
@@ -198,7 +213,7 @@ describe('rateLimit', () => {
       .catch((thrown: unknown) => thrown);
 
     expect(error).toBeInstanceOf(ApiError);
-    expect((error as ApiError).status).toBe(429);
+    expect(instanceOf(error, ApiError).status).toBe(429);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -245,7 +260,7 @@ describe('rateLimit', () => {
       .post('/api/auth/mfa/verify', { code: '000000' }, {})
       .catch((thrown: unknown) => thrown);
 
-    expect((error as ApiError).status).toBe(429);
+    expect(instanceOf(error, ApiError).status).toBe(429);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -260,7 +275,7 @@ describe('rateLimit', () => {
       .get('/x')
       .catch((thrown: unknown) => thrown);
 
-    expect((error as ApiError).status).toBe(429);
+    expect(instanceOf(error, ApiError).status).toBe(429);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -274,7 +289,7 @@ describe('rateLimit', () => {
       .post('/items', { name: 'a' })
       .catch((thrown: unknown) => thrown);
 
-    expect((error as ApiError).status).toBe(429);
+    expect(instanceOf(error, ApiError).status).toBe(429);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -373,7 +388,7 @@ describe('rateLimit', () => {
 
     const error = await client.get('/x').catch((thrown: unknown) => thrown);
 
-    expect((error as ApiError).status).toBe(429);
+    expect(instanceOf(error, ApiError).status).toBe(429);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

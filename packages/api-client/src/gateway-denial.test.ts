@@ -6,13 +6,28 @@ import {
   type AuthTokenProvider,
 } from './client.js';
 import {
+  ApiError,
   GatewayDenialError,
   isGatewayDenial,
   isGatewayDenialBody,
 } from './errors.js';
-import type { ApiError } from './errors.js';
 
 const BASE = 'https://api.example.test';
+
+/**
+ * Asserts that a value is an instance of a class and returns it narrowed.
+ *
+ * @param value - The value under test, typically a caught rejection.
+ * @param ctor - The class it must be an instance of.
+ * @returns The value, typed as an instance of `ctor`.
+ * @throws Error when the value is not an instance of `ctor`.
+ */
+function instanceOf<E>(value: unknown, ctor: new (...args: never[]) => E): E {
+  if (!(value instanceof ctor)) {
+    throw new Error(`Expected an instance of ${ctor.name}.`);
+  }
+  return value;
+}
 
 /**
  * The bare denial an API Gateway authorizer answers with.
@@ -159,9 +174,9 @@ describe('treatGatewayDenialAsUnauthorized', () => {
 
     expect(error).toBeInstanceOf(GatewayDenialError);
     expect(isGatewayDenial(error)).toBe(true);
-    expect((error as GatewayDenialError).status).toBe(401);
-    expect((error as GatewayDenialError).gatewayStatus).toBe(403);
-    expect((error as GatewayDenialError).isUnauthorized).toBe(true);
+    expect(instanceOf(error, GatewayDenialError).status).toBe(401);
+    expect(instanceOf(error, GatewayDenialError).gatewayStatus).toBe(403);
+    expect(instanceOf(error, GatewayDenialError).isUnauthorized).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(auth.refresh).toHaveBeenCalledTimes(1);
     expect(onUnauthorized).toHaveBeenCalledWith(error);
@@ -196,7 +211,7 @@ describe('treatGatewayDenialAsUnauthorized', () => {
       .get('/items')
       .catch((thrown: unknown) => thrown);
 
-    expect((error as ApiError).status).toBe(403);
+    expect(instanceOf(error, ApiError).status).toBe(403);
     expect(isGatewayDenial(error)).toBe(false);
     expect(auth.refresh).not.toHaveBeenCalled();
   });
@@ -208,7 +223,7 @@ describe('treatGatewayDenialAsUnauthorized', () => {
       .get('/items')
       .catch((thrown: unknown) => thrown);
 
-    expect((error as ApiError).status).toBe(403);
+    expect(instanceOf(error, ApiError).status).toBe(403);
     expect(isGatewayDenial(error)).toBe(false);
   });
 
@@ -225,7 +240,7 @@ describe('treatGatewayDenialAsUnauthorized', () => {
       .get('/items')
       .catch((thrown: unknown) => thrown);
 
-    expect((error as ApiError).status).toBe(403);
+    expect(instanceOf(error, ApiError).status).toBe(403);
     expect(auth.refresh).not.toHaveBeenCalled();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
