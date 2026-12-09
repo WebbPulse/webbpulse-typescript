@@ -1,6 +1,6 @@
 {
   "name": "@webbpulse/billing",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Plan picker, billing status, usage meters and Stripe session buttons for multi-tenant WebbPulse frontends.",
   "license": "UNLICENSED",
   "type": "module",
@@ -41,7 +41,7 @@
   },
   "dependencies": {
     "@webbpulse/api-client": "^0.24.0",
-    "@webbpulse/tenancy": "^0.1.0"
+    "@webbpulse/tenancy": "^0.2.0"
   },
   "peerDependencies": {
     "react": "^18.0.0 || ^19.0.0"
