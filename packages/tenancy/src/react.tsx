@@ -1,6 +1,6 @@
 /**
  * React bindings: the current org in context, switching between the user's
- * orgs, and rendering gated on permissions. A separate entry point so the core
+ * orgs, rendering gated on permissions, and the org deletion dialog. A separate entry point so the core
  * stays framework free.
  */
 
@@ -13,10 +13,16 @@ import {
   useMemo,
   useState,
   type ChangeEvent,
+  type FormEvent,
   type ReactElement,
   type ReactNode,
 } from 'react';
 
+import {
+  deleteOrg,
+  ERASURE_COMMITMENT,
+  type OrgDeletionReceipt,
+} from './deletion.js';
 import { fetchMyOrgs, isOrgId, type OrgId, type OrgSummary } from './orgs.js';
 import { canInOrg, type OrgPermission, type OrgRole } from './roles.js';
 
@@ -366,5 +372,167 @@ export function OrgSwitcher({
         </button>
       )}
     </div>
+  );
+}
+
+/** Props for {@link DeleteOrgDialog}. */
+export interface DeleteOrgDialogProps {
+  /** The org to delete. */
+  org: OrgSummary;
+  /** Called with the validated receipt once the org is deleted. */
+  onDeleted: (receipt: OrgDeletionReceipt) => void;
+  /** The heading. Defaults to `Delete organization`. */
+  title?: ReactNode;
+  /** The instruction above the slug input. Defaults to `Type <slug> to confirm.` */
+  confirmPrompt?: (slug: string) => ReactNode;
+  /** The slug input's accessible name. Defaults to `Organization slug`. */
+  confirmInputLabel?: string;
+  /** The delete button's content. Defaults to `Delete organization`. */
+  deleteLabel?: ReactNode;
+  /** The delete button's content while the request runs. Defaults to `Deleting…`. */
+  deletingLabel?: ReactNode;
+  /** Shown when the request fails. Defaults to `The organization could not be deleted.` */
+  errorMessage?: ReactNode;
+  /** Renders the receipt once the org is deleted. Defaults to both timestamps. */
+  renderReceipt?: (receipt: OrgDeletionReceipt) => ReactNode;
+  /** A class on the wrapping element. */
+  className?: string;
+}
+
+type DeletionState =
+  | { phase: 'confirming' }
+  | { phase: 'deleting' }
+  | { phase: 'failed' }
+  | { phase: 'deleted'; receipt: OrgDeletionReceipt };
+
+/**
+ * The default confirmation instruction.
+ *
+ * @param slug - The org's slug.
+ * @returns The instruction text.
+ */
+function defaultConfirmPrompt(slug: string): ReactNode {
+  return `Type ${slug} to confirm.`;
+}
+
+/**
+ * The default receipt view.
+ *
+ * @param receipt - The validated receipt.
+ * @returns Both timestamps, as the API sent them.
+ */
+function defaultRenderReceipt(receipt: OrgDeletionReceipt): ReactNode {
+  return (
+    <dl>
+      <dt>Key shredded at</dt>
+      <dd>
+        <time dateTime={receipt.shreddedAt}>{receipt.shreddedAt}</time>
+      </dd>
+      <dt>Unrecoverable by</dt>
+      <dd>
+        <time dateTime={receipt.unrecoverableBy}>
+          {receipt.unrecoverableBy}
+        </time>
+      </dd>
+    </dl>
+  );
+}
+
+/**
+ * Deletes an org after the user types its slug, stating
+ * {@link ERASURE_COMMITMENT} first and showing the receipt after. Renders
+ * nothing unless the user holds `org:delete` in the org. Must sit inside an
+ * {@link OrgProvider}, whose client it uses. Unstyled: products place it in
+ * their own modal and style it through `className` and the
+ * `data-delete-org-dialog` attribute.
+ *
+ * @param props - See {@link DeleteOrgDialogProps}.
+ * @returns The dialog, or nothing without `org:delete`.
+ * @throws Error outside an {@link OrgProvider}.
+ */
+export function DeleteOrgDialog({
+  org,
+  onDeleted,
+  title = 'Delete organization',
+  confirmPrompt = defaultConfirmPrompt,
+  confirmInputLabel = 'Organization slug',
+  deleteLabel = 'Delete organization',
+  deletingLabel = 'Deleting…',
+  errorMessage = 'The organization could not be deleted.',
+  renderReceipt = defaultRenderReceipt,
+  className,
+}: DeleteOrgDialogProps): ReactElement | null {
+  const client = useOrgClient();
+  const allowed = usePermission('org:delete', org.orgId);
+  const [typed, setTyped] = useState('');
+  const [state, setState] = useState<DeletionState>({ phase: 'confirming' });
+  const confirmed = typed === org.slug;
+
+  const onChange = useCallback((event: ChangeEvent<HTMLInputElement>) => {
+    setTyped(event.target.value);
+  }, []);
+
+  const onSubmit = useCallback(
+    (event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      if (!confirmed || state.phase === 'deleting') {
+        return;
+      }
+      setState({ phase: 'deleting' });
+      deleteOrg(client, org.orgId).then(
+        (receipt) => {
+          setState({ phase: 'deleted', receipt });
+          onDeleted(receipt);
+        },
+        () => {
+          setState({ phase: 'failed' });
+        }
+      );
+    },
+    [client, confirmed, onDeleted, org.orgId, state.phase]
+  );
+
+  if (state.phase === 'deleted') {
+    return (
+      <section
+        data-delete-org-dialog=""
+        data-phase="deleted"
+        className={className}
+      >
+        <h2>{title}</h2>
+        <p>{ERASURE_COMMITMENT}</p>
+        {renderReceipt(state.receipt)}
+      </section>
+    );
+  }
+  if (!allowed) {
+    return null;
+  }
+  const deleting = state.phase === 'deleting';
+  return (
+    <section
+      data-delete-org-dialog=""
+      data-phase={state.phase}
+      className={className}
+    >
+      <h2>{title}</h2>
+      <p>{ERASURE_COMMITMENT}</p>
+      <form onSubmit={onSubmit}>
+        <label>
+          {confirmPrompt(org.slug)}
+          <input
+            aria-label={confirmInputLabel}
+            autoComplete="off"
+            value={typed}
+            onChange={onChange}
+            disabled={deleting}
+          />
+        </label>
+        <button type="submit" disabled={!confirmed || deleting}>
+          {deleting ? deletingLabel : deleteLabel}
+        </button>
+      </form>
+      {state.phase === 'failed' ? <p role="alert">{errorMessage}</p> : null}
+    </section>
   );
 }

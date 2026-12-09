@@ -9,9 +9,11 @@ import {
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { parseOrgId } from './orgs.js';
+import { ERASURE_COMMITMENT, type OrgDeletionReceipt } from './deletion.js';
+import { parseOrgId, parseOrgSummary } from './orgs.js';
 import {
   DEFAULT_ORG_STORAGE_KEY,
+  DeleteOrgDialog,
   OrgProvider,
   OrgSwitcher,
   RequirePermission,
@@ -407,5 +409,223 @@ describe('OrgSwitcher', () => {
     );
     fireEvent.click(await screen.findByRole('button', { name: 'Add' }));
     expect(onCreateOrg).toHaveBeenCalledTimes(1);
+  });
+});
+
+const RECEIPT = {
+  org_id: ACME_ID,
+  shredded_at: '2026-12-09T10:00:00Z',
+  unrecoverable_by: '2027-01-08T10:00:00Z',
+};
+
+/**
+ * Builds a JSON response.
+ *
+ * @param body - The body to serialise.
+ * @param status - The HTTP status.
+ * @returns The response.
+ */
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+/**
+ * An API client that serves one org list on GET and answers DELETE with the
+ * given response.
+ *
+ * @param orgs - The org list for `GET /me/orgs`.
+ * @param deletion - The response to `DELETE /orgs/{org_id}`.
+ * @returns The client and its fetch mock.
+ */
+function clientDeleting(
+  orgs: unknown[],
+  deletion: () => Promise<Response>
+): { client: ApiClient; fetchMock: ReturnType<typeof vi.fn> } {
+  const fetchMock = vi.fn(
+    (_input: string | URL | Request, init?: RequestInit) =>
+      init?.method === 'DELETE'
+        ? deletion()
+        : Promise.resolve(jsonResponse(orgs))
+  );
+  return {
+    client: createApiClient({
+      baseUrl: 'https://api.example.test',
+      fetch: fetchMock,
+      retries: 0,
+    }),
+    fetchMock,
+  };
+}
+
+/**
+ * Counts the DELETE calls a fetch mock received.
+ *
+ * @param fetchMock - The mock.
+ * @returns The number of DELETE calls.
+ */
+function deleteCalls(fetchMock: ReturnType<typeof vi.fn>): number {
+  return fetchMock.mock.calls.filter((call: unknown[]) => {
+    const init: unknown = call[1];
+    return (
+      typeof init === 'object' &&
+      init !== null &&
+      'method' in init &&
+      init.method === 'DELETE'
+    );
+  }).length;
+}
+
+describe('DeleteOrgDialog', () => {
+  const acme = parseOrgSummary(wireOrg(ACME_ID, 'Acme', 'owner'));
+
+  it.each(['admin', 'billing', 'member', 'viewer'] as const)(
+    'renders nothing for a %s',
+    async (role) => {
+      const { client } = clientDeleting([wireOrg(ACME_ID, 'Acme', role)], () =>
+        Promise.resolve(jsonResponse(RECEIPT))
+      );
+      render(
+        <OrgProvider client={client}>
+          <span>ready</span>
+          <DeleteOrgDialog
+            org={parseOrgSummary(wireOrg(ACME_ID, 'Acme', role))}
+            onDeleted={vi.fn()}
+          />
+        </OrgProvider>
+      );
+      await screen.findByText('ready');
+      expect(screen.queryByText(ERASURE_COMMITMENT)).toBeNull();
+      expect(screen.queryByRole('button')).toBeNull();
+    }
+  );
+
+  it('renders nothing for an org already being deleted', async () => {
+    const { client } = clientDeleting(
+      [
+        wireOrg(GLOBEX_ID, 'Globex', 'owner'),
+        wireOrg(ACME_ID, 'Acme', 'owner', 'deleting'),
+      ],
+      () => Promise.resolve(jsonResponse(RECEIPT))
+    );
+    render(
+      <OrgProvider client={client}>
+        <span>ready</span>
+        <DeleteOrgDialog
+          org={parseOrgSummary(wireOrg(ACME_ID, 'Acme', 'owner', 'deleting'))}
+          onDeleted={vi.fn()}
+        />
+      </OrgProvider>
+    );
+    await screen.findByText('ready');
+    expect(screen.queryByText(ERASURE_COMMITMENT)).toBeNull();
+  });
+
+  it('shows the commitment and enables delete only once the slug matches', async () => {
+    const { client, fetchMock } = clientDeleting(
+      [wireOrg(ACME_ID, 'Acme', 'owner')],
+      () => Promise.resolve(jsonResponse(RECEIPT))
+    );
+    render(
+      <OrgProvider client={client}>
+        <DeleteOrgDialog org={acme} onDeleted={vi.fn()} />
+      </OrgProvider>
+    );
+    expect(await screen.findByText(ERASURE_COMMITMENT)).toBeTruthy();
+    expect(screen.getByText('Type acme to confirm.')).toBeTruthy();
+    const button = screen.getByRole('button', { name: 'Delete organization' });
+    const input = screen.getByLabelText('Organization slug');
+    expect(button).toHaveProperty('disabled', true);
+    fireEvent.change(input, { target: { value: 'Acme' } });
+    expect(button).toHaveProperty('disabled', true);
+    fireEvent.submit(button);
+    expect(deleteCalls(fetchMock)).toBe(0);
+    fireEvent.change(input, { target: { value: 'acme' } });
+    expect(button).toHaveProperty('disabled', false);
+  });
+
+  it('deletes the org and shows the receipt', async () => {
+    const onDeleted = vi.fn<(receipt: OrgDeletionReceipt) => void>();
+    const { client, fetchMock } = clientDeleting(
+      [wireOrg(ACME_ID, 'Acme', 'owner')],
+      () => Promise.resolve(jsonResponse(RECEIPT))
+    );
+    render(
+      <OrgProvider client={client}>
+        <DeleteOrgDialog org={acme} onDeleted={onDeleted} />
+      </OrgProvider>
+    );
+    fireEvent.change(await screen.findByLabelText('Organization slug'), {
+      target: { value: 'acme' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Delete organization' })
+    );
+    expect(await screen.findByText(RECEIPT.unrecoverable_by)).toBeTruthy();
+    expect(screen.getByText(RECEIPT.shredded_at)).toBeTruthy();
+    expect(screen.getByText(ERASURE_COMMITMENT)).toBeTruthy();
+    expect(onDeleted).toHaveBeenCalledWith({
+      orgId: ACME_ID,
+      shreddedAt: RECEIPT.shredded_at,
+      unrecoverableBy: RECEIPT.unrecoverable_by,
+    });
+    expect(deleteCalls(fetchMock)).toBe(1);
+    const deleteUrl: unknown = fetchMock.mock.calls
+      .map((call: unknown[]) => call[0])
+      .at(-1);
+    expect(deleteUrl).toBe(`https://api.example.test/orgs/${ACME_ID}`);
+  });
+
+  it('uses overridden strings and receipt rendering', async () => {
+    const { client } = clientDeleting([wireOrg(ACME_ID, 'Acme', 'owner')], () =>
+      Promise.resolve(jsonResponse(RECEIPT))
+    );
+    render(
+      <OrgProvider client={client}>
+        <DeleteOrgDialog
+          org={acme}
+          onDeleted={vi.fn()}
+          title="Remove workspace"
+          confirmPrompt={(slug) => `Enter ${slug}`}
+          confirmInputLabel="Workspace slug"
+          deleteLabel="Remove"
+          renderReceipt={(receipt) => <span>gone {receipt.orgId}</span>}
+        />
+      </OrgProvider>
+    );
+    expect(await screen.findByText('Remove workspace')).toBeTruthy();
+    expect(screen.getByText('Enter acme')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Workspace slug'), {
+      target: { value: 'acme' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(await screen.findByText(`gone ${ACME_ID}`)).toBeTruthy();
+  });
+
+  it('shows the error message when the API refuses, and keeps the form', async () => {
+    const onDeleted = vi.fn();
+    const { client } = clientDeleting([wireOrg(ACME_ID, 'Acme', 'owner')], () =>
+      Promise.resolve(jsonResponse({ detail: 'forbidden' }, 403))
+    );
+    render(
+      <OrgProvider client={client}>
+        <DeleteOrgDialog org={acme} onDeleted={onDeleted} />
+      </OrgProvider>
+    );
+    fireEvent.change(await screen.findByLabelText('Organization slug'), {
+      target: { value: 'acme' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Delete organization' })
+    );
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'The organization could not be deleted.'
+    );
+    expect(onDeleted).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole('button', { name: 'Delete organization' })
+    ).toHaveProperty('disabled', false);
   });
 });

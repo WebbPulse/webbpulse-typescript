@@ -80,7 +80,7 @@ export function parseOrgId(value: string): OrgId {
  * @param value - The value to check.
  * @returns True for a non-null, non-array object.
  */
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 

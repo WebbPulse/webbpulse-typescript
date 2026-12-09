@@ -1,5 +1,11 @@
 # @webbpulse/tenancy
 
+## 0.2.0
+
+### Minor Changes
+
+- 2402954: Org deletion (PLAT-315): the public `ERASURE_COMMITMENT`, the `OrgDeletionReceipt` type with its boundary validator `parseOrgDeletionReceipt`, `deleteOrg(client, orgId)` for `DELETE /orgs/{org_id}`, and `DeleteOrgDialog` in `@webbpulse/tenancy/react`, which renders only for `org:delete`, requires typing the org slug, states the commitment and then shows the receipt.
+
 ## 0.1.0
 
 ### Minor Changes

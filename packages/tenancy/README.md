@@ -67,3 +67,38 @@ one becomes current.
 user's orgs by id. `useOrgClient()` returns the provider's API client, which
 `@webbpulse/billing` uses for its org-scoped calls. `OrgSwitcher` is an
 unstyled select, marked `data-org-switcher`.
+
+## Org deletion
+
+`ERASURE_COMMITMENT` is the public promise every product shows before an org
+is deleted, word for word: "Deleted org data is permanently unrecoverable
+within 30 days of deletion." Do not reword it per product.
+
+`deleteOrg(client, orgId)` sends `DELETE /orgs/{org_id}`, which needs
+`org:delete`, and validates the body with `parseOrgDeletionReceipt`. The
+receipt maps the snake case wire shape to `OrgDeletionReceipt`: `orgId`,
+`shreddedAt` (when the org's key was shredded) and `unrecoverableBy` (when the
+data is gone everywhere), both ISO 8601 strings. A body outside the contract
+throws `TenancyResponseError`.
+
+```tsx
+import { DeleteOrgDialog, useOrg } from '@webbpulse/tenancy/react';
+
+const { org, refresh } = useOrg();
+
+<Modal>
+  <DeleteOrgDialog org={org} onDeleted={(receipt) => audit(receipt)} />
+  <button onClick={refresh}>Done</button>
+</Modal>;
+```
+
+`DeleteOrgDialog` renders nothing unless the user holds `org:delete` in the
+org, so an org already being deleted shows nothing either. It states
+`ERASURE_COMMITMENT`, enables its delete button only once the user types the
+org's slug exactly, and after deletion shows the receipt in place of the form
+and calls `onDeleted`. It does not refresh the org list itself, so the receipt
+stays on screen until the product calls `useOrg().refresh()`. It is unstyled
+and marked `data-delete-org-dialog` with a `data-phase` of `confirming`,
+`deleting`, `failed` or `deleted`. Every string has a default that can be
+overridden: `title`, `confirmPrompt(slug)`, `confirmInputLabel`,
+`deleteLabel`, `deletingLabel`, `errorMessage`, and `renderReceipt(receipt)`.
