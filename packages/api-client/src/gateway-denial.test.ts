@@ -179,6 +179,43 @@ describe('treatGatewayDenialAsUnauthorized', () => {
     expect(instanceOf(error, GatewayDenialError).isUnauthorized).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(auth.refresh).toHaveBeenCalledTimes(1);
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    expect(onUnauthorized).toHaveBeenCalledWith(error);
+  });
+
+  it('does not call onUnauthorized when the replay after a denial succeeds', async () => {
+    const auth = stubAuth('fresh');
+    const onUnauthorized = vi.fn();
+    const fetchMock = sequence([
+      () => gatewayDenial(),
+      () => jsonResponse({ ok: true }),
+    ]);
+
+    const result = await mappingClient(fetchMock, {
+      auth: auth.provider,
+      onUnauthorized,
+    }).get('/items');
+
+    expect(result.data).toEqual({ ok: true });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(onUnauthorized).toHaveBeenCalledTimes(0);
+  });
+
+  it('calls onUnauthorized once with the denial when the refresh fails', async () => {
+    const auth = stubAuth(null);
+    const onUnauthorized = vi.fn();
+    const fetchMock = sequence([() => gatewayDenial()]);
+
+    const error = await mappingClient(fetchMock, {
+      auth: auth.provider,
+      onUnauthorized,
+    })
+      .get('/items')
+      .catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(GatewayDenialError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
     expect(onUnauthorized).toHaveBeenCalledWith(error);
   });
 

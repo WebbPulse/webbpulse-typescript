@@ -212,6 +212,101 @@ describe('401 refresh and replay', () => {
   });
 });
 
+describe('onUnauthorized reports only the final outcome', () => {
+  it('is not called when the refresh and replay recover a 401', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(unauthorized())
+      .mockResolvedValueOnce(jsonResponse({ ok: true }));
+    const auth = stubAuth({ tokens: ['expired', 'fresh'] });
+    const onUnauthorized = vi.fn();
+    const client = clientWith(fetchMock, { auth, onUnauthorized });
+
+    await expect(client.get('/widgets')).resolves.toMatchObject({
+      data: { ok: true },
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(onUnauthorized).toHaveBeenCalledTimes(0);
+  });
+
+  it('is called once with the replay error when the replay is still a 401', async () => {
+    const fetchMock = vi.fn(() => Promise.resolve(unauthorized()));
+    const auth = stubAuth({ tokens: ['expired', 'fresh'] });
+    const onUnauthorized = vi.fn();
+    const client = clientWith(fetchMock, { auth, onUnauthorized });
+
+    const error = await client
+      .get('/widgets')
+      .catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    expect(onUnauthorized).toHaveBeenCalledWith(error);
+  });
+
+  it('is called once with the original error when the refresh fails', async () => {
+    const fetchMock = vi.fn(() => Promise.resolve(unauthorized()));
+    const auth = stubAuth({ tokens: ['expired', null] });
+    const onUnauthorized = vi.fn();
+    const client = clientWith(fetchMock, { auth, onUnauthorized });
+
+    const error = await client
+      .get('/widgets')
+      .catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(auth.refreshCalls).toBe(1);
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    expect(onUnauthorized).toHaveBeenCalledWith(error);
+  });
+
+  it('is called once when the call opts out of the replay', async () => {
+    const fetchMock = vi.fn(() => Promise.resolve(unauthorized()));
+    const auth = stubAuth({ tokens: ['expired', 'fresh'] });
+    const onUnauthorized = vi.fn();
+    const client = clientWith(fetchMock, { auth, onUnauthorized });
+
+    await expect(
+      client.post('/api/auth/login', {}, { skipAuthRetry: true })
+    ).rejects.toBeInstanceOf(ApiError);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(auth.refreshCalls).toBe(0);
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+
+  it('is called once when no auth provider is configured', async () => {
+    const fetchMock = vi.fn(() => Promise.resolve(unauthorized()));
+    const onUnauthorized = vi.fn();
+    const client = clientWith(fetchMock, { onUnauthorized });
+
+    const error = await client
+      .get('/widgets')
+      .catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    expect(onUnauthorized).toHaveBeenCalledWith(error);
+  });
+
+  it('is not called for a 401 the call reads as a refusal', async () => {
+    const fetchMock = vi.fn(() => Promise.resolve(unauthorized()));
+    const auth = stubAuth({ tokens: ['expired', 'fresh'] });
+    const onUnauthorized = vi.fn();
+    const client = clientWith(fetchMock, { auth, onUnauthorized });
+
+    await expect(
+      client.post('/x', {}, { skipUnauthorizedHandling: true })
+    ).rejects.toBeInstanceOf(ApiError);
+
+    expect(onUnauthorized).toHaveBeenCalledTimes(0);
+  });
+});
+
 describe('concurrent 401s', () => {
   it('trigger exactly one refresh across every in-flight request', async () => {
     const seen: string[] = [];
