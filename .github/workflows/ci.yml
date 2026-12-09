@@ -36,6 +36,12 @@ jobs:
     permissions:
       contents: read
 
+  dependency-pins:
+    name: Dependency pins
+    uses: WebbPulse/.github/.github/workflows/dependency-pins.yml@v3
+    permissions:
+      contents: read
+
   changeset:
     name: changeset
     if: github.event_name == 'pull_request'
@@ -77,7 +83,7 @@ jobs:
     name: all-checks-passed
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [typescript, workflow-lint, changeset]
+    needs: [typescript, workflow-lint, dependency-pins, changeset]
     if: always()
     steps:
       - name: Fail unless every upstream job succeeded or was skipped
