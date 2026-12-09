@@ -1,0 +1,51 @@
+{
+  "source": {
+    "package": "webbpulse",
+    "tag": "v0.123.0",
+    "module": "webbpulse.tenancy.core"
+  },
+  "org_roles": ["owner", "admin", "billing", "member", "viewer"],
+  "org_permissions": [
+    "org:read",
+    "org:manage",
+    "org:delete",
+    "members:read",
+    "members:manage",
+    "billing:read",
+    "billing:manage",
+    "data:read",
+    "data:write"
+  ],
+  "org_statuses": ["pending", "active", "suspended", "deleting", "deleted"],
+  "role_permissions": {
+    "owner": [
+      "org:read",
+      "org:manage",
+      "org:delete",
+      "members:read",
+      "members:manage",
+      "billing:read",
+      "billing:manage",
+      "data:read",
+      "data:write"
+    ],
+    "admin": [
+      "org:read",
+      "org:manage",
+      "members:read",
+      "members:manage",
+      "billing:read",
+      "data:read",
+      "data:write"
+    ],
+    "billing": ["org:read", "members:read", "billing:read", "billing:manage"],
+    "member": [
+      "org:read",
+      "members:read",
+      "billing:read",
+      "data:read",
+      "data:write"
+    ],
+    "viewer": ["org:read", "members:read", "data:read"]
+  }
+}

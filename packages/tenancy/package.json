@@ -1,6 +1,6 @@
 {
   "name": "@webbpulse/tenancy",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Org context, org switching and permission gated rendering for multi-tenant WebbPulse frontends.",
   "license": "UNLICENSED",
   "type": "module",
