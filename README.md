@@ -55,8 +55,11 @@ the applications import them rather than keeping local copies:
   pages, headless, so each application keeps its own markup and copy.
 - **The OAuth provider list** is `useOAuthProviders` in
   `@webbpulse/discovery/react`.
+- **The theme preference** is `@webbpulse/app-shell/theme`: the stored light,
+  dark or system choice, the `data-theme` attribute, cross-tab sync and the
+  pre-paint boot script. Each application keeps its own colours and toggle.
 
-Deliberately not shared: theme, tokens and the UI kits; the toast host; each
+Deliberately not shared: theme tokens, colours and the UI kits; the toast host; each
 application's domain API surface; and the route guards, while the two
 applications remain on different `react-router-dom` majors. Whether call sites
 throw and catch `ApiError` or read `{ data, error }` through
