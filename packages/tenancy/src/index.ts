@@ -1,6 +1,6 @@
 /**
  * The shared tenancy contract for WebbPulse frontends: org ids, the org list,
- * and the role and permission matrix. Framework free; the React bindings live
+ * the role and permission matrix, and org deletion. Framework free; the React bindings live
  * in `@webbpulse/tenancy/react`.
  */
 
@@ -31,3 +31,9 @@ export {
   type OrgId,
   type OrgSummary,
 } from './orgs.js';
+export {
+  deleteOrg,
+  ERASURE_COMMITMENT,
+  parseOrgDeletionReceipt,
+  type OrgDeletionReceipt,
+} from './deletion.js';
