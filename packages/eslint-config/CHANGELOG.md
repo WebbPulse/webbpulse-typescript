@@ -1,5 +1,11 @@
 # @webbpulse/eslint-config
 
+## 0.13.1
+
+### Patch Changes
+
+- aac7059: Raise the typescript-eslint dependency floor to ^8.75.0, which pulls in minimatch 11.0.12 and clears GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4.
+
 ## 0.13.0
 
 - Lockstep version bump. No change to this package.
