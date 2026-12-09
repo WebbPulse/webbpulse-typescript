@@ -17,6 +17,12 @@ const WORKSPACE_SOURCE_ALIAS = {
   '@webbpulse/auth': fileURLToPath(
     new URL('./packages/auth/src/index.ts', import.meta.url)
   ),
+  '@webbpulse/tenancy/react': fileURLToPath(
+    new URL('./packages/tenancy/src/react.tsx', import.meta.url)
+  ),
+  '@webbpulse/tenancy': fileURLToPath(
+    new URL('./packages/tenancy/src/index.ts', import.meta.url)
+  ),
 };
 
 /**

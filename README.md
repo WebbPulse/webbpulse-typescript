@@ -15,6 +15,7 @@ problem rather than two.
 | [`@webbpulse/config`](packages/config)               | Validated accessors over `import.meta.env`.                  |
 | [`@webbpulse/discovery`](packages/discovery)         | What a deployment of the identity service can do.            |
 | [`@webbpulse/qrcode`](packages/qrcode)               | Dependency free byte mode QR encoder.                        |
+| [`@webbpulse/tenancy`](packages/tenancy)             | Org context, org switching and permission gated rendering.   |
 | [`@webbpulse/eslint-config`](packages/eslint-config) | Shared flat ESLint configurations, and the Prettier options. |
 | [`@webbpulse/tsconfig`](packages/tsconfig)           | Shared compiler configurations.                              |
 

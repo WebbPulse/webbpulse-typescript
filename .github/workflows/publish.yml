@@ -76,6 +76,7 @@ jobs:
       matrix:
         package:
           - auth
+          - tenancy
     uses: WebbPulse/.github/.github/workflows/codeartifact-publish-npm.yml@v3
     permissions:
       id-token: write
