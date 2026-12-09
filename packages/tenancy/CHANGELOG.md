@@ -1,5 +1,11 @@
 # @webbpulse/tenancy
 
+## 0.2.3
+
+### Patch Changes
+
+- 0d9c15c: Lock `SUSPENDED_ORG_PERMISSIONS` and `canInOrg` to `webbpulse.tenancy.core` 0.125.0 with a parity test over every role, status and permission.
+
 ## 0.2.2
 
 ### Patch Changes
