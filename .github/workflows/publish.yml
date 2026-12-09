@@ -46,6 +46,7 @@ jobs:
           - api-client
           - config
           - qrcode
+          - app-shell
     uses: WebbPulse/.github/.github/workflows/codeartifact-publish-npm.yml@v3
     permissions:
       id-token: write

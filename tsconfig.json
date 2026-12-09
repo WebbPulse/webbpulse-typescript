@@ -6,6 +6,7 @@
     { "path": "./packages/config" },
     { "path": "./packages/auth" },
     { "path": "./packages/qrcode" },
-    { "path": "./packages/discovery" }
+    { "path": "./packages/discovery" },
+    { "path": "./packages/app-shell" }
   ]
 }
