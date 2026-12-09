@@ -165,6 +165,9 @@ export function installChunkRecovery(
   options: ChunkReloadOptions = {}
 ): () => void {
   if (typeof window === 'undefined') return () => undefined;
+  /**
+   * Starts one reload for the failed preload.
+   */
   const onPreloadError = (): void => {
     reloadOnceForChunkError(options);
   };

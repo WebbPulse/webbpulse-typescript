@@ -59,6 +59,11 @@ export function lazyWithRecovery<P extends object>(
   let loaded: ComponentType<P> | undefined;
   let pending: Promise<ComponentType<P>> | undefined;
 
+  /**
+   * Loads the chunk once, forgetting a failed attempt so the next call retries.
+   *
+   * @returns The loaded component.
+   */
   const fetchComponent = (): Promise<ComponentType<P>> => {
     pending ??= load().then(
       (module) => {
@@ -73,6 +78,11 @@ export function lazyWithRecovery<P extends object>(
     return pending;
   };
 
+  /**
+   * Builds a fresh `React.lazy` that reloads for a chunk error and replaces itself after any other failure.
+   *
+   * @returns The lazy component.
+   */
   const makeDeferred = (): LazyExoticComponent<ComponentType<P>> =>
     lazy(async () => {
       try {
