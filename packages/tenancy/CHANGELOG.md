@@ -1,5 +1,11 @@
 # @webbpulse/tenancy
 
+## 0.2.2
+
+### Patch Changes
+
+- 0f4ed2a: Bind the role-matrix parity test to `webbpulse.tenancy.core` from webbpulse v0.123.0, with a script that regenerates the fixture from any webbpulse-python tag. No runtime change.
+
 ## 0.2.1
 
 ### Patch Changes
