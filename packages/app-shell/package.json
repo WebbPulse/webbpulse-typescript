@@ -1,7 +1,7 @@
 {
   "name": "@webbpulse/app-shell",
-  "version": "0.0.0",
-  "description": "Stale chunk recovery, recoverable lazy routes and a headless error boundary for WebbPulse Vite applications.",
+  "version": "0.1.0",
+  "description": "Stale chunk recovery, recoverable lazy routes, a headless error boundary and a theme store for WebbPulse Vite applications.",
   "license": "UNLICENSED",
   "type": "module",
   "repository": {
@@ -28,6 +28,11 @@
       "@webbpulse/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./theme": {
+      "@webbpulse/source": "./src/theme.ts",
+      "types": "./dist/theme.d.ts",
+      "import": "./dist/theme.js"
     }
   },
   "scripts": {

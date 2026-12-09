@@ -82,3 +82,61 @@ again, or reloads the page when a chunk failed. Changing `resetKey` clears the
 error, so navigating away from a broken page recovers. The boundary never
 renders the error's message itself; what the user sees is the application's
 choice.
+
+## Theme
+
+`@webbpulse/app-shell/theme` holds one persisted `system`, `light` or `dark`
+preference, built on `useSyncExternalStore`. Tokens and colours stay with each
+application.
+
+```ts
+import {
+  createThemeStore,
+  themeBootScript,
+  useTheme,
+} from '@webbpulse/app-shell/theme';
+
+const themeOptions = {
+  storageKey: 'standupless-theme',
+  defaultPreference: 'dark',
+  themeColor: { light: '#ffffff', dark: '#141518' },
+  modes: ['dark', 'light', 'system'],
+} as const;
+
+export const themeStore = createThemeStore(themeOptions);
+
+function ThemeToggle() {
+  const { preference, resolved, toggle } = useTheme(themeStore);
+  return <button onClick={toggle}>{preference}</button>;
+}
+```
+
+`createThemeStore(options)` takes:
+
+- `storageKey`: the localStorage key. Keep each product's existing key so saved
+  choices survive the move.
+- `defaultPreference`: what a browser with nothing stored gets.
+- `themeColor`: the `<meta name="theme-color">` content for each resolved
+  theme; left alone when omitted.
+- `modes`: the preferences `toggle` steps through, in order, default
+  `['light', 'dark']`. From a preference not in the list, such as a `system`
+  default, `toggle` moves to the opposite of what is showing.
+- `attribute`: the attribute written on `<html>`, default `data-theme`.
+- `serverResolved`: what `system` resolves to where there is no `window`,
+  default `light`.
+
+The store writes the resolved theme, never `system`, to the attribute, so a
+stylesheet needs only light and dark rules. A `system` preference follows
+`prefers-color-scheme` as it changes, other tabs follow a change through the
+`storage` event, and a storage that refuses the write keeps the choice in
+memory for this page. `apply()` paints the current snapshot, for the first
+render.
+
+`useTheme(store)` returns `{ preference, resolved, setPreference, toggle }`. A
+server and a hydrating render read `getServerSnapshot()`, which is the default
+preference resolved with `serverResolved`, so prerendered markup matches.
+
+`themeBootScript(options)` returns an inline script body for `<head>` that
+paints the stored theme before the bundle loads, with the same rules as the
+store built from the same options. Its values are escaped for an inline
+`<script>`.

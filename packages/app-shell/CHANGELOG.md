@@ -1,0 +1,8 @@
+# @webbpulse/app-shell
+
+## 0.1.0
+
+### Minor Changes
+
+- 6d63c50: First release of `@webbpulse/app-shell`: `isChunkLoadError`, `reloadOnceForChunkError`, `joinChunkReload`, `installChunkRecovery`, `lazyWithRecovery` with `preload()`, and a headless `ErrorBoundary` with a `fallback` render prop, `resetKey` and `onError`, hoisted from Standupless, CarModPicker and Portfolio (PLAT-159).
+- ee81cfb: Add the `@webbpulse/app-shell/theme` entry: `createThemeStore`, `useTheme` and `themeBootScript`, a persisted system, light or dark preference on `useSyncExternalStore` with cross-tab sync, `prefers-color-scheme`, the theme-color meta and an SSR snapshot, hoisted from Standupless, Portfolio and Terraform (PLAT-160).
