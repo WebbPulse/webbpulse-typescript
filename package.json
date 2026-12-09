@@ -37,7 +37,7 @@
     "globals": "^16.5.0",
     "jsdom": "^26.1.0",
     "prettier": "^3.6.2",
-    "tsup": "^8.5.0",
+    "tsup": "^9.0.0",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.70.0",
     "vitest": "^4.1.11"
