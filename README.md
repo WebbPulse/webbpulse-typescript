@@ -11,6 +11,7 @@ problem rather than two.
 | ---------------------------------------------------- | ------------------------------------------------------------ |
 | [`@webbpulse/api-client`](packages/api-client)       | Typed fetch client, with polling hooks in its own entry.     |
 | [`@webbpulse/app-shell`](packages/app-shell)         | Stale chunk recovery, lazy routes and an error boundary.     |
+| [`@webbpulse/billing`](packages/billing)             | Plan picker, billing status, usage meters, Stripe buttons.   |
 | [`@webbpulse/auth`](packages/auth)                   | Identity client, with React and panel hooks in own entries.  |
 | [`@webbpulse/config`](packages/config)               | Validated accessors over `import.meta.env`.                  |
 | [`@webbpulse/discovery`](packages/discovery)         | What a deployment of the identity service can do.            |
