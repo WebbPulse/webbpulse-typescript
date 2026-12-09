@@ -253,7 +253,7 @@ describe('the client on a step-up challenge', () => {
     const response = await client.post('/x', {});
     expect(response.data).toEqual({ ok: true });
     expect(auth.refreshSpy).toHaveBeenCalledTimes(1);
-    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    expect(onUnauthorized).toHaveBeenCalledTimes(0);
   });
 
   it('surfaces a step-up challenge met on the replay after a refresh', async () => {
@@ -354,6 +354,6 @@ describe('skipUnauthorizedHandling', () => {
     await client.post('/api/auth/step-up', {}).catch(() => undefined);
 
     expect(auth.refreshSpy).toHaveBeenCalledTimes(1);
-    expect(onUnauthorized).toHaveBeenCalledTimes(2);
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
   });
 });

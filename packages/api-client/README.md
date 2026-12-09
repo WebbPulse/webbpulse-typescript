@@ -61,6 +61,13 @@ on `@webbpulse/auth` and anything satisfying those two methods will do.
   nothing happened that a replay would repeat.
 - **`refresh()` returning `null` means the session is gone.** The original 401
   is thrown and there is no replay.
+- **`onUnauthorized` hears the final outcome only, exactly once per request.**
+  It is called with the 401 or `GatewayDenialError` the request finally throws:
+  the replay's, when the replay is still refused, or the original one when no
+  replay happens because there is no `auth`, `refresh()` returned `null`, the
+  call set `skipAuthRetry`, or the caller aborted. A 401 that the refresh and
+  replay recover from is never reported, so a consumer can end the session
+  there without second-guessing an ordinary expired token.
 - **Concurrency is the auth client's problem, not this one's.** Ten parallel
   requests taking a 401 together call `refresh()` ten times, and the auth
   client's single flight collapses that into one rotation. Any other provider
@@ -73,7 +80,8 @@ on `@webbpulse/auth` and anything satisfying those two methods will do.
 
 `auth` takes precedence over `getAuthToken`, which stays for an application that
 has not adopted the auth client yet. With no `auth` configured the behaviour is
-exactly what it was before, `onUnauthorized` included.
+exactly what it was before: one attempt, with a 401 reported to
+`onUnauthorized` once.
 
 ## Step-up challenges
 
@@ -636,8 +644,10 @@ const client = createApiClient({
   this set, that exact body on a request that sent a bearer token throws a
   `GatewayDenialError` whose `status` is 401, so the refresh and replay run.
   A backend 403 carries the WebbPulse envelope and passes through untouched.
-  A denial that survives the replay, such as an access gate's own cookies
-  expiring, reaches `onUnauthorized` as a `GatewayDenialError` too; check
+  A denial that the refresh and replay recover from never reaches
+  `onUnauthorized`. One that survives them, such as an access gate's own
+  cookies expiring, or one with no replay because the refresh found no
+  session, reaches it once as a `GatewayDenialError`; check
   `isGatewayDenial(error)` there to send the page to the gate's sign-in rather
   than ending the session.
 

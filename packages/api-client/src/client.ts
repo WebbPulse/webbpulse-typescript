@@ -173,8 +173,11 @@ export interface ApiClientOptions {
   /** Called with a token the API rotated in via a response header. */
   onTokenRefresh?: (token: string) => void;
   /**
-   * Called for every 401 that means the session is gone, so the auth layer can
-   * clear it. A {@link StepUpRequiredError} is not reported: the token is good.
+   * Called at most once per request, with the unauthorized error the request
+   * finally throws, so the auth layer can clear a session that is gone. A 401
+   * or {@link GatewayDenialError} that a refresh and replay recover from is
+   * not reported. A {@link StepUpRequiredError} is not reported either: the
+   * token is good.
    */
   onUnauthorized?: (error: ApiError) => void;
   /** Generates a request id. Defaults to `crypto.randomUUID`. */
@@ -381,16 +384,53 @@ export class ApiClient {
   }
 
   /**
-   * Sends a request, refreshing and replaying once on a 401. This wrapper has
-   * no loop of its own and calls `requestOnce` at most twice, so exactly once
-   * is a property of the control flow rather than a counter. A
-   * {@link StepUpRequiredError} is thrown straight through: a refresh keeps
-   * `auth_time`, so a replay would only earn the same answer.
+   * Sends a request, refreshing and replaying once on a 401, and reports the
+   * final unauthorized outcome, if any, to `onUnauthorized` exactly once.
+   *
+   * @param method - The HTTP method.
+   * @param path - The path, resolved against the base URL.
+   * @param options - Per-call options.
+   * @returns The response.
+   * @throws {@link ApiError} for a failed response, after any refresh and
+   * replay; a network or timeout error when the transport gives up.
    */
   async request<T = unknown>(
     method: string,
     path: string,
     options: RequestOptions = {}
+  ): Promise<ApiResponse<T>> {
+    try {
+      return await this.requestWithAuthRetry<T>(method, path, options);
+    } catch (error) {
+      if (
+        error instanceof ApiError &&
+        error.isUnauthorized &&
+        options.skipUnauthorizedHandling !== true
+      ) {
+        this.options.onUnauthorized?.(error);
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Sends a request, refreshing and replaying once on a 401. This wrapper has
+   * no loop of its own and calls `requestOnce` at most twice, so exactly once
+   * is a property of the control flow rather than a counter. A
+   * {@link StepUpRequiredError} is thrown straight through: a refresh keeps
+   * `auth_time`, so a replay would only earn the same answer.
+   *
+   * @param method - The HTTP method.
+   * @param path - The path, resolved against the base URL.
+   * @param options - Per-call options.
+   * @returns The response of the first attempt or of the replay.
+   * @throws {@link ApiError} from the replay, or the original error when no
+   * refresh and replay is possible.
+   */
+  private async requestWithAuthRetry<T = unknown>(
+    method: string,
+    path: string,
+    options: RequestOptions
   ): Promise<ApiResponse<T>> {
     const auth = this.options.auth;
     if (
@@ -788,12 +828,6 @@ export class ApiClient {
             );
       if (response.status === 429 && this.options.rateLimit !== undefined) {
         rateLimitHints.set(apiError, rateLimitWaitMs(response.headers));
-      }
-      if (
-        apiError.isUnauthorized &&
-        options.skipUnauthorizedHandling !== true
-      ) {
-        this.options.onUnauthorized?.(apiError);
       }
       throw apiError;
     }
