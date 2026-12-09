@@ -2,10 +2,23 @@ import {
   ApiError,
   ApiNetworkError,
   ApiTimeoutError,
+  GatewayDenialError,
   StepUpRequiredError,
   apiErrorFromResponse,
+  bodyErrorCode,
+  isGatewayDenialBody,
   retryAfterFromHeaders,
 } from './errors.js';
+import {
+  DEFAULT_PASS_THROUGH_CODES,
+  fetchShared,
+  forgetSharedReads,
+  policyGeneration,
+  rateLimitWaitMs,
+  sharedReadKey,
+  type RateLimitOptions,
+  type SharedReadsOptions,
+} from './fetch-policies.js';
 import {
   reportNetworkFailure,
   reportNetworkSuccess,
@@ -118,8 +131,33 @@ export interface ApiClientOptions {
    * Ceiling in milliseconds on a wait taken from a `Retry-After` header.
    * Defaults to 5000. A longer `Retry-After` is not waited out at all: the
    * `ApiError` is thrown so the caller can surface it instead of stalling.
+   * Ignored when `rateLimit` is set, whose `maxWaitMs` caps every wait.
+   *
+   * @deprecated Set `rateLimit` instead. Removed in the next major version.
    */
   retryAfterMaxMs?: number;
+  /**
+   * Shares identical GETs: a read already in flight hands its answer to every
+   * caller asking for the same request, and a successful answer is reused for
+   * `freshMs`. Any write, from any client, empties the reuse window. Off when
+   * undefined or false. {@link clearSharedReads} forgets every shared read.
+   */
+  shareReads?: SharedReadsOptions | false;
+  /**
+   * Waits out a 429 inside the retry loop, reading the wait from
+   * `Retry-After`, `RateLimit-Reset`, `X-RateLimit-Reset` or the `RateLimit`
+   * field's `t=`, and passing a lockout such as `TOO_MANY_ATTEMPTS` straight
+   * through. Unset, a 429 is retried like any other transient status: for
+   * idempotent methods only, waiting on `Retry-After` up to `retryAfterMaxMs`.
+   */
+  rateLimit?: RateLimitOptions;
+  /**
+   * Reads an API Gateway authorizer's bare `{"message":"Forbidden"}` 403 on a
+   * bearer request as a 401, throwing a {@link GatewayDenialError}, so the
+   * refresh and replay run. For an API behind an HTTP API JWT or Lambda
+   * authorizer. Defaults to false.
+   */
+  treatGatewayDenialAsUnauthorized?: boolean;
   /**
    * Returns an auth token to send as a bearer header. Synchronous by design:
    * a promise here would stringify into a `Bearer [object Promise]` header,
@@ -164,6 +202,33 @@ const CONDITIONAL_HEADERS = ['if-none-match', 'if-modified-since'];
  * example after a username change.
  */
 const NEW_TOKEN_HEADER = 'x-new-access-token';
+
+/** Header carrying the retry count, sent from the second attempt on. */
+const RETRY_ATTEMPT_HEADER = 'x-retry-attempt';
+
+/** Headers that differ per request without changing the answer. */
+const UNSHARED_HEADERS: ReadonlySet<string> = new Set([
+  REQUEST_ID_HEADER,
+  RETRY_ATTEMPT_HEADER,
+]);
+
+/** Default first fallback wait for a 429 that names no reset. */
+const RATE_LIMIT_BASE_WAIT_MS = 1000;
+
+/**
+ * The wait each 429 named, read off its headers when `rateLimit` is set. Kept
+ * beside the error rather than on it, since `ApiError` does not hold headers.
+ */
+const rateLimitHints = new WeakMap<ApiError, number | null>();
+
+/**
+ * Pause state shared by a client and the domain clients made from it. A pause
+ * stamped with an older {@link policyGeneration} has been lifted.
+ */
+interface ClientState {
+  pausedUntil: number;
+  generation: number;
+}
 
 function defaultRequestId(): string {
   if (
@@ -263,6 +328,7 @@ export class ApiClient {
   private readonly options: ApiClientOptions;
   private readonly fetchImpl: typeof globalThis.fetch;
   private readonly probe: ReachabilityProbe | undefined;
+  private state: ClientState = { pausedUntil: 0, generation: 0 };
 
   constructor(options: ApiClientOptions) {
     this.options = options;
@@ -306,10 +372,12 @@ export class ApiClient {
    */
   createDomainClient(prefix: string): ApiClient {
     const normalisedPrefix = prefix === '' ? '' : joinUrl('', prefix);
-    return new ApiClient({
+    const domain = new ApiClient({
       ...this.options,
       baseUrl: `${this.baseUrl}${normalisedPrefix}`,
     });
+    domain.state = this.state;
+    return domain;
   }
 
   /**
@@ -358,9 +426,11 @@ export class ApiClient {
   }
 
   /**
-   * One logical request, including the transport level retries: network
-   * errors, timeouts, 429s and 5xx on idempotent methods only. A 401 is never
-   * retried here, since the same expired token gets the same answer.
+   * One logical request, including every retry: network errors, timeouts and
+   * 5xx on idempotent methods, and 429s under the `rateLimit` policy when it
+   * is set. A 401 is never retried here, since the same expired token gets the
+   * same answer. The two budgets are counted separately within this one loop,
+   * so no request is retried by two policies in series.
    */
   private async requestOnce<T = unknown>(
     method: string,
@@ -375,11 +445,20 @@ export class ApiClient {
       ? (options.retries ?? this.options.retries ?? 2)
       : 0;
     const baseDelay = this.options.retryBaseDelayMs ?? 250;
-    const retryAfterMaxMs = this.options.retryAfterMaxMs ?? 5000;
+    const rateLimit = this.options.rateLimit;
+    const retryAfterMaxMs =
+      rateLimit === undefined
+        ? (this.options.retryAfterMaxMs ?? 5000)
+        : rateLimit.maxWaitMs;
     const requestId = options.requestId ?? this.requestIdFactory()();
 
-    let lastError: unknown;
-    for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    let transportRetries = 0;
+    let rateLimitRetries = 0;
+    for (let attempt = 0; ; attempt += 1) {
+      const pause = this.pauseRemaining();
+      if (pause > 0) {
+        await sleep(pause, options.signal);
+      }
       try {
         return await this.attempt<T>(
           upperMethod,
@@ -389,13 +468,38 @@ export class ApiClient {
           attempt
         );
       } catch (error) {
-        lastError = error;
-        const retriable =
-          attempt < maxRetries && this.isRetriable(error, options.signal);
-        if (!retriable) {
+        if (
+          rateLimit !== undefined &&
+          error instanceof ApiError &&
+          error.status === 429
+        ) {
+          const wait = this.rateLimitWait(
+            error,
+            rateLimit,
+            upperMethod,
+            rateLimitRetries,
+            options.signal
+          );
+          if (wait === undefined) {
+            throw error;
+          }
+          rateLimitRetries += 1;
+          if (rateLimit.pauseAll === true) {
+            this.pauseFor(wait);
+          } else {
+            await sleep(wait, options.signal);
+          }
+          continue;
+        }
+        if (
+          transportRetries >= maxRetries ||
+          !this.isRetriable(error, options.signal)
+        ) {
           throw error;
         }
         const retryAfterMs = retryAfterDelayMs(error);
+        const ceiling = baseDelay * 2 ** transportRetries;
+        transportRetries += 1;
         if (retryAfterMs !== undefined) {
           if (retryAfterMs > retryAfterMaxMs) {
             throw error;
@@ -403,11 +507,117 @@ export class ApiClient {
           await sleep(retryAfterMs, options.signal);
           continue;
         }
-        const ceiling = baseDelay * 2 ** attempt;
         await sleep(Math.random() * ceiling, options.signal);
       }
     }
-    throw lastError;
+  }
+
+  /**
+   * How long to wait out a 429 before replaying it, or undefined when it goes
+   * to the caller: a lockout code, a write the policy does not replay, a spent
+   * budget, an aborted caller, or a named reset beyond `maxWaitMs`.
+   *
+   * @param error - The 429.
+   * @param policy - The client's rate limit policy.
+   * @param method - The upper cased request method.
+   * @param retried - How many 429s this request has already waited out.
+   * @param signal - The caller's signal.
+   * @returns The wait in milliseconds, or undefined.
+   */
+  private rateLimitWait(
+    error: ApiError,
+    policy: RateLimitOptions,
+    method: string,
+    retried: number,
+    signal: AbortSignal | undefined
+  ): number | undefined {
+    const passThrough = policy.passThroughCodes ?? DEFAULT_PASS_THROUGH_CODES;
+    const code = bodyErrorCode(error.body);
+    if (
+      signal?.aborted === true ||
+      retried >= policy.retries ||
+      (code !== undefined && passThrough.includes(code)) ||
+      (!IDEMPOTENT_METHODS.has(method) && policy.replayUnsafe !== true)
+    ) {
+      return undefined;
+    }
+    const named = rateLimitHints.get(error) ?? null;
+    if (named !== null) {
+      return named > policy.maxWaitMs ? undefined : named;
+    }
+    const base = policy.baseWaitMs ?? RATE_LIMIT_BASE_WAIT_MS;
+    const backoff = base * 2 ** retried * (0.5 + Math.random() / 2);
+    return Math.min(policy.maxWaitMs, backoff);
+  }
+
+  /**
+   * Holds every request from this client and its domain clients until `ms`
+   * from now, keeping any longer pause already in force.
+   *
+   * @param ms - The pause in milliseconds.
+   */
+  private pauseFor(ms: number): void {
+    const until = Date.now() + ms;
+    const generation = policyGeneration();
+    const current =
+      this.state.generation === generation ? this.state.pausedUntil : 0;
+    this.state.pausedUntil = Math.max(current, until);
+    this.state.generation = generation;
+  }
+
+  /**
+   * How long any rate limit pause on this client has left to run. Read
+   * synchronously so an unpaused request reaches the transport in the same
+   * tick it was made.
+   *
+   * @returns The remaining pause in milliseconds, 0 or less when none.
+   */
+  private pauseRemaining(): number {
+    if (this.state.generation !== policyGeneration()) {
+      return 0;
+    }
+    return this.state.pausedUntil - Date.now();
+  }
+
+  /**
+   * Sends one request through the transport, sharing it when it is a GET and
+   * `shareReads` is on, and emptying the shared reads around any write.
+   *
+   * @param url - The absolute request URL.
+   * @param init - The request, carrying its own abort signal.
+   * @returns The response.
+   */
+  private send(
+    url: string,
+    init: RequestInit & {
+      method: string;
+      headers: Headers;
+      credentials: RequestCredentials;
+      signal: AbortSignal;
+    }
+  ): Promise<Response> {
+    if (!IDEMPOTENT_METHODS.has(init.method)) {
+      forgetSharedReads();
+      const sent = this.fetchImpl(url, init);
+      sent.then(forgetSharedReads, forgetSharedReads);
+      return sent;
+    }
+    const share = this.options.shareReads;
+    if (share === undefined || share === false || init.method !== 'GET') {
+      return this.fetchImpl(url, init);
+    }
+    const key = sharedReadKey(
+      url,
+      init.credentials,
+      init.headers,
+      UNSHARED_HEADERS
+    );
+    return fetchShared(
+      key,
+      share.freshMs,
+      (signal) => this.fetchImpl(url, { ...init, signal }),
+      init.signal
+    );
   }
 
   private requestIdFactory(): () => string {
@@ -476,7 +686,7 @@ export class ApiClient {
     }
     headers.set(REQUEST_ID_HEADER, requestId);
     if (attempt > 0) {
-      headers.set('x-retry-attempt', String(attempt));
+      headers.set(RETRY_ATTEMPT_HEADER, String(attempt));
     }
     const auth = this.options.auth;
     const token =
@@ -499,7 +709,7 @@ export class ApiClient {
 
     let response: Response;
     try {
-      response = await this.fetchImpl(url, {
+      response = await this.send(url, {
         method,
         headers,
         credentials: this.options.credentials ?? 'include',
@@ -548,21 +758,37 @@ export class ApiClient {
 
     if (!response.ok) {
       const body = await parseBody(response);
-      const apiError = apiErrorFromResponse(
-        {
-          status: response.status,
-          statusText: response.statusText,
-          body,
-          url,
-          method,
-          requestId: responseRequestId,
-          retryAfterSeconds: retryAfterFromHeaders(
-            response.status,
-            response.headers
-          ),
-        },
+      const retryAfterSeconds = retryAfterFromHeaders(
+        response.status,
         response.headers
       );
+      const apiError =
+        this.options.treatGatewayDenialAsUnauthorized === true &&
+        response.status === 403 &&
+        /^bearer\s/i.test(headers.get('authorization') ?? '') &&
+        isGatewayDenialBody(body)
+          ? new GatewayDenialError({
+              gatewayStatus: response.status,
+              body,
+              url,
+              method,
+              requestId: responseRequestId,
+            })
+          : apiErrorFromResponse(
+              {
+                status: response.status,
+                statusText: response.statusText,
+                body,
+                url,
+                method,
+                requestId: responseRequestId,
+                retryAfterSeconds,
+              },
+              response.headers
+            );
+      if (response.status === 429 && this.options.rateLimit !== undefined) {
+        rateLimitHints.set(apiError, rateLimitWaitMs(response.headers));
+      }
       if (
         apiError.isUnauthorized &&
         options.skipUnauthorizedHandling !== true

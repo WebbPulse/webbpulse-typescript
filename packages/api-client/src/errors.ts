@@ -335,6 +335,99 @@ export function isStepUpRequired(error: unknown): error is StepUpRequiredError {
   return error instanceof StepUpRequiredError;
 }
 
+/**
+ * The messages an API Gateway authorizer denial answers with: the HTTP API's
+ * `Forbidden`, and the REST API's forms.
+ */
+const GATEWAY_DENIAL_MESSAGES: ReadonlySet<string> = new Set([
+  'Forbidden',
+  'Unauthorized',
+  'User is not authorized to access this resource',
+  'User is not authorized to access this resource with an explicit deny',
+]);
+
+/**
+ * Whether a response body is an API Gateway authorizer denial and nothing
+ * else: a JSON object whose only key is a denial `message`. The WebbPulse
+ * error envelope always carries `success`, `status` and `request_id`, so a
+ * backend 403 never matches.
+ *
+ * @param body - The parsed body, or the raw text when it was not parsed.
+ * @returns True for the gateway's bare denial.
+ */
+export function isGatewayDenialBody(body: unknown): boolean {
+  let parsed: unknown = body;
+  if (typeof body === 'string') {
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      return false;
+    }
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return false;
+  }
+  if (Object.keys(parsed).length !== 1 || !('message' in parsed)) {
+    return false;
+  }
+  const { message } = parsed;
+  return typeof message === 'string' && GATEWAY_DENIAL_MESSAGES.has(message);
+}
+
+/**
+ * Thrown in place of a 403 that is an API Gateway authorizer's bare denial of
+ * a bearer request, when the client sets `treatGatewayDenialAsUnauthorized`.
+ * The authorizer denies only a missing, invalid or expired token, so the
+ * denial means what a 401 means: `status` reads 401, and the client refreshes
+ * and replays once. A denial that survives the replay is one a refresh cannot
+ * fix, such as an access gate's own cookies expiring; `onUnauthorized` can
+ * tell it apart with {@link isGatewayDenial} and send the page to the gate's
+ * sign-in rather than ending the session.
+ */
+export class GatewayDenialError extends ApiError {
+  /** The status the gateway actually answered with, always 403. */
+  readonly gatewayStatus: number;
+
+  constructor(
+    init: Omit<
+      ConstructorParameters<typeof ApiError>[0],
+      'status' | 'statusText'
+    > & {
+      gatewayStatus: number;
+    }
+  ) {
+    super({ ...init, status: 401, statusText: 'Unauthorized' });
+    this.name = 'GatewayDenialError';
+    this.gatewayStatus = init.gatewayStatus;
+    Object.setPrototypeOf(this, GatewayDenialError.prototype);
+  }
+}
+
+/**
+ * Narrows a thrown value to a {@link GatewayDenialError}.
+ *
+ * @param error - Anything a request rejected with.
+ * @returns True for a gateway authorizer denial read as a 401.
+ */
+export function isGatewayDenial(error: unknown): error is GatewayDenialError {
+  return error instanceof GatewayDenialError;
+}
+
+/**
+ * The top level `error_code` a body carries, read without requiring the rest
+ * of the envelope, so a lockout answered in any shape is recognised.
+ *
+ * @param body - The parsed response body.
+ * @returns The code, or undefined when there is none.
+ */
+export function bodyErrorCode(body: unknown): string | undefined {
+  if (body === null || typeof body !== 'object' || !('error_code' in body)) {
+    return undefined;
+  }
+  const { error_code: code } = body;
+  return typeof code === 'string' ? code : undefined;
+}
+
 function nonNegativeInteger(value: unknown): number | undefined {
   const parsed = typeof value === 'string' ? Number(value) : value;
   return typeof parsed === 'number' && Number.isInteger(parsed) && parsed >= 0
