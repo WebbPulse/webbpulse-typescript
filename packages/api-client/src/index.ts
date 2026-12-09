@@ -8,6 +8,13 @@ export {
   type RequestOptions,
 } from './client.js';
 export {
+  clearSharedReads,
+  DEFAULT_PASS_THROUGH_CODES,
+  rateLimitWaitMs,
+  type RateLimitOptions,
+  type SharedReadsOptions,
+} from './fetch-policies.js';
+export {
   createEnvelopeClient,
   toEnvelope,
   type ApiEnvelope,
@@ -18,12 +25,15 @@ export {
   ApiError,
   ApiNetworkError,
   ApiTimeoutError,
+  GatewayDenialError,
   STEP_UP_REQUIRED_ERROR_CODE,
   StepUpRequiredError,
   apiErrorFromResponse,
   formatApiErrorMessage,
   getErrorCode,
   getWebbPulseError,
+  isGatewayDenial,
+  isGatewayDenialBody,
   isStepUpRequired,
   isWebbPulseErrorBody,
   parseRetryAfter,

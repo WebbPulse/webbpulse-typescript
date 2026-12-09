@@ -596,6 +596,54 @@ backoff. A query with an attempt in flight lets it finish and goes again at
 once only when it fails. A query paused in a hidden document waits for the
 document to become visible, as usual.
 
+## Read sharing, rate limits and gateway denials
+
+Three opt in policies run inside the client's one retry loop, so a request is
+never retried by two policies in series. All three are off by default.
+
+```ts
+const client = createApiClient({
+  baseUrl: '/api',
+  auth,
+  shareReads: { freshMs: 2000 },
+  rateLimit: { maxWaitMs: 60_000, retries: 4, pauseAll: true },
+  treatGatewayDenialAsUnauthorized: true,
+});
+```
+
+- **`shareReads: { freshMs }`.** Identical GETs in flight together send one
+  request, and a successful answer is reused for `freshMs`. Identical means
+  the same URL, credentials mode and headers, so two bearer tokens or two
+  `If-None-Match` values never share. Any write, from any client on the page,
+  empties the reuse window. A caller that aborts leaves the others waiting;
+  the request itself aborts only once nobody is left on it.
+- **`rateLimit`.** A 429 is waited out up to `retries` times. The wait comes
+  from `Retry-After`, then `RateLimit-Reset`, then `X-RateLimit-Reset`, then
+  the `RateLimit` field's `t=`, each read as delta seconds, epoch seconds or
+  an HTTP date; with none of them it is a jittered backoff from `baseWaitMs`
+  (1000). A named wait beyond `maxWaitMs` is thrown at once instead of
+  stalling. A 429 whose envelope `error_code` is in `passThroughCodes`
+  (`['TOO_MANY_ATTEMPTS']`) is a lockout and goes straight to the caller.
+  `pauseAll` (false) holds every request from the client and its domain
+  clients for the wait. `replayUnsafe` (false) replays POST, PUT, PATCH and
+  DELETE too; set it only when every limiter in front of the API refuses
+  before the handler runs. The retry budget is separate from `retries` for
+  transient failures. `rateLimitWaitMs(headers)` is exported for a call site
+  holding a raw `Response`. Unset, a 429 keeps the older handling governed by
+  the deprecated `retryAfterMaxMs`.
+- **`treatGatewayDenialAsUnauthorized`.** An API Gateway authorizer denies an
+  expired token with a bare `403 {"message":"Forbidden"}`, never a 401. With
+  this set, that exact body on a request that sent a bearer token throws a
+  `GatewayDenialError` whose `status` is 401, so the refresh and replay run.
+  A backend 403 carries the WebbPulse envelope and passes through untouched.
+  A denial that survives the replay, such as an access gate's own cookies
+  expiring, reaches `onUnauthorized` as a `GatewayDenialError` too; check
+  `isGatewayDenial(error)` there to send the page to the gate's sign-in rather
+  than ending the session.
+
+Call `clearSharedReads()` in a test setup file and on sign out. It forgets
+every shared read and lifts every rate limit pause.
+
 ## Testing
 
 Since 0.19.0 the keyed `usePolledQuery` cache lives at module scope, so it
@@ -628,7 +676,10 @@ Register the file under `test.setupFiles` in the vitest config.
 `formatApiErrorMessage`, the WebbPulse error envelope reader
 `getWebbPulseError` and `getErrorCode` with the guard `isWebbPulseErrorBody` and the types
 `WebbPulseErrorBody` and `WebbPulseErrorInfo`, the rate limit helpers
-`parseRetryAfter` and `retryAfterFromHeaders`, the URL helpers `joinUrl` and
+`parseRetryAfter`, `retryAfterFromHeaders` and `rateLimitWaitMs`, the fetch
+policies `clearSharedReads` and `DEFAULT_PASS_THROUGH_CODES` with the types
+`SharedReadsOptions` and `RateLimitOptions`, the gateway denial
+`GatewayDenialError` with `isGatewayDenial` and `isGatewayDenialBody`, the URL helpers `joinUrl` and
 `serializeQuery`, the opt in envelope layer `toEnvelope`,
 `createEnvelopeClient` with the types `ApiEnvelope`, `EnvelopeClient` and
 `EnvelopeOptions`, and the refetch bus `invalidateQueries`,
