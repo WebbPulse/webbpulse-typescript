@@ -3,7 +3,7 @@ set -euo pipefail
 
 usage() {
   echo "Usage: $0 <webbpulse-python checkout> <tag>" >&2
-  echo "Regenerates test/fixtures/webbpulse-tenancy-core.json from webbpulse.tenancy.core at <tag>." >&2
+  echo "Regenerates test/fixtures/webbpulse-tenancy-core.json (roles, suspended-org permissions and the can_in_org truth table) from webbpulse.tenancy.core at <tag>." >&2
   exit 2
 }
 
@@ -50,6 +50,16 @@ fixture = {
     "org_statuses": list(core.ORG_STATUSES),
     "role_permissions": {
         role: [p for p in permissions if p in core.ROLE_PERMISSIONS[role]]
+        for role in core.ORG_ROLES
+    },
+    "suspended_org_permissions": [
+        p for p in permissions if p in core.SUSPENDED_ORG_PERMISSIONS
+    ],
+    "can_in_org": {
+        role: {
+            status: [p for p in permissions if core.can_in_org(role, status, p)]
+            for status in core.ORG_STATUSES
+        }
         for role in core.ORG_ROLES
     },
 }

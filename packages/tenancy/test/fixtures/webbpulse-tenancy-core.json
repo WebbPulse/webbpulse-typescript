@@ -1,7 +1,7 @@
 {
   "source": {
     "package": "webbpulse",
-    "tag": "v0.123.0",
+    "tag": "v0.125.0",
     "module": "webbpulse.tenancy.core"
   },
   "org_roles": ["owner", "admin", "billing", "member", "viewer"],
@@ -47,5 +47,108 @@
       "data:write"
     ],
     "viewer": ["org:read", "members:read", "data:read"]
+  },
+  "suspended_org_permissions": [
+    "org:read",
+    "members:read",
+    "billing:read",
+    "billing:manage",
+    "data:read"
+  ],
+  "can_in_org": {
+    "owner": {
+      "pending": [
+        "org:read",
+        "org:manage",
+        "org:delete",
+        "members:read",
+        "members:manage",
+        "billing:read",
+        "billing:manage",
+        "data:read",
+        "data:write"
+      ],
+      "active": [
+        "org:read",
+        "org:manage",
+        "org:delete",
+        "members:read",
+        "members:manage",
+        "billing:read",
+        "billing:manage",
+        "data:read",
+        "data:write"
+      ],
+      "suspended": [
+        "org:read",
+        "members:read",
+        "billing:read",
+        "billing:manage",
+        "data:read"
+      ],
+      "deleting": [],
+      "deleted": []
+    },
+    "admin": {
+      "pending": [
+        "org:read",
+        "org:manage",
+        "members:read",
+        "members:manage",
+        "billing:read",
+        "data:read",
+        "data:write"
+      ],
+      "active": [
+        "org:read",
+        "org:manage",
+        "members:read",
+        "members:manage",
+        "billing:read",
+        "data:read",
+        "data:write"
+      ],
+      "suspended": ["org:read", "members:read", "billing:read", "data:read"],
+      "deleting": [],
+      "deleted": []
+    },
+    "billing": {
+      "pending": ["org:read", "members:read", "billing:read", "billing:manage"],
+      "active": ["org:read", "members:read", "billing:read", "billing:manage"],
+      "suspended": [
+        "org:read",
+        "members:read",
+        "billing:read",
+        "billing:manage"
+      ],
+      "deleting": [],
+      "deleted": []
+    },
+    "member": {
+      "pending": [
+        "org:read",
+        "members:read",
+        "billing:read",
+        "data:read",
+        "data:write"
+      ],
+      "active": [
+        "org:read",
+        "members:read",
+        "billing:read",
+        "data:read",
+        "data:write"
+      ],
+      "suspended": ["org:read", "members:read", "billing:read", "data:read"],
+      "deleting": [],
+      "deleted": []
+    },
+    "viewer": {
+      "pending": ["org:read", "members:read", "data:read"],
+      "active": ["org:read", "members:read", "data:read"],
+      "suspended": ["org:read", "members:read", "data:read"],
+      "deleting": [],
+      "deleted": []
+    }
   }
 }
