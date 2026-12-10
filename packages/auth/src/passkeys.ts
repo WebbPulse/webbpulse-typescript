@@ -8,6 +8,7 @@
 import { ApiError, getWebbPulseError } from '@webbpulse/api-client';
 
 import { type AuthErrorCode, getAuthErrorCode } from './errors.js';
+import { callMethod, isRecord, readField } from './guards.js';
 
 /**
  * One passkey as `GET /passkeys` renders it. The public key is deliberately not
@@ -338,12 +339,13 @@ export interface WebAuthnAdapter {
  * Whether this browser can do WebAuthn at all. Call it before rendering a
  * passkey button. False in Node and over plain HTTP, since WebAuthn is a
  * secure-context API.
+ *
+ * @returns True when WebAuthn is available.
  */
 export function passkeysSupported(): boolean {
   return (
     typeof globalThis === 'object' &&
-    (globalThis as { PublicKeyCredential?: unknown }).PublicKeyCredential !==
-      undefined
+    readField(globalThis, 'PublicKeyCredential') !== undefined
   );
 }
 
@@ -358,15 +360,11 @@ export function passkeysSupported(): boolean {
  *   void auth.signInWithPasskey({ mediation: 'conditional' });
  * }
  * ```
+ * @returns True when conditional mediation is available.
  */
 export async function conditionalMediationAvailable(): Promise<boolean> {
-  const ctor = (
-    globalThis as {
-      PublicKeyCredential?: {
-        isConditionalMediationAvailable?: () => Promise<boolean>;
-      };
-    }
-  ).PublicKeyCredential;
+  const ctor: Partial<typeof PublicKeyCredential> | undefined =
+    globalThis.PublicKeyCredential;
   if (typeof ctor?.isConditionalMediationAvailable !== 'function') {
     return false;
   }
@@ -383,12 +381,12 @@ export async function conditionalMediationAvailable(): Promise<boolean> {
  * specification refuses to distinguish, and `AbortError` a torn down
  * conditional sign-in. Recognised by `name`, since `DOMException` is not
  * defined in every runtime this package type checks in.
+ *
+ * @param error - The thrown value.
+ * @returns True for a dismissed prompt.
  */
 export function isPasskeyCancellation(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) {
-    return false;
-  }
-  const name = (error as { name?: unknown }).name;
+  const name = readField(error, 'name');
   return name === 'NotAllowedError' || name === 'AbortError';
 }
 
@@ -399,15 +397,20 @@ export function isPasskeyCancellation(error: unknown): boolean {
  * discoverable credential with an empty `allowCredentials`, and it arrives
  * after the support probes have already said yes. Recognised by `name`, since
  * `DOMException` is not defined in every runtime this package type checks in.
+ *
+ * @param error - The thrown value.
+ * @returns True when the browser refused the ceremony.
  */
 export function isPasskeyUnsupported(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) {
-    return false;
-  }
-  return (error as { name?: unknown }).name === 'NotSupportedError';
+  return readField(error, 'name') === 'NotSupportedError';
 }
 
-/** base64url to `ArrayBuffer`, for the fallback conversions. */
+/**
+ * base64url to `ArrayBuffer`, for the fallback conversions.
+ *
+ * @param value - The base64url string.
+ * @returns The decoded bytes.
+ */
 export function base64UrlToBuffer(value: string): ArrayBuffer {
   const padded = value.replace(/-/g, '+').replace(/_/g, '/');
   const binary = atob(padded.padEnd(Math.ceil(padded.length / 4) * 4, '='));
@@ -418,7 +421,12 @@ export function base64UrlToBuffer(value: string): ArrayBuffer {
   return bytes.buffer;
 }
 
-/** `ArrayBuffer` to base64url, for the fallback conversions. */
+/**
+ * `ArrayBuffer` to base64url, for the fallback conversions.
+ *
+ * @param value - The bytes to encode.
+ * @returns The base64url string.
+ */
 export function bufferToBase64Url(value: ArrayBuffer | Uint8Array): string {
   const bytes = value instanceof Uint8Array ? value : new Uint8Array(value);
   let binary = '';
@@ -435,6 +443,9 @@ export function bufferToBase64Url(value: ArrayBuffer | Uint8Array): string {
  * `PublicKeyCredentialCreationOptionsJSON` to the browser's option object, the
  * fallback for a browser with no `parseCreationOptionsFromJSON`. Converts only
  * the three `BufferSource` fields and copies everything else through untouched.
+ *
+ * @param json - The creation options JSON.
+ * @returns The options with buffers decoded.
  */
 export function toCreationOptions(
   json: Record<string, unknown>
@@ -443,9 +454,8 @@ export function toCreationOptions(
   if (typeof json['challenge'] === 'string') {
     options['challenge'] = base64UrlToBuffer(json['challenge']);
   }
-  const user = json['user'];
-  if (typeof user === 'object' && user !== null) {
-    const fields = user as Record<string, unknown>;
+  const fields = json['user'];
+  if (isRecord(fields)) {
     options['user'] =
       typeof fields['id'] === 'string'
         ? { ...fields, id: base64UrlToBuffer(fields['id']) }
@@ -462,6 +472,9 @@ export function toCreationOptions(
  * `PublicKeyCredentialRequestOptionsJSON` to the browser's option object.
  * Converts the challenge and each `allowCredentials` id; a discoverable request
  * has neither and is left as it arrived.
+ *
+ * @param json - The request options JSON.
+ * @returns The options with buffers decoded.
  */
 export function toRequestOptions(
   json: Record<string, unknown>
@@ -477,12 +490,16 @@ export function toRequestOptions(
   return options;
 }
 
-/** One `PublicKeyCredentialDescriptor`, with its base64url `id` decoded. */
-function descriptorToBuffers(entry: unknown): unknown {
-  if (typeof entry !== 'object' || entry === null) {
-    return entry;
+/**
+ * One `PublicKeyCredentialDescriptor`, with its base64url `id` decoded.
+ *
+ * @param fields - The descriptor.
+ * @returns The descriptor with its id decoded.
+ */
+function descriptorToBuffers(fields: unknown): unknown {
+  if (!isRecord(fields)) {
+    return fields;
   }
-  const fields = entry as Record<string, unknown>;
   return typeof fields['id'] === 'string'
     ? { ...fields, id: base64UrlToBuffer(fields['id']) }
     : { ...fields };
@@ -493,18 +510,18 @@ function descriptorToBuffers(entry: unknown): unknown {
  * credentials have no `toJSON`. The ceremonies are told apart by their fields:
  * an attestation has `attestationObject` and an assertion has `signature`.
  * A value that is already a plain object is returned unchanged.
+ *
+ * @param source - The credential.
+ * @returns The credential's JSON form.
  */
-export function credentialToJSON(credential: unknown): Record<string, unknown> {
-  if (typeof credential !== 'object' || credential === null) {
+export function credentialToJSON(source: unknown): Record<string, unknown> {
+  if (!isRecord(source)) {
     return {};
   }
-  const source = credential as Record<string, unknown>;
 
-  if (typeof source['toJSON'] === 'function') {
-    const json = (source['toJSON'] as () => unknown)();
-    if (typeof json === 'object' && json !== null) {
-      return json as Record<string, unknown>;
-    }
+  const json = callMethod(source, 'toJSON');
+  if (isRecord(json)) {
+    return json;
   }
 
   const rawId = source['rawId'];
@@ -513,17 +530,14 @@ export function credentialToJSON(credential: unknown): Record<string, unknown> {
   }
 
   const response = source['response'];
-  const fields =
-    typeof response === 'object' && response !== null
-      ? (response as Record<string, unknown>)
-      : {};
+  const fields = isRecord(response) ? response : {};
   const out: Record<string, unknown> = {
     id: typeof source['id'] === 'string' ? source['id'] : encodeBuffer(rawId),
     rawId: encodeBuffer(rawId),
     type: typeof source['type'] === 'string' ? source['type'] : 'public-key',
     clientExtensionResults:
       typeof source['getClientExtensionResults'] === 'function'
-        ? (source['getClientExtensionResults'] as () => unknown)()
+        ? callMethod(source, 'getClientExtensionResults')
         : {},
   };
   if (source['authenticatorAttachment'] != null) {
@@ -536,7 +550,7 @@ export function credentialToJSON(credential: unknown): Record<string, unknown> {
   if (fields['attestationObject'] !== undefined) {
     inner['attestationObject'] = encodeBuffer(fields['attestationObject']);
     if (typeof fields['getTransports'] === 'function') {
-      inner['transports'] = (fields['getTransports'] as () => unknown)();
+      inner['transports'] = callMethod(fields, 'getTransports');
     }
   } else {
     inner['authenticatorData'] = encodeBuffer(fields['authenticatorData']);
@@ -548,7 +562,12 @@ export function credentialToJSON(credential: unknown): Record<string, unknown> {
   return out;
 }
 
-/** base64url for a buffer, passing a string through unchanged. */
+/**
+ * base64url for a buffer, passing a string through unchanged.
+ *
+ * @param value - A buffer or a string.
+ * @returns The base64url string.
+ */
 function encodeBuffer(value: unknown): string {
   if (typeof value === 'string') {
     return value;
@@ -563,29 +582,33 @@ function encodeBuffer(value: unknown): string {
  * Reads a challenge off an options route's body. Both routes answer the same
  * shape, and each field is defended rather than trusted, because this crosses a
  * repository boundary with nothing enforcing it at build time.
+ *
+ * @param body - The options route's body.
+ * @returns The challenge.
  */
 export function parsePasskeyChallenge(body: unknown): PasskeyChallenge {
-  if (typeof body !== 'object' || body === null) {
+  if (!isRecord(body)) {
     return { challengeId: '', publicKey: {} };
   }
-  const record = body as Record<string, unknown>;
+  const record = body;
   const publicKey = record['publicKey'];
   return {
     challengeId:
       typeof record['challenge_id'] === 'string' ? record['challenge_id'] : '',
-    publicKey:
-      typeof publicKey === 'object' && publicKey !== null
-        ? (publicKey as Record<string, unknown>)
-        : {},
+    publicKey: isRecord(publicKey) ? publicKey : {},
   };
 }
 
-/** One passkey off a management route's body, defended field by field. */
-export function parsePasskey(entry: unknown): Passkey | null {
-  if (typeof entry !== 'object' || entry === null) {
+/**
+ * One passkey off a management route's body, defended field by field.
+ *
+ * @param record - One entry of the passkey list.
+ * @returns The passkey, or null.
+ */
+export function parsePasskey(record: unknown): Passkey | null {
+  if (!isRecord(record)) {
     return null;
   }
-  const record = entry as Record<string, unknown>;
   const credentialId = record['credential_id'];
   if (typeof credentialId !== 'string' || credentialId === '') {
     return null;
@@ -611,12 +634,17 @@ export function parsePasskey(entry: unknown): Passkey | null {
   };
 }
 
-/** Reads the `passkeys` array off the list route's body. */
+/**
+ * Reads the `passkeys` array off the list route's body.
+ *
+ * @param body - The list route's body.
+ * @returns The parsed passkeys.
+ */
 export function parsePasskeys(body: unknown): Passkey[] {
   if (typeof body !== 'object' || body === null) {
     return [];
   }
-  const raw = (body as { passkeys?: unknown }).passkeys;
+  const raw = readField(body, 'passkeys');
   if (!Array.isArray(raw)) {
     return [];
   }
@@ -633,6 +661,9 @@ export function parsePasskeys(body: unknown): Passkey[] {
 /**
  * Reads a retry hint in seconds off a 429: the `Retry-After` header first, then
  * a `retry_after` in the envelope's `details`.
+ *
+ * @param error - The 429 error.
+ * @returns The retry hint in seconds, or undefined.
  */
 function retryAfterOf(error: ApiError): number | undefined {
   if (error.retryAfterSeconds !== undefined) {
@@ -659,6 +690,11 @@ const UNSUPPORTED_MESSAGE = 'Passkeys are not available in this browser.';
  * cancelled browser prompt classifies here too, since both ceremony methods
  * treat it exactly as they treat a server refusal, as does a browser that
  * refuses the ceremony outright once `unsupported` is in `expected`.
+ *
+ * @param error - The thrown value.
+ * @param expected - The reasons the calling method models.
+ * @param options - Whether browser-side refusals are modelled.
+ * @returns The refusal, or null.
  */
 export function classifyPasskeyError<
   TReason extends PasskeyRefusal['reason'],
@@ -671,6 +707,7 @@ export function classifyPasskeyError<
   expected: ReadonlySet<TReason>,
   options: PasskeyClassifyOptions = {}
 ): TRefusal | null {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
   return classify(error, expected, options) as TRefusal | null;
 }
 
@@ -689,6 +726,11 @@ export interface PasskeyClassifyOptions {
  * The untyped body of {@link classifyPasskeyError}. Split out because
  * TypeScript cannot prove a concrete reason object satisfies an unresolved
  * `TReason`, so the cast lives here once rather than at each call site.
+ *
+ * @param error - The thrown value.
+ * @param expected - The reasons the calling method models.
+ * @param options - Whether browser-side refusals are modelled.
+ * @returns The refusal, or null.
  */
 function classify(
   error: unknown,

@@ -30,6 +30,9 @@ export type RelativeOriginMode = 'empty' | 'passthrough';
  *
  * The same function `@webbpulse/discovery` exports, carried here so this
  * package does not depend on that one, which already depends on this one.
+ *
+ * @param apiBaseUrl - The API base URL.
+ * @returns The identity origin.
  */
 export function identityOriginFrom(
   apiBaseUrl: string,
@@ -48,6 +51,10 @@ export function identityOriginFrom(
 /**
  * Joins an identity origin onto an already absolute route path. An empty origin
  * yields the path alone, which the browser resolves against the current origin.
+ *
+ * @param origin - The identity origin.
+ * @param path - The absolute route path.
+ * @returns The joined URL.
  */
 export function identityUrl(origin: string, path: string): string {
   return origin === '' ? path : `${origin}${path}`;
@@ -57,6 +64,7 @@ export function identityUrl(origin: string, path: string): string {
 export type ConfigValue<T> = T | (() => T);
 
 const resolve = <T>(value: ConfigValue<T>): T =>
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
   typeof value === 'function' ? (value as () => T)() : value;
 
 /** Options for {@link createIdentityClientSingleton}. */
@@ -152,6 +160,7 @@ export interface IdentityClientSingleton<TUser> {
  * value. An origin that reduces to the empty string falls back to the page's
  * own origin, which is what a root relative base behind a dev proxy wants.
  *
+ * @param options - The client options and the lazy factory configuration.
  * @example
  * ```ts
  * const identity = createIdentityClientSingleton<UserRead>({
@@ -162,6 +171,7 @@ export interface IdentityClientSingleton<TUser> {
  * export const identityUrl = identity.identityUrl;
  * export const resetIdentityClientForTests = identity.resetForTests;
  * ```
+ * @returns The singleton accessors.
  */
 export function createIdentityClientSingleton<TUser>(
   options: IdentityClientSingletonOptions<TUser>

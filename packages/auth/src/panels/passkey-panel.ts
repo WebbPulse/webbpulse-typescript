@@ -88,6 +88,9 @@ export interface PasskeyPanel extends ListPanel<Passkey, string> {
  * Reduces a passkey outcome to the panel's shape. A cancellation reports
  * nothing, since the browser has already told the user, and `unavailable` is
  * the deployment switching the capability off rather than a failure to show.
+ *
+ * @param outcome - The passkey outcome.
+ * @returns The panel outcome.
  */
 function settle(
   outcome:
@@ -116,6 +119,7 @@ function settle(
  * an error. A delete refused with `last-credential` surfaces the server's
  * sentence, which names setting a password as the remedy.
  *
+ * @param options - The client and callbacks for the panel.
  * @example
  * ```tsx
  * const panel = usePasskeyPanel({
@@ -124,6 +128,7 @@ function settle(
  * });
  * if (panel.unavailable) return <p>Passkeys are off in this deployment.</p>;
  * ```
+ * @returns The panel state and actions.
  */
 export function usePasskeyPanel(options: PasskeyPanelOptions): PasskeyPanel {
   const { client } = options;

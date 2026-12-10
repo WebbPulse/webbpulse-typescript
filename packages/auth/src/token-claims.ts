@@ -4,6 +4,14 @@
  * would be worthwhile.
  */
 
+import { isRecord } from './guards.js';
+
+/**
+ * Decodes a base64url JWT segment to text.
+ *
+ * @param segment - The encoded segment.
+ * @returns The decoded text, or null when it does not decode.
+ */
 function decodeBase64Url(segment: string): string | null {
   const base64 = segment.replace(/-/g, '+').replace(/_/g, '/');
   const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
@@ -16,7 +24,12 @@ function decodeBase64Url(segment: string): string | null {
   }
 }
 
-/** The payload of a JWT as an object, or null when it does not decode. */
+/**
+ * The payload of a JWT as an object, or null when it does not decode.
+ *
+ * @param token - The JWT.
+ * @returns The claims, or null.
+ */
 export function decodeJwtClaims(token: string): Record<string, unknown> | null {
   const parts = token.split('.');
   const payload = parts[1];
@@ -29,11 +42,7 @@ export function decodeJwtClaims(token: string): Record<string, unknown> | null {
   }
   try {
     const claims: unknown = JSON.parse(json);
-    return typeof claims === 'object' &&
-      claims !== null &&
-      !Array.isArray(claims)
-      ? (claims as Record<string, unknown>)
-      : null;
+    return isRecord(claims) && !Array.isArray(claims) ? claims : null;
   } catch {
     return null;
   }
@@ -42,6 +51,9 @@ export function decodeJwtClaims(token: string): Record<string, unknown> | null {
 /**
  * The `auth_time` claim of a JWT in epoch seconds, or null when the token does
  * not decode or carries no finite numeric `auth_time`.
+ *
+ * @param token - The JWT, or null.
+ * @returns The claim in epoch seconds, or null.
  */
 export function readAuthTime(token: string | null): number | null {
   if (token === null || token === '') {

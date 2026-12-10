@@ -9,6 +9,7 @@ import { ApiError, getWebbPulseError } from '@webbpulse/api-client';
 
 import { type AuthErrorCode, getAuthErrorCode } from './errors.js';
 import { retryAfterSeconds } from './email-flows.js';
+import { isRecord, readField } from './guards.js';
 
 /**
  * The SPA path an email change link lands on. Must equal the backend's
@@ -172,18 +173,21 @@ export type EmailChangeConfirmOutcome =
 /**
  * Reads the session list body into {@link AccountSession} values, dropping
  * entries with no id. An unexpected body is an empty list.
+ *
+ * @param body - The session list route's body.
+ * @returns The parsed sessions.
  */
 export function parseAccountSessions(body: unknown): AccountSession[] {
-  const raw = (body as { sessions?: unknown } | null)?.sessions;
+  const raw = readField(body, 'sessions');
   if (!Array.isArray(raw)) {
     return [];
   }
+  const entries: readonly unknown[] = raw;
   const sessions: AccountSession[] = [];
-  for (const entry of raw as unknown[]) {
-    if (entry === null || typeof entry !== 'object') {
+  for (const item of entries) {
+    if (!isRecord(item)) {
       continue;
     }
-    const item = entry as Record<string, unknown>;
     const id = item['id'];
     if (typeof id !== 'string' || id === '') {
       continue;
@@ -204,18 +208,33 @@ export function parseAccountSessions(body: unknown): AccountSession[] {
         typeof expires === 'number' && Number.isFinite(expires)
           ? expires
           : null,
-      amr: Array.isArray(item['amr'])
-        ? (item['amr'] as unknown[]).filter(
-            (value): value is string => typeof value === 'string'
-          )
-        : [],
+      amr: stringsIn(item['amr']),
       current: item['current'] === true,
     });
   }
   return sessions;
 }
 
-/** A string field, or an empty string for anything else. */
+/**
+ * The strings in a value that should be an array of them.
+ *
+ * @param value - The untyped field.
+ * @returns Every string element, or an empty list when `value` is not an array.
+ */
+function stringsIn(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const entries: readonly unknown[] = value;
+  return entries.filter((entry): entry is string => typeof entry === 'string');
+}
+
+/**
+ * A string field, or an empty string for anything else.
+ *
+ * @param value - The raw field.
+ * @returns The string, or an empty string.
+ */
 function text(value: unknown): string {
   return typeof value === 'string' ? value : '';
 }
@@ -224,6 +243,10 @@ function text(value: unknown): string {
  * Classifies a thrown error from one of the account routes, or returns null so
  * the caller rethrows. `expected` keeps a code that is an outcome on one route
  * from becoming a silent success on another.
+ *
+ * @param error - The thrown value.
+ * @param expected - The reasons the calling method models.
+ * @returns The refusal, or null.
  */
 export function classifyAccountError<
   TReason extends AccountRefusal['reason'],
@@ -232,6 +255,7 @@ export function classifyAccountError<
     { reason: TReason }
   >,
 >(error: unknown, expected: ReadonlySet<TReason>): TRefusal | null {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
   return classify(error, expected) as TRefusal | null;
 }
 
@@ -254,6 +278,10 @@ const REASON_BY_CODE: Readonly<
  * The untyped body of {@link classifyAccountError}, holding the one cast
  * TypeScript needs because it cannot prove a concrete reason satisfies an
  * unresolved `TReason`.
+ *
+ * @param error - The thrown value.
+ * @param expected - The reasons the calling method models.
+ * @returns The refusal, or null.
  */
 function classify(
   error: unknown,
@@ -288,16 +316,17 @@ function classify(
   return { ...base, reason };
 }
 
-/** The `max_age` a step-up refusal carries in its details, in seconds. */
+/**
+ * The `max_age` a step-up refusal carries in its details, in seconds.
+ *
+ * @param details - The refusal's `details` field.
+ * @returns The maximum age in seconds, or undefined.
+ */
 function maxAgeFrom(details: unknown): number | undefined {
-  if (
-    details === null ||
-    typeof details !== 'object' ||
-    Array.isArray(details)
-  ) {
+  if (!isRecord(details) || Array.isArray(details)) {
     return undefined;
   }
-  const value = (details as Record<string, unknown>)['max_age'];
+  const value = details['max_age'];
   return typeof value === 'number' && Number.isFinite(value) && value >= 0
     ? value
     : undefined;

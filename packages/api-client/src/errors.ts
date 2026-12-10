@@ -52,6 +52,9 @@ export interface WebbPulseErrorBody {
  * Narrows an unknown value to the WebbPulse error envelope. The check is
  * `success === false` plus a string `message`: deliberately permissive, so a
  * proxy that dropped a key does not cost the caller the message.
+ *
+ * @param value - The parsed response body.
+ * @returns True when the body is a WebbPulse error envelope.
  */
 export function isWebbPulseErrorBody(
   value: unknown
@@ -59,9 +62,11 @@ export function isWebbPulseErrorBody(
   if (typeof value !== 'object' || value === null) {
     return false;
   }
-  const candidate = value as Record<string, unknown>;
   return (
-    candidate['success'] === false && typeof candidate['message'] === 'string'
+    'success' in value &&
+    value.success === false &&
+    'message' in value &&
+    typeof value.message === 'string'
   );
 }
 
@@ -85,17 +90,24 @@ export interface WebbPulseErrorInfo {
   status: number;
 }
 
+/**
+ * Whether a value is the FastAPI validation error list, each item carrying a
+ * string `msg`.
+ *
+ * @param value - The `detail` field of a response body.
+ * @returns True for a validation error list.
+ */
 function isValidationErrorItems(
   value: unknown
 ): value is ValidationErrorItem[] {
   return (
     Array.isArray(value) &&
     value.every(
-      (item) =>
+      (item: unknown) =>
         typeof item === 'object' &&
         item !== null &&
         'msg' in item &&
-        typeof (item as { msg: unknown }).msg === 'string'
+        typeof item.msg === 'string'
     )
   );
 }
@@ -103,6 +115,10 @@ function isValidationErrorItems(
 /**
  * Turns a parsed error body into one human readable line, unpacking the
  * WebbPulse envelope and the FastAPI `detail` shapes.
+ *
+ * @param body - The parsed error body.
+ * @param fallback - The line to use when the body carries no message.
+ * @returns The message line.
  */
 export function formatApiErrorMessage(
   body: unknown,
@@ -117,16 +133,16 @@ export function formatApiErrorMessage(
   if (isWebbPulseErrorBody(body) && body.message.trim()) {
     return body.message;
   }
-  const candidate = body as ApiErrorBody;
-  const detail = candidate.detail;
+  const detail = 'detail' in body ? body.detail : undefined;
   if (typeof detail === 'string' && detail.trim()) {
     return detail;
   }
   if (isValidationErrorItems(detail) && detail.length > 0) {
     return detail.map((item) => item.msg).join('. ');
   }
-  if (typeof candidate.message === 'string' && candidate.message.trim()) {
-    return candidate.message;
+  const message = 'message' in body ? body.message : undefined;
+  if (typeof message === 'string' && message.trim()) {
+    return message;
   }
   return fallback;
 }
@@ -143,6 +159,10 @@ const RETRY_AFTER_STATUSES: ReadonlySet<number> = new Set([
  * Parses a `Retry-After` header into whole seconds, accepting both RFC 9110
  * forms: a bare non-negative integer, or an HTTP-date measured against `now`,
  * rounded up and floored at zero. Unparseable values return `undefined`.
+ *
+ * @param value - The raw header value.
+ * @param now - The current time in epoch milliseconds, for the HTTP-date form.
+ * @returns Whole seconds to wait, or undefined for a missing or unusable value.
  */
 export function parseRetryAfter(
   value: string | null | undefined,
@@ -171,6 +191,10 @@ export function parseRetryAfter(
 
 /**
  * Reads the retry hint off a response, on the statuses where one is meaningful.
+ *
+ * @param status - The response status.
+ * @param headers - The response headers.
+ * @returns Seconds to wait, or undefined when the status has no retry hint.
  */
 export function retryAfterFromHeaders(
   status: number,
@@ -232,17 +256,29 @@ export class ApiError extends Error {
     Object.setPrototypeOf(this, ApiError.prototype);
   }
 
-  /** True for 401, the status the auth layer treats as "session is gone". */
+  /**
+   * True for 401, the status the auth layer treats as "session is gone".
+   *
+   * @returns True for a 401.
+   */
   get isUnauthorized(): boolean {
     return this.status === 401;
   }
 
-  /** True for 4xx. */
+  /**
+   * True for 4xx.
+   *
+   * @returns True for a 4xx status.
+   */
   get isClientError(): boolean {
     return this.status >= 400 && this.status < 500;
   }
 
-  /** True for 5xx. */
+  /**
+   * True for 5xx.
+   *
+   * @returns True for a 5xx status.
+   */
   get isServerError(): boolean {
     return this.status >= 500;
   }
@@ -252,6 +288,9 @@ export class ApiError extends Error {
  * Reads the WebbPulse error envelope off an `ApiError` as one flat camel case
  * object. Always returns a value: `message` is never empty and `errorCode` is
  * `undefined` rather than absent, so a `switch` on it can be exhaustive.
+ *
+ * @param error - The error to read.
+ * @returns The flattened error envelope.
  */
 export function getWebbPulseError(error: ApiError): WebbPulseErrorInfo {
   const body = error.body;
@@ -282,6 +321,9 @@ export function getWebbPulseError(error: ApiError): WebbPulseErrorInfo {
  * The envelope `error_code` a thrown value carried, for branching on one
  * failure. `undefined` for anything that is not an `ApiError` or whose body
  * carried no code, so it takes the `unknown` a `catch` binds directly.
+ *
+ * @param error - The thrown value.
+ * @returns The error code, or undefined.
  */
 export function getErrorCode(error: unknown): string | undefined {
   return error instanceof ApiError
@@ -383,13 +425,22 @@ export class StepUpRequiredError extends ApiError {
     Object.setPrototypeOf(this, StepUpRequiredError.prototype);
   }
 
-  /** Always false: a step-up challenge is not an ended session. */
+  /**
+   * Always false: a step-up challenge is not an ended session.
+   *
+   * @returns False.
+   */
   override get isUnauthorized(): boolean {
     return false;
   }
 }
 
-/** Narrows a thrown value to a {@link StepUpRequiredError}. */
+/**
+ * Narrows a thrown value to a {@link StepUpRequiredError}.
+ *
+ * @param error - The thrown value.
+ * @returns True when the error is a step-up challenge.
+ */
 export function isStepUpRequired(error: unknown): error is StepUpRequiredError {
   return error instanceof StepUpRequiredError;
 }
@@ -487,6 +538,12 @@ export function bodyErrorCode(body: unknown): string | undefined {
   return typeof code === 'string' ? code : undefined;
 }
 
+/**
+ * Reads a non-negative integer from a number or a numeric string.
+ *
+ * @param value - The raw value.
+ * @returns The integer, or undefined for anything else.
+ */
 function nonNegativeInteger(value: unknown): number | undefined {
   const parsed = typeof value === 'string' ? Number(value) : value;
   return typeof parsed === 'number' && Number.isInteger(parsed) && parsed >= 0
@@ -497,6 +554,10 @@ function nonNegativeInteger(value: unknown): number | undefined {
 /**
  * Builds the error for a non 2xx response: a {@link StepUpRequiredError} for a
  * 401 step-up challenge and a plain {@link ApiError} for everything else.
+ *
+ * @param init - The fields for the error.
+ * @param headers - The response headers.
+ * @returns The error to throw.
  */
 export function apiErrorFromResponse(
   init: ConstructorParameters<typeof ApiError>[0],

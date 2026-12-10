@@ -138,6 +138,7 @@ export interface PanelMessages {
  * the call site rather than queued here, and a load that resolves after the
  * hook unmounts is dropped.
  *
+ * @param config - The load, mutate and settle functions for the collection.
  * @example
  * ```ts
  * const panel = useListPanel({
@@ -146,6 +147,7 @@ export interface PanelMessages {
  *   messages: { removed: 'Token revoked.' },
  * });
  * ```
+ * @returns The panel state and actions.
  */
 export function useListPanel<T, TDraft>(
   config: ListPanelConfig<T, TDraft>

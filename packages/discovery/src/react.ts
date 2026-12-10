@@ -34,11 +34,13 @@ export interface OAuthProvidersOptions {
  * the module's own cache. The list starts empty and fills in after a round trip,
  * so a page never draws a button for a provider that cannot work.
  *
+ * @param options - The discovery URL and fetch implementation.
  * @example
  * ```tsx
  * const providers = useOAuthProviders({ identityOrigin });
  * return providers.map((p) => <ProviderButton key={p.id} provider={p} />);
  * ```
+ * @returns The providers and their loading state.
  */
 export function useOAuthProviders(
   options: OAuthProvidersOptions

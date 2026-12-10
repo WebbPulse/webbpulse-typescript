@@ -80,7 +80,12 @@ export type AuthErrorCode = (typeof AUTH_ERROR_CODES)[number];
 
 const KNOWN_CODES: ReadonlySet<string> = new Set(AUTH_ERROR_CODES);
 
-/** True when a value is one of the identity error codes. */
+/**
+ * True when a value is one of the identity error codes.
+ *
+ * @param value - The value to check.
+ * @returns True for an identity error code.
+ */
 export function isAuthErrorCode(value: unknown): value is AuthErrorCode {
   return typeof value === 'string' && KNOWN_CODES.has(value);
 }
@@ -89,6 +94,9 @@ export function isAuthErrorCode(value: unknown): value is AuthErrorCode {
  * Reads the identity `error_code` off a thrown value, or `undefined` when the
  * value is not an `ApiError` carrying a code this module models, so a caller
  * falls through to its generic error path rather than matching a guess.
+ *
+ * @param error - The thrown value.
+ * @returns The error code, or undefined.
  */
 export function getAuthErrorCode(error: unknown): AuthErrorCode | undefined {
   if (!(error instanceof ApiError)) {
@@ -101,6 +109,10 @@ export function getAuthErrorCode(error: unknown): AuthErrorCode | undefined {
 /**
  * The message to show for a failed identity call, preferring the envelope's
  * own `message`. Never empty, so a call site needs no fallback.
+ *
+ * @param error - The thrown value.
+ * @param fallback - The message to use when the error carries none.
+ * @returns The message.
  */
 export function describeAuthError(
   error: unknown,

@@ -13,6 +13,9 @@ export type QueryParams = Record<string, QueryValue> | URLSearchParams;
 /**
  * Serialises a parameter bag, dropping null and undefined entries. Returns an
  * empty string when nothing survives, so a caller can append it conditionally.
+ *
+ * @param params - The parameter bag.
+ * @returns The encoded query string without a `?`, or an empty string.
  */
 export function serializeQuery(params: QueryParams | undefined): string {
   if (params === undefined) {
@@ -44,6 +47,10 @@ export function serializeQuery(params: QueryParams | undefined): string {
 /**
  * Joins a base URL and a path without doubling or dropping the separator. A
  * trailing slash on the path is preserved: the backends route on it.
+ *
+ * @param base - The base URL.
+ * @param path - The path to append.
+ * @returns The joined URL.
  */
 export function joinUrl(base: string, path: string): string {
   if (path === '') {

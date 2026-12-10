@@ -233,6 +233,12 @@ interface ClientState {
   generation: number;
 }
 
+/**
+ * A fresh request id: a random UUID where Web Crypto offers one, otherwise a
+ * time and random based fallback.
+ *
+ * @returns The request id to send in the request id header.
+ */
 function defaultRequestId(): string {
   if (
     typeof globalThis.crypto !== 'undefined' &&
@@ -246,6 +252,9 @@ function defaultRequestId(): string {
 /**
  * The wait a failure's `Retry-After` asks for in milliseconds, or undefined
  * when the server sent no usable header.
+ *
+ * @param error - The thrown value from a failed attempt.
+ * @returns The delay in milliseconds, or undefined without a usable hint.
  */
 function retryAfterDelayMs(error: unknown): number | undefined {
   if (!(error instanceof ApiError)) {
@@ -258,6 +267,14 @@ function retryAfterDelayMs(error: unknown): number | undefined {
   return seconds * 1000;
 }
 
+/**
+ * Waits `ms` milliseconds, cutting the wait short when `signal` aborts.
+ *
+ * @param ms - How long to wait, in milliseconds.
+ * @param signal - Aborts the wait early when it fires.
+ * @returns A promise that resolves after the wait and rejects with an abort
+ *   error when `signal` fires.
+ */
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted === true) {
@@ -268,6 +285,9 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
       signal?.removeEventListener('abort', onAbort);
       resolve();
     }, ms);
+    /**
+     * Cancels the pending wait and rejects it once the signal aborts.
+     */
     function onAbort(): void {
       clearTimeout(timer);
       reject(new Error('Aborted'));
@@ -279,6 +299,9 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 /**
  * Encodes the body and returns the content type it implies. `undefined` means
  * let the runtime decide, which `FormData` needs for its boundary.
+ *
+ * @param body - The request body as the caller passed it.
+ * @returns The encoded body and the content type it implies.
  */
 function encodeBody(body: unknown): {
   body: BodyInit | undefined;
@@ -296,12 +319,17 @@ function encodeBody(body: unknown): {
     body instanceof Blob ||
     body instanceof ArrayBuffer
   ) {
-    return { body: body as BodyInit, contentType: undefined };
+    return { body, contentType: undefined };
   }
   return { body: JSON.stringify(body), contentType: 'application/json' };
 }
 
-/** Parses a response body as JSON when it looks like JSON, text otherwise. */
+/**
+ * Parses a response body as JSON when it looks like JSON, text otherwise.
+ *
+ * @param response - The response whose body to read.
+ * @returns The parsed JSON value, or the body text.
+ */
 async function parseBody(response: Response): Promise<unknown> {
   if (response.status === 204 || response.status === 205) {
     return undefined;
@@ -346,6 +374,9 @@ export class ApiClient {
   /**
    * One reachability probe: a GET that resolves on any HTTP answer and rejects
    * on a network failure or after {@link PROBE_TIMEOUT_MS}.
+   *
+   * @param probePath - The path to probe, relative to the base URL.
+   * @returns A promise that settles once the probe has an answer.
    */
   private async sendProbe(probePath: string): Promise<void> {
     const url = /^https?:\/\//i.test(probePath)
@@ -372,6 +403,9 @@ export class ApiClient {
   /**
    * Returns a client bound to a path prefix on the same base URL, so a domain
    * gets its own client without a second token source or retry policy.
+   *
+   * @param prefix - The path prefix every call on the new client is sent under.
+   * @returns A client sharing this client's options under the prefix.
    */
   createDomainClient(prefix: string): ApiClient {
     const normalisedPrefix = prefix === '' ? '' : joinUrl('', prefix);
@@ -471,6 +505,11 @@ export class ApiClient {
    * is set. A 401 is never retried here, since the same expired token gets the
    * same answer. The two budgets are counted separately within this one loop,
    * so no request is retried by two policies in series.
+   *
+   * @param method - The HTTP method.
+   * @param path - The path relative to the base URL.
+   * @param options - Per-request options such as body, headers and signal.
+   * @returns The response of the attempt that succeeded.
    */
   private async requestOnce<T = unknown>(
     method: string,
@@ -660,11 +699,22 @@ export class ApiClient {
     );
   }
 
+  /**
+   * The request id generator: the one the caller configured, or the default.
+   *
+   * @returns A function that returns a fresh request id per call.
+   */
   private requestIdFactory(): () => string {
     return this.options.generateRequestId ?? defaultRequestId;
   }
 
-  /** A failure is retriable when it is transient and the caller did not abort. */
+  /**
+   * A failure is retriable when it is transient and the caller did not abort.
+   *
+   * @param error - The thrown value from a failed attempt.
+   * @param callerSignal - The caller's own abort signal, if any.
+   * @returns True when another attempt may succeed.
+   */
   private isRetriable(error: unknown, callerSignal?: AbortSignal): boolean {
     if (callerSignal?.aborted === true) {
       return false;
@@ -681,6 +731,18 @@ export class ApiClient {
     return false;
   }
 
+  /**
+   * Sends one attempt of a request, with its own timeout and abort wiring, and
+   * turns a non 2xx answer into an error.
+   *
+   * @param method - The HTTP method.
+   * @param url - The absolute URL to send to.
+   * @param options - Per-request options such as body, headers and signal.
+   * @param requestId - The id sent in the request id header, shared by every
+   *   attempt.
+   * @param attempt - The zero based attempt number.
+   * @returns The parsed response.
+   */
   private async attempt<T>(
     method: string,
     url: string,
@@ -789,6 +851,7 @@ export class ApiClient {
       CONDITIONAL_HEADERS.some((name) => headers.has(name))
     ) {
       return {
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
         data: undefined as T,
         status: response.status,
         headers: response.headers,
@@ -834,6 +897,7 @@ export class ApiClient {
 
     if (options.raw === true) {
       return {
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
         data: response as unknown as T,
         status: response.status,
         headers: response.headers,
@@ -841,6 +905,7 @@ export class ApiClient {
       };
     }
 
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
     const data = (await parseBody(response)) as T;
     return {
       data,
@@ -850,6 +915,13 @@ export class ApiClient {
     };
   }
 
+  /**
+   * Sends a GET request.
+   *
+   * @param path - The path relative to the base URL.
+   * @param options - Per-request options.
+   * @returns The parsed response.
+   */
   get<T = unknown>(
     path: string,
     options?: Omit<RequestOptions, 'body'>
@@ -857,6 +929,14 @@ export class ApiClient {
     return this.request<T>('GET', path, options);
   }
 
+  /**
+   * Sends a POST request.
+   *
+   * @param path - The path relative to the base URL.
+   * @param body - The request body.
+   * @param options - Per-request options.
+   * @returns The parsed response.
+   */
   post<T = unknown>(
     path: string,
     body?: unknown,
@@ -865,6 +945,14 @@ export class ApiClient {
     return this.request<T>('POST', path, { ...options, body });
   }
 
+  /**
+   * Sends a PUT request.
+   *
+   * @param path - The path relative to the base URL.
+   * @param body - The request body.
+   * @param options - Per-request options.
+   * @returns The parsed response.
+   */
   put<T = unknown>(
     path: string,
     body?: unknown,
@@ -873,6 +961,14 @@ export class ApiClient {
     return this.request<T>('PUT', path, { ...options, body });
   }
 
+  /**
+   * Sends a PATCH request.
+   *
+   * @param path - The path relative to the base URL.
+   * @param body - The request body.
+   * @param options - Per-request options.
+   * @returns The parsed response.
+   */
   patch<T = unknown>(
     path: string,
     body?: unknown,
@@ -881,6 +977,13 @@ export class ApiClient {
     return this.request<T>('PATCH', path, { ...options, body });
   }
 
+  /**
+   * Sends a DELETE request.
+   *
+   * @param path - The path relative to the base URL.
+   * @param options - Per-request options.
+   * @returns The parsed response.
+   */
   delete<T = unknown>(
     path: string,
     options?: RequestOptions
@@ -889,7 +992,12 @@ export class ApiClient {
   }
 }
 
-/** Constructs a client. Equivalent to `new ApiClient(options)`. */
+/**
+ * Constructs a client. Equivalent to `new ApiClient(options)`.
+ *
+ * @param options - The client configuration.
+ * @returns The new client.
+ */
 export function createApiClient(options: ApiClientOptions): ApiClient {
   return new ApiClient(options);
 }

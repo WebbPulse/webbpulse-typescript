@@ -160,6 +160,9 @@ export type PasswordStepUpOutcome =
 /**
  * Classifies a thrown error from a password step-up, or returns null: a wrong
  * password is `invalid-password` and a 429 is `rate-limited`.
+ *
+ * @param error - The thrown value.
+ * @returns The refusal, or null.
  */
 export function classifyPasswordStepUpError(
   error: unknown
@@ -211,6 +214,9 @@ export type MfaRefusal =
 /**
  * Reads a retry hint in seconds off a 429: the `Retry-After` header first,
  * which a second-factor lockout sends alone, then the body's `retry_after`.
+ *
+ * @param error - The 429 error.
+ * @returns The retry hint in seconds, or undefined.
  */
 function retryAfterOf(error: ApiError): number | undefined {
   if (error.retryAfterSeconds !== undefined) {
@@ -231,11 +237,16 @@ function retryAfterOf(error: ApiError): number | undefined {
  * Classifies a thrown error from an MFA route, or returns null. `expected` is
  * the set of reasons the calling method models, so a refusal that is an outcome
  * on one route cannot become a silent success on another.
+ *
+ * @param error - The thrown value.
+ * @param expected - The reasons the calling method models.
+ * @returns The refusal, or null.
  */
 export function classifyMfaError<
   TReason extends MfaRefusal['reason'],
   TRefusal extends MfaRefusal = Extract<MfaRefusal, { reason: TReason }>,
 >(error: unknown, expected: ReadonlySet<TReason>): TRefusal | null {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
   return classify(error, expected) as TRefusal | null;
 }
 
@@ -243,6 +254,10 @@ export function classifyMfaError<
  * The untyped body of {@link classifyMfaError}. Split out because TypeScript
  * cannot prove a concrete reason object satisfies an unresolved `TReason`, so
  * the cast lives here once rather than at each call site.
+ *
+ * @param error - The thrown value.
+ * @param expected - The reasons the calling method models.
+ * @returns The refusal, or null.
  */
 function classify(
   error: unknown,

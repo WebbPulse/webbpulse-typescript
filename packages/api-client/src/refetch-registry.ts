@@ -26,6 +26,9 @@ export type QueryKey = string | readonly QueryKeyPart[];
  * Two keys with equal segments serialise alike whatever their identity, and a
  * string key serialises to itself so the plain form stays readable in a
  * debugger.
+ *
+ * @param key - The key to serialise.
+ * @returns The stable string form of the key.
  */
 export function serializeQueryKey(key: QueryKey): string {
   if (typeof key === 'string') {
@@ -38,6 +41,9 @@ export function serializeQueryKey(key: QueryKey): string {
  * Whether `value` is one key rather than a list of them. An array of
  * primitives is a single array key; a list of keys holds at least one array or
  * is empty.
+ *
+ * @param value - A key or a list of keys.
+ * @returns True when `value` is a single key.
  */
 function isSingleKey(value: QueryKey | readonly QueryKey[]): value is QueryKey {
   if (typeof value === 'string') {
@@ -54,6 +60,9 @@ const invalidationObservers = new Set<(serializedKey: string) => void>();
  * Registers `observer` to hear every invalidated key, by its serialisation,
  * before the key's subscribers are told to refetch. The polled query cache uses
  * it to mark entries no mounted query holds as needing a read.
+ *
+ * @param observer - Called with each invalidated key's serialisation.
+ * @returns A function that removes the observer.
  */
 export function observeInvalidations(
   observer: (serializedKey: string) => void
@@ -67,6 +76,10 @@ export function observeInvalidations(
 /**
  * Registers `listener` against `key`, returning its unsubscribe. Several
  * queries may share one key, and all of them are notified together.
+ *
+ * @param key - The key to listen on.
+ * @param listener - Called when the key is invalidated.
+ * @returns A function that removes the listener.
  */
 export function subscribeToRefetch(
   key: QueryKey,
@@ -100,6 +113,8 @@ export function subscribeToRefetch(
  * An array of primitives is read as one array key, so `['jobs', 1]` invalidates
  * that key rather than the two keys `jobs` and `1`. Pass a list of keys as an
  * array holding at least one array key, for example `[['jobs', 1], 'counts']`.
+ *
+ * @param keys - A key or a list of keys to refetch.
  */
 export function invalidateQueries(keys: QueryKey | readonly QueryKey[]): void {
   const list: readonly QueryKey[] = isSingleKey(keys) ? [keys] : keys;

@@ -95,7 +95,12 @@ export interface ConnectedAccountsPanel extends ListPanel<OAuthLink, string> {
   blocked: Record<string, string>;
 }
 
-/** Reduces an unlink outcome to the panel's shape. */
+/**
+ * Reduces an unlink outcome to the panel's shape.
+ *
+ * @param outcome - The unlink outcome.
+ * @returns The panel outcome.
+ */
 function settle(outcome: OAuthUnlinkOutcome): PanelOutcome {
   if (outcome.ok) {
     return PANEL_OK;
@@ -108,7 +113,12 @@ function settle(outcome: OAuthUnlinkOutcome): PanelOutcome {
   };
 }
 
-/** Whether a wrapped call ended because the step-up prompt was dismissed. */
+/**
+ * Whether a wrapped call ended because the step-up prompt was dismissed.
+ *
+ * @param thrown - The thrown value.
+ * @returns True when the step-up prompt was dismissed.
+ */
 function isStepUpCancelled(thrown: unknown): boolean {
   return (
     thrown instanceof StepUpCancelledError ||
@@ -123,6 +133,7 @@ function isStepUpCancelled(thrown: unknown): boolean {
  * navigation rather than a new row: on success the browser leaves for the
  * provider and the list is re-read when the callback lands.
  *
+ * @param options - The client and callbacks for the panel.
  * @example
  * ```tsx
  * const panel = useConnectedAccountsPanel({ client, providers, returnTo: '/settings' });
@@ -130,6 +141,7 @@ function isStepUpCancelled(thrown: unknown): boolean {
  *   <button key={p.id} onClick={() => void panel.link(p.id)}>{p.displayName}</button>
  * ));
  * ```
+ * @returns The panel state and actions.
  */
 export function useConnectedAccountsPanel(
   options: ConnectedAccountsOptions

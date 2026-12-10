@@ -30,8 +30,10 @@
     "eslint": "^9.0.0 || ^10.0.0"
   },
   "dependencies": {
+    "@eslint-community/eslint-plugin-eslint-comments": "4.8.1",
     "@eslint/js": "^10.0.1",
     "eslint-config-prettier": "^10.1.9",
+    "eslint-plugin-jsdoc": "65.7.5",
     "globals": "^17.14.0",
     "typescript-eslint": "^8.75.0"
   }

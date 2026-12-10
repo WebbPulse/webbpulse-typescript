@@ -41,7 +41,13 @@ export interface EnvelopeOptions {
 
 const DEFAULT_FALLBACK = 'An unexpected error occurred.';
 
-/** Converts a thrown value into the envelope's error fields. */
+/**
+ * Converts a thrown value into the envelope's error fields.
+ *
+ * @param error - The thrown value.
+ * @param options - The envelope options, used to report the error.
+ * @returns An envelope with `data` null and the error fields filled.
+ */
 function toErrorEnvelope<T>(
   error: unknown,
   options: EnvelopeOptions
@@ -80,6 +86,10 @@ function toErrorEnvelope<T>(
  * Runs one call and returns `{ data, error }` instead of rejecting. The
  * argument is a thunk rather than a promise so the call is made inside the
  * `try` and a synchronous throw is caught too.
+ *
+ * @param call - A thunk that makes the call.
+ * @param options - The envelope options.
+ * @returns The envelope holding either the data or the error.
  */
 export async function toEnvelope<T>(
   call: () => Promise<ApiResponse<T>>,
@@ -139,6 +149,10 @@ export interface EnvelopeClient {
 /**
  * Wraps a client so every method resolves to `{ data, error }`. The underlying
  * client is unchanged and reachable as `.client`, so a module can hold both.
+ *
+ * @param client - The client to wrap.
+ * @param options - The envelope options.
+ * @returns The envelope client.
  */
 export function createEnvelopeClient(
   client: ApiClient,

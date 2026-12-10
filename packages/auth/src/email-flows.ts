@@ -7,6 +7,7 @@
 import { ApiError, getWebbPulseError } from '@webbpulse/api-client';
 
 import { type AuthErrorCode, getAuthErrorCode } from './errors.js';
+import { currentLocation } from './guards.js';
 
 /**
  * The SPA path a verification link lands on. Must equal the backend's
@@ -145,6 +146,7 @@ export interface EmailFlowPaths {
  *   setError('This link is missing its token. Request a new one.');
  * }
  * ```
+ * @returns The token, or null.
  */
 export function readLinkToken(
   options: {
@@ -154,9 +156,7 @@ export function readLinkToken(
     expectedPath?: string;
   } = {}
 ): string | null {
-  const href =
-    options.url ??
-    (globalThis as { location?: { href?: string } }).location?.href;
+  const href = options.url ?? currentLocation()?.href;
   if (href === undefined) {
     return null;
   }
@@ -179,6 +179,10 @@ export function readLinkToken(
 /**
  * Compares two paths ignoring a trailing slash, since which form the browser
  * shows depends on the host's redirect rules.
+ *
+ * @param actual - The path the browser shows.
+ * @param expected - The path to match.
+ * @returns True when the paths match.
  */
 function pathsMatch(actual: string, expected: string): boolean {
   const trim = (value: string): string =>
@@ -190,6 +194,9 @@ function pathsMatch(actual: string, expected: string): boolean {
  * Reads a retry hint off a 429 body, in seconds, when one was sent. The body
  * rather than the header, which is not reachable from a caught `ApiError`, so
  * the field is optional everywhere it appears.
+ *
+ * @param error - The thrown value.
+ * @returns The retry hint in seconds, or undefined.
  */
 export function retryAfterSeconds(error: unknown): number | undefined {
   if (!(error instanceof ApiError)) {
@@ -211,11 +218,16 @@ export function retryAfterSeconds(error: unknown): number | undefined {
  * failure, a timeout and a 500 rethrow; a refused link, a rate limit, a missing
  * sender and a password policy refusal become outcomes. `expected` keeps a code
  * that is valid on one route from becoming a silent success on another.
+ *
+ * @param error - The thrown value.
+ * @param expected - The reasons the calling method models.
+ * @returns The refusal.
  */
 export function classifyLinkError<
   TReason extends AnyRefusal['reason'],
   TRefusal extends AnyRefusal = Extract<AnyRefusal, { reason: TReason }>,
 >(error: unknown, expected: ReadonlySet<TReason>): TRefusal | null {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
   return classify(error, expected) as TRefusal | null;
 }
 
@@ -226,6 +238,10 @@ export type AnyRefusal = LinkRefused | PasswordResetRejected;
  * The untyped body of {@link classifyLinkError}. Split out because TypeScript
  * cannot prove a concrete reason object satisfies an unresolved `TReason`, so
  * the cast lives here once rather than at each call site.
+ *
+ * @param error - The thrown value.
+ * @param expected - The reasons the calling method models.
+ * @returns The refusal.
  */
 function classify(
   error: unknown,

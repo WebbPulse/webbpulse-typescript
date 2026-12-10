@@ -36,15 +36,16 @@ const UNKNOWN: PasskeyCapabilities = {
  * Parses the route body into the two answers. Any unrecognised shape yields
  * `unknown` on both fields, since learning nothing is not the same as a
  * capability being off.
+ *
+ * @param body - The route body.
+ * @returns The capabilities.
  */
 export function parsePasskeyCapabilities(body: unknown): PasskeyCapabilities {
   if (typeof body !== 'object' || body === null) {
     return UNKNOWN;
   }
-  const { enabled, passwordless } = body as {
-    enabled?: unknown;
-    passwordless?: unknown;
-  };
+  const enabled = 'enabled' in body ? body.enabled : undefined;
+  const passwordless = 'passwordless' in body ? body.passwordless : undefined;
   if (typeof enabled !== 'boolean' || typeof passwordless !== 'boolean') {
     return UNKNOWN;
   }
@@ -54,6 +55,14 @@ export function parsePasskeyCapabilities(body: unknown): PasskeyCapabilities {
   };
 }
 
+/**
+ * Reads the passkey availability route once, without memoising.
+ *
+ * @param url - The availability route URL.
+ * @param fetchImpl - The fetch implementation.
+ * @returns The capabilities, unknown on both fields when the read learned
+ *   nothing.
+ */
 async function readCapabilities(
   url: string,
   fetchImpl: typeof fetch
@@ -87,6 +96,10 @@ registerMemo(() => answers.clear());
  * keyed by the full URL. An answer that learned nothing is not memoised, so the
  * next ask tries again. `url` is the whole URL: build it with `identityUrl` and
  * {@link PASSKEY_AVAILABILITY_PATH}.
+ *
+ * @param url - The availability route URL.
+ * @param fetchImpl - The fetch implementation.
+ * @returns The capabilities.
  */
 export function passkeyCapabilities(
   url: string,
@@ -102,7 +115,13 @@ export function passkeyCapabilities(
   }).then(() => answers.get(url) ?? UNKNOWN);
 }
 
-/** Whether passwordless passkey sign-in is offered here. */
+/**
+ * Whether passwordless passkey sign-in is offered here.
+ *
+ * @param url - The availability route URL.
+ * @param fetchImpl - The fetch implementation.
+ * @returns The availability.
+ */
 export function passkeyLoginAvailability(
   url: string,
   fetchImpl: typeof fetch = globalThis.fetch
@@ -115,6 +134,10 @@ export function passkeyLoginAvailability(
 /**
  * Whether passkeys can be registered here at all. Shares the one request with
  * {@link passkeyLoginAvailability}.
+ *
+ * @param url - The availability route URL.
+ * @param fetchImpl - The fetch implementation.
+ * @returns The availability.
  */
 export function passkeyEnrolmentAvailability(
   url: string,

@@ -84,12 +84,14 @@ export interface SessionProviderProps {
  * Puts a `SessionManager` in context.
  *
  * @deprecated Use {@link AuthProvider} instead. Removed in the next major.
+ * @returns The provider element.
  */
 export function SessionProvider({
   manager,
   refreshOnMount = true,
   children,
 }: SessionProviderProps): ReactNode {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
   const erased = manager as unknown as SessionManager<unknown, unknown>;
 
   useEffect(() => {
@@ -109,6 +111,8 @@ export function SessionProvider({
  * Returns the manager from context. Throws outside a provider.
  *
  * @deprecated Use {@link useAuthClient} instead. Removed in the next major.
+ * @returns The session manager.
+ * @throws Error when called outside a provider.
  */
 export function useSessionManager<
   TUser = unknown,
@@ -118,6 +122,7 @@ export function useSessionManager<
   if (manager === null) {
     throw new Error('useSessionManager must be used within a SessionProvider.');
   }
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
   return manager as unknown as SessionManager<TUser, TCredentials>;
 }
 
@@ -127,6 +132,7 @@ export function useSessionManager<
  * component onto a stale snapshot.
  *
  * @deprecated Use {@link useAuthState} instead. Removed in the next major.
+ * @returns The session state.
  */
 export function useSessionState<TUser = unknown>(): SessionState<TUser> {
   const manager = useSessionManager<TUser>();
@@ -176,6 +182,7 @@ export interface UseSessionResult<
  *
  * @deprecated Use {@link useAuth} instead, which adds the passkey, OAuth, TOTP
  * and email flows. Removed in the next major.
+ * @returns The session state and flows.
  */
 export function useSession<
   TUser = unknown,
@@ -244,6 +251,8 @@ export interface AuthProviderProps {
  * since `initialize` shares one in-flight request rather than rotating the
  * cookie twice, and the fan-out is keyed on the error identity rather than on
  * the effect running.
+ *
+ * @returns The provider element.
  */
 export function AuthProvider({
   client,
@@ -251,6 +260,7 @@ export function AuthProvider({
   onSessionEnded,
   children,
 }: AuthProviderProps): ReactNode {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
   const erased = client as unknown as AuthClient<unknown>;
 
   useEffect(() => {
@@ -272,6 +282,8 @@ export function AuthProvider({
  * handler saw, so StrictMode's double mount and any later re-render replay
  * nothing, and holds the latest handler so a caller need not memoise it. Its own
  * component so the subscription does not re-render the provider's children.
+ *
+ * @returns Null, since the component renders no markup.
  */
 function SessionEndedFanOut({
   onSessionEnded,
@@ -294,12 +306,18 @@ function SessionEndedFanOut({
   return null;
 }
 
-/** Returns the auth client from context. Throws outside a provider. */
+/**
+ * Returns the auth client from context. Throws outside a provider.
+ *
+ * @returns The auth client.
+ * @throws Error when called outside a provider.
+ */
 export function useAuthClient<TUser = unknown>(): AuthClient<TUser> {
   const client = useContext(AuthClientContext);
   if (client === null) {
     throw new Error('useAuthClient must be used within an AuthProvider.');
   }
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
   return client as unknown as AuthClient<TUser>;
 }
 
@@ -307,6 +325,8 @@ export function useAuthClient<TUser = unknown>(): AuthClient<TUser> {
  * Subscribes to auth state through `useSyncExternalStore`, which keeps the
  * client the single source of truth and stops concurrent rendering tearing a
  * component onto a stale snapshot.
+ *
+ * @returns The auth state.
  */
 export function useAuthState<TUser = unknown>(): AuthState<TUser> {
   const client = useAuthClient<TUser>();
@@ -323,6 +343,8 @@ export function useAuthState<TUser = unknown>(): AuthState<TUser> {
  * session is live or was never started. Cleared by the next successful `login`
  * or `initialize`, so a component subscribes to the ending without prop
  * drilling and without reading `error`, which an ordinary 401 expiry leaves null.
+ *
+ * @returns The ending, or null.
  */
 export function useSessionEnded(): AuthSessionEndedError | null {
   return useAuthState().sessionEnded;
@@ -454,6 +476,11 @@ const boundMethods = new WeakMap<object, Map<AuthMethodName, unknown>>();
  * The bound wrapper for one client method, created on first read and cached for
  * the client's lifetime, so every render hands a component the same function and
  * a method the component never reads is never touched.
+ *
+ * @param client - The auth client.
+ * @param name - The method name.
+ * @returns The bound method.
+ * @throws TypeError when the property is not a method.
  */
 function boundMethod(client: object, name: AuthMethodName): unknown {
   let cache = boundMethods.get(client);
@@ -465,13 +492,13 @@ function boundMethod(client: object, name: AuthMethodName): unknown {
   if (cached !== undefined) {
     return cached;
   }
-  const method = (client as Record<AuthMethodName, unknown>)[name];
+  const method: unknown = Reflect.get(client, name);
   if (typeof method !== 'function') {
     throw new TypeError(
       `useAuth: the auth client does not implement ${name}(). A test stub needs only the methods the component under test calls.`
     );
   }
-  const wrapper = (method as (...args: unknown[]) => unknown).bind(client);
+  const wrapper: unknown = method.bind(client);
   cache.set(name, wrapper);
   return wrapper;
 }
@@ -480,6 +507,8 @@ function boundMethod(client: object, name: AuthMethodName): unknown {
  * The hook application code uses. Each method is bound on first read and cached
  * per client, so the functions stay referentially stable for the client's
  * lifetime and a client missing one only fails when that one is read.
+ *
+ * @returns The auth state and the bound client methods.
  */
 export function useAuth<TUser = unknown>(): UseAuthResult<TUser> {
   const client = useAuthClient<TUser>();
@@ -501,6 +530,7 @@ export function useAuth<TUser = unknown>(): UseAuthResult<TUser> {
         configurable: true,
       });
     }
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
     return result as UseAuthResult<TUser>;
   }, [client, state]);
 }
@@ -516,6 +546,8 @@ export type OAuthCallbackHandler = (
  * shared link cannot replay a live MFA ticket. A ref guards the read, since
  * StrictMode mounts effects twice, and holds the latest handler so a caller need
  * not memoise it. A no-op on every ordinary visit.
+ *
+ * @param onCallback - Called with the callback outcome.
  */
 export function useOAuthCallback(onCallback: OAuthCallbackHandler): void {
   const handled = useRef(false);
@@ -572,12 +604,14 @@ export interface PasskeySignInSupportOptions {
  * no capability probe. Only an `available` answer offers the button: a route
  * that could not be read is not a deployment with the capability switched off.
  *
+ * @param options - The discovery URL and fetch implementation.
  * @example
  * ```ts
  * const { offered, conditional } = usePasskeySignInSupport({
  *   probe: () => passkeyLoginAvailability(identityUrl(origin, PASSKEY_AVAILABILITY_PATH)),
  * });
  * ```
+ * @returns The two support answers.
  */
 export function usePasskeySignInSupport(
   options: PasskeySignInSupportOptions
@@ -658,6 +692,7 @@ export interface EmailVerificationLinkOptions {
  * request reports `failed` rather than rejecting, since a landing page has
  * nowhere to catch.
  *
+ * @param options - The token and how to spend it.
  * @example
  * ```tsx
  * const state = useEmailVerificationLink({
@@ -668,6 +703,7 @@ export interface EmailVerificationLinkOptions {
  * });
  * if (state.kind === 'refused') return <Alert message={state.message} />;
  * ```
+ * @returns The verification state.
  */
 export function useEmailVerificationLink(
   options: EmailVerificationLinkOptions
@@ -745,6 +781,7 @@ export interface EmailVerificationWatchOptions {
  * and an overlapping check, and calls `client.refreshSession` once `isVerified`
  * resolves true. A failed check waits for the next one. Nothing runs on mount.
  *
+ * @param options - How to check and what to call once the address is confirmed.
  * @example
  * ```tsx
  * useEmailVerificationWatch({
@@ -828,11 +865,13 @@ export interface EmailVerificationResend {
  * A resend control's mechanics without its copy: the request, the in-flight guard
  * and the countdown. `send` is stable across renders.
  *
+ * @param options - The address, the request and the countdown length.
  * @example
  * ```tsx
  * const { send, sending, remaining } = useEmailVerificationResend({ client });
  * <button disabled={sending || remaining > 0} onClick={() => void send(email)} />
  * ```
+ * @returns The resend state and its `send` control.
  */
 export function useEmailVerificationResend(
   options: EmailVerificationResendOptions
@@ -911,6 +950,7 @@ export interface QueryAuth {
  *   { queryKey: 'jobs', auth }
  * );
  * ```
+ * @returns The auth option.
  */
 export function useQueryAuth(): QueryAuth {
   const client = useAuthClient();
@@ -989,6 +1029,7 @@ export interface PasskeySignInButtonOptions {
  * for the same reason. `onResult` is read through a ref, so a handler redefined
  * on every render does not restart the ceremony.
  *
+ * @param options - The sign-in options and callbacks.
  * @example
  * ```tsx
  * const button = usePasskeySignInButton({ client, probe, email, onResult });
@@ -999,6 +1040,7 @@ export interface PasskeySignInButtonOptions {
  *   </Button>
  * );
  * ```
+ * @returns The button state and click handler.
  */
 export function usePasskeySignInButton(
   options: PasskeySignInButtonOptions
@@ -1117,6 +1159,7 @@ export interface OAuthProviderLinksOptions {
  * An empty array is the one signal a caller needs to render nothing: no client
  * and no providers both reduce to it.
  *
+ * @param options - The discovery URL and start options.
  * @example
  * ```tsx
  * const providers = useOAuthProviders({ identityOrigin });
@@ -1125,6 +1168,7 @@ export interface OAuthProviderLinksOptions {
  *   <a key={link.id} href={link.href}>Continue with {link.displayName}</a>
  * ));
  * ```
+ * @returns The provider links.
  */
 export function useOAuthProviderLinks(
   options: OAuthProviderLinksOptions
@@ -1161,6 +1205,8 @@ const memoryDismissals = new Map<string, DismissalSide>();
 /**
  * The tab's session storage, or null where reading the property itself throws,
  * as it does with site data blocked or in a sandboxed frame.
+ *
+ * @returns The storage, or null.
  */
 function tabStorage(): Storage | null {
   try {
@@ -1170,7 +1216,12 @@ function tabStorage(): Storage | null {
   }
 }
 
-/** Narrows a stored value to a side, treating anything else as no dismissal. */
+/**
+ * Narrows a stored value to a side, treating anything else as no dismissal.
+ *
+ * @param value - The stored value.
+ * @returns The side, or null.
+ */
 function asSide(value: string | null | undefined): DismissalSide | null {
   return value === 'in' || value === 'out' ? value : null;
 }
@@ -1179,6 +1230,9 @@ function asSide(value: string | null | undefined): DismissalSide | null {
  * The side stored for a key or, where storage refused the write, the in-memory
  * fallback that keeps a dismissal for the page's lifetime in a privacy mode
  * rather than failing the render.
+ *
+ * @param storageKey - The storage key.
+ * @returns The side, or null.
  */
 function readDismissal(storageKey: string): DismissalSide | null {
   try {
@@ -1195,6 +1249,9 @@ function readDismissal(storageKey: string): DismissalSide | null {
 /**
  * Records a side in storage, falling back to memory when storage is missing or
  * throws, or clears the key from both when `side` is null.
+ *
+ * @param storageKey - The storage key.
+ * @param side - The side to record, or null to clear.
  */
 function writeDismissal(storageKey: string, side: DismissalSide | null): void {
   memoryDismissals.delete(storageKey);
@@ -1243,12 +1300,14 @@ export interface DismissedUntilSignIn {
  * Storage that throws falls back to memory for the page's lifetime. Headless:
  * the application draws the notice.
  *
+ * @param key - The storage key for the dismissal.
  * @example
  * ```tsx
  * const { dismissed, dismiss } = useDismissedUntilSignIn('dev-banner');
  * if (dismissed) return null;
  * return <Banner onClose={dismiss} />;
  * ```
+ * @returns The dismissal state and its control.
  */
 export function useDismissedUntilSignIn(key: string): DismissedUntilSignIn {
   const storageKey = `${DISMISSAL_STORAGE_PREFIX}${key}`;
@@ -1297,6 +1356,7 @@ export function useDismissedUntilSignIn(key: string): DismissedUntilSignIn {
  * It composes with `useMutationWithRefetch` from `@webbpulse/api-client/react`
  * by wrapping the write, which stays `isMutating` while the prompt is open.
  *
+ * @param options - The reactive step-up options.
  * @example
  * ```tsx
  * const stepUp = useStepUp();
@@ -1314,6 +1374,7 @@ export function useDismissedUntilSignIn(key: string): DismissedUntilSignIn {
  *   />
  * )}
  * ```
+ * @returns The step-up gate.
  */
 export function useStepUp(options?: ReactiveStepUpOptions): StepUpGate;
 /**
@@ -1325,6 +1386,7 @@ export function useStepUp(options?: ReactiveStepUpOptions): StepUpGate;
  * a `rate-limited` code holds `locked` with the wait in `lockedFor`. The mode
  * is fixed for the component's lifetime.
  *
+ * @param options - The proactive step-up options.
  * @example
  * ```tsx
  * const stepUp = useStepUp({ mode: 'proactive' });
@@ -1340,6 +1402,7 @@ export function useStepUp(options?: ReactiveStepUpOptions): StepUpGate;
  *   onClose={stepUp.reset}
  * />
  * ```
+ * @returns The proactive step-up gate.
  */
 export function useStepUp(options: ProactiveStepUpOptions): ProactiveStepUp;
 export function useStepUp(

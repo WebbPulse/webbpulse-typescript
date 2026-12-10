@@ -66,6 +66,10 @@ function detach(): void {
  * page and on each return to a visible document. The page listeners are
  * attached with the first subscriber, which also restarts the idle clock, and
  * removed with the last. Outside a browser it subscribes nothing.
+ *
+ * @param listener - Called with no arguments on each activity event.
+ * @returns A function that removes the listener and detaches the page listeners
+ *   once none remain.
  */
 export function subscribeToActivity(listener: () => void): Unsubscribe {
   if (typeof window === 'undefined') {
@@ -88,6 +92,8 @@ export function subscribeToActivity(listener: () => void): Unsubscribe {
 /**
  * Milliseconds since the last activity event, or 0 outside a browser, where
  * nobody can be idle.
+ *
+ * @returns Milliseconds since the last activity event.
  */
 export function idleForMs(): number {
   if (typeof window === 'undefined') {

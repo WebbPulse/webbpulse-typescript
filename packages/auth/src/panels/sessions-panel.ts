@@ -61,7 +61,12 @@ export interface SessionsPanel extends ListPanel<AccountSession, never> {
   revokeOthers: () => Promise<void>;
 }
 
-/** Reduces a single revoke outcome to the panel's shape. */
+/**
+ * Reduces a single revoke outcome to the panel's shape.
+ *
+ * @param outcome - The revoke outcome.
+ * @returns The panel outcome.
+ */
 function settle(outcome: SessionRevokeOutcome): PanelOutcome {
   if (outcome.ok || outcome.reason === 'not-found') {
     return PANEL_OK;
@@ -73,6 +78,7 @@ function settle(outcome: SessionRevokeOutcome): PanelOutcome {
  * The active sessions panel, headless. Renders nothing: a product destructures
  * this and keeps its own markup, copy, confirmation and layout.
  *
+ * @param options - The client and callbacks for the panel.
  * @example
  * ```tsx
  * const panel = useSessionsPanel({
@@ -86,6 +92,7 @@ function settle(outcome: SessionRevokeOutcome): PanelOutcome {
  *   <Row key={session.id} session={session} onEnd={() => void panel.revoke(session.id)} />
  * ));
  * ```
+ * @returns The panel state and actions.
  */
 export function useSessionsPanel(options: SessionsPanelOptions): SessionsPanel {
   const { client } = options;

@@ -138,7 +138,11 @@ export class PolledResponse<T> {
     this.etag = etag === null || etag === '' ? undefined : etag;
   }
 
-  /** Whether the server answered 304 Not Modified. */
+  /**
+   * Whether the server answered 304 Not Modified.
+   *
+   * @returns True for a 304 answer.
+   */
   get notModified(): boolean {
     return this.status === 304;
   }
@@ -149,12 +153,14 @@ export class PolledResponse<T> {
  * held data on a 304. Pass it the client's response, having sent the context
  * `headers` with the request:
  *
+ * @param response - The client's response to the conditional request.
  * @example
  * ```ts
  * usePolledQuery(({ signal, headers }) =>
  *   client.get<Job[]>('/jobs/', { signal, headers }).then(polledResponse)
  * );
  * ```
+ * @returns The response with its ETag and 304 flag exposed.
  */
 export function polledResponse<T>(
   response: ConditionalResponse<T>
@@ -376,7 +382,12 @@ let stopObserving: (() => void) | undefined;
 /** Hears every successful read that lands in a keyed entry, for persistence. */
 let settledObserver: ((entry: CacheEntry) => void) | undefined;
 
-/** Builds an empty entry. */
+/**
+ * Builds an empty entry.
+ *
+ * @param key - The serialised key, or undefined for an unkeyed query.
+ * @returns The new entry.
+ */
 function createEntry(key: string | undefined): CacheEntry {
   return {
     key,
@@ -396,7 +407,11 @@ function createEntry(key: string | undefined): CacheEntry {
   };
 }
 
-/** Marks an entry as needing a read whatever its age. */
+/**
+ * Marks an entry as needing a read whatever its age.
+ *
+ * @param entry - The entry to invalidate.
+ */
 function markInvalidated(entry: CacheEntry): void {
   entry.invalidated = true;
   entry.version += 1;
@@ -412,7 +427,11 @@ function observeOnce(): void {
   });
 }
 
-/** Cancels a pending eviction. */
+/**
+ * Cancels a pending eviction.
+ *
+ * @param entry - The entry whose eviction to cancel.
+ */
 function clearEviction(entry: CacheEntry): void {
   if (entry.evictTimer !== undefined) {
     clearTimeout(entry.evictTimer);
@@ -420,7 +439,12 @@ function clearEviction(entry: CacheEntry): void {
   }
 }
 
-/** Takes a hold on the key's entry, creating it when absent. */
+/**
+ * Takes a hold on the key's entry, creating it when absent.
+ *
+ * @param key - The serialised key.
+ * @returns The entry, now held once more.
+ */
 function acquireEntry(key: string): CacheEntry {
   observeOnce();
   let entry = cache.get(key);
@@ -433,7 +457,12 @@ function acquireEntry(key: string): CacheEntry {
   return entry;
 }
 
-/** Drops a hold, scheduling eviction once nothing holds the entry. */
+/**
+ * Drops a hold, scheduling eviction once nothing holds the entry.
+ *
+ * @param entry - The entry to release.
+ * @param cacheTimeMs - How long an unheld entry is kept before eviction.
+ */
 function releaseEntry(entry: CacheEntry, cacheTimeMs: number): void {
   entry.holders = Math.max(0, entry.holders - 1);
   if (entry.holders === 0) {
@@ -441,7 +470,12 @@ function releaseEntry(entry: CacheEntry, cacheTimeMs: number): void {
   }
 }
 
-/** Evicts an unheld entry after `cacheTimeMs`, waiting out a read in flight. */
+/**
+ * Evicts an unheld entry after `cacheTimeMs`, waiting out a read in flight.
+ *
+ * @param entry - The entry to evict.
+ * @param cacheTimeMs - How long to wait before evicting.
+ */
 function scheduleEviction(entry: CacheEntry, cacheTimeMs: number): void {
   clearEviction(entry);
   const key = entry.key;
@@ -464,7 +498,14 @@ function scheduleEviction(entry: CacheEntry, cacheTimeMs: number): void {
   );
 }
 
-/** Whether the entry holds data read within `staleTimeMs` and not invalidated. */
+/**
+ * Whether the entry holds data read within `staleTimeMs` and not invalidated.
+ *
+ * @param entry - The entry to check.
+ * @param staleTimeMs - How long data stays fresh.
+ * @param now - The current time in epoch milliseconds.
+ * @returns True when the entry's data is fresh.
+ */
 function isFresh(entry: CacheEntry, staleTimeMs: number, now: number): boolean {
   return (
     entry.hasData &&
@@ -474,14 +515,25 @@ function isFresh(entry: CacheEntry, staleTimeMs: number, now: number): boolean {
   );
 }
 
-/** The error an aborted signal rejects with. */
+/**
+ * The error an aborted signal rejects with.
+ *
+ * @param signal - The aborted signal.
+ * @returns The abort error.
+ */
 function abortError(signal: AbortSignal): Error {
   return signal.reason instanceof Error
     ? signal.reason
     : new Error('Poll attempt aborted.');
 }
 
-/** Tells every listener of the entry how a read settled. */
+/**
+ * Tells every listener of the entry how a read settled.
+ *
+ * @param entry - The entry whose listeners to tell.
+ * @param outcome - How the read settled.
+ * @param request - The read that settled.
+ */
 function notify(
   entry: CacheEntry,
   outcome: RequestOutcome,
@@ -496,6 +548,11 @@ function notify(
  * Joins the entry's read in flight, or starts one with `fetcher` and the held
  * ETag. A read past its deadline is never joined: it is left to the queries
  * already waiting on it and a new one starts.
+ *
+ * @param entry - The entry to read.
+ * @param fetcher - Starts the read when none is in flight.
+ * @param timeoutMs - How long a read may run before it is no longer joined.
+ * @returns The shared read.
  */
 function joinRequest(
   entry: CacheEntry,
@@ -552,6 +609,14 @@ function joinRequest(
  * ran, and tells the entry's listeners. A read that settles after a later read
  * on the entry has landed writes nothing and answers as a 304 for the held
  * data, so a stale answer never overwrites a newer one.
+ *
+ * @param entry - The entry the read was for.
+ * @param request - The read that settled.
+ * @param generation - The cache generation the read started in.
+ * @param version - The entry version the read started at.
+ * @param sentEtag - The ETag sent with the read.
+ * @param value - The value the fetcher resolved to.
+ * @returns The outcome told to the listeners.
  */
 function settleRequest(
   entry: CacheEntry,
@@ -622,7 +687,15 @@ function settleRequest(
   return outcome;
 }
 
-/** Settles a failed read, telling the listeners unless it was abandoned. */
+/**
+ * Settles a failed read, telling the listeners unless it was abandoned.
+ *
+ * @param entry - The entry the read was for.
+ * @param request - The read that failed.
+ * @param generation - The cache generation the read started in.
+ * @param thrown - The thrown value.
+ * @returns The failure outcome.
+ */
 function failRequest(
   entry: CacheEntry,
   request: SharedRequest,
@@ -644,7 +717,13 @@ function failRequest(
   return outcome;
 }
 
-/** Stops waiting on a read, aborting it once nothing waits on it. */
+/**
+ * Stops waiting on a read, aborting it once nothing waits on it.
+ *
+ * @param entry - The entry the read was for.
+ * @param request - The read to leave.
+ * @param reason - The abort reason.
+ */
 function leaveRequest(
   entry: CacheEntry,
   request: SharedRequest,
@@ -696,6 +775,9 @@ export function clearPolledQueryCache(): void {
  * read settles or times out, and never rejects: a failed prefetch leaves the
  * query to read for itself.
  *
+ * @param key - The query key to warm.
+ * @param fetcher - Reads the data.
+ * @param options - Freshness and timeout options.
  * @example
  * ```ts
  * onMouseEnter={() =>
@@ -704,6 +786,7 @@ export function clearPolledQueryCache(): void {
  *   )
  * }
  * ```
+ * @returns A promise that settles once the read has.
  */
 export function prefetchPolledQuery<T>(
   key: QueryKey,
@@ -841,7 +924,12 @@ export interface PolledQueryPersistence {
 /** A key prefix as normalised segments. */
 type KeyPrefix = readonly unknown[];
 
-/** The segments of a serialised key: an array key's parts, or the string key. */
+/**
+ * The segments of a serialised key: an array key's parts, or the string key.
+ *
+ * @param serialized - The serialised key.
+ * @returns The key's segments.
+ */
 function keySegments(serialized: string): readonly unknown[] {
   if (serialized.startsWith('[')) {
     try {
@@ -856,7 +944,12 @@ function keySegments(serialized: string): readonly unknown[] {
   return [serialized];
 }
 
-/** Normalises a prefix the way {@link serializeQueryKey} normalises a key. */
+/**
+ * Normalises a prefix the way {@link serializeQueryKey} normalises a key.
+ *
+ * @param prefix - The prefix to normalise.
+ * @returns The prefix's segments.
+ */
 function prefixSegments(prefix: QueryKey): KeyPrefix {
   if (typeof prefix === 'string') {
     return [prefix];
@@ -864,7 +957,13 @@ function prefixSegments(prefix: QueryKey): KeyPrefix {
   return prefix.map((part) => (part === undefined ? null : part));
 }
 
-/** Whether a serialised key starts with one of the prefixes. */
+/**
+ * Whether a serialised key starts with one of the prefixes.
+ *
+ * @param serialized - The serialised key.
+ * @param prefixes - The prefixes to match.
+ * @returns True when any prefix matches.
+ */
 function matchesPrefix(
   serialized: string,
   prefixes: readonly KeyPrefix[]
@@ -878,13 +977,19 @@ function matchesPrefix(
   );
 }
 
-/** Whether data's JSON form fits `maxBytes`. Unserialisable data never fits. */
+/**
+ * Whether data's JSON form fits `maxBytes`. Unserialisable data never fits.
+ *
+ * @param data - The data to measure.
+ * @param maxBytes - The size limit in bytes.
+ * @returns True when the data fits.
+ */
 function fitsSize(data: unknown, maxBytes: number): boolean {
   if (!Number.isFinite(maxBytes)) {
     return true;
   }
   try {
-    const json = JSON.stringify(data) as string | undefined;
+    const json: string | undefined = JSON.stringify(data);
     return json === undefined || json.length <= maxBytes;
   } catch {
     return false;
@@ -896,6 +1001,8 @@ function fitsSize(data: unknown, maxBytes: number): boolean {
  * this session. The entry is marked for a read, so a query on it paints the
  * stored data and revalidates with the stored ETag. A mounted query still
  * waiting on its first data is handed the stored data at once.
+ *
+ * @param record - The stored record.
  */
 function hydrateEntry(record: PersistedQuery): void {
   observeOnce();
@@ -935,7 +1042,12 @@ let activePersistence: PolledQueryPersistence | undefined;
 /** The store the running persister writes, for clearing every namespace. */
 let activeStore: QueryCacheStore | undefined;
 
-/** A persister that does nothing, for server rendering and missing storage. */
+/**
+ * A persister that does nothing, for server rendering and missing storage.
+ *
+ * @param namespace - The namespace the persister would have used.
+ * @returns The inert persister.
+ */
 function inertPersistence(namespace: string): PolledQueryPersistence {
   return {
     namespace,
@@ -966,6 +1078,7 @@ function inertPersistence(namespace: string): PolledQueryPersistence {
  * mode, a full quota, a blocked database) turns it off and leaves the cache in
  * memory, without throwing.
  *
+ * @param options - The namespace, store and limits to persist with.
  * @example
  * ```ts
  * const persistence = persistPolledQueryCache({
@@ -975,6 +1088,7 @@ function inertPersistence(namespace: string): PolledQueryPersistence {
  * await persistence.ready;
  * root.render(<App />);
  * ```
+ * @returns The persister handle.
  */
 export function persistPolledQueryCache(
   options: PersistPolledQueryCacheOptions
@@ -1044,6 +1158,12 @@ export function persistPolledQueryCache(
     detach();
   };
 
+  /**
+   * Marks a settled entry dirty and schedules a write when its key is
+   * persisted.
+   *
+   * @param entry - The entry that settled.
+   */
   function onSettled(entry: CacheEntry): void {
     const key = entry.key;
     if (stopped || failed || key === undefined || !persisted(key)) {
@@ -1095,6 +1215,12 @@ export function persistPolledQueryCache(
     }
   })();
 
+  /**
+   * Writes every dirty entry to the store in one batch, removing the ones that
+   * no longer hold data.
+   *
+   * @returns A promise that settles once the batch is written.
+   */
   async function flush(): Promise<void> {
     cancelTimer();
     await ready;
@@ -1183,6 +1309,10 @@ export function persistPolledQueryCache(
  * persister handle is not to hand. Stops the running persister when it writes
  * that namespace. Uses the IndexedDB store unless `store` is given, does
  * nothing during server rendering or without IndexedDB, and never rejects.
+ *
+ * @param namespace - The namespace to clear.
+ * @param store - The store to clear, by default the IndexedDB store.
+ * @returns A promise that settles once the entries are deleted.
  */
 export async function clearPersistedPolledQueries(
   namespace: string,
@@ -1205,7 +1335,12 @@ export async function clearPersistedPolledQueries(
   }
 }
 
-/** Deletes every namespace a store holds, through `clearAll` or each namespace. */
+/**
+ * Deletes every namespace a store holds, through `clearAll` or each namespace.
+ *
+ * @param store - The store to clear.
+ * @returns A promise that settles once every namespace is deleted.
+ */
 async function clearEveryNamespace(store: QueryCacheStore): Promise<void> {
   if (store.clearAll !== undefined) {
     await store.clearAll();
@@ -1227,6 +1362,9 @@ async function clearEveryNamespace(store: QueryCacheStore): Promise<void> {
  * `listNamespaces` for this to reach it. Does nothing during server rendering
  * or without IndexedDB, and never rejects. Call it alongside
  * {@link clearPolledQueryCache}.
+ *
+ * @param store - The store to clear, by default the IndexedDB store.
+ * @returns A promise that settles once the entries are deleted.
  */
 export async function clearAllPersistedPolledQueries(
   store?: QueryCacheStore
@@ -1256,6 +1394,9 @@ export async function clearAllPersistedPolledQueries(
  * by default. Resolves to an empty list during server rendering, without
  * IndexedDB, for a custom store without `listNamespaces`, or on any storage
  * failure. Never rejects.
+ *
+ * @param store - The store to read, by default the IndexedDB store.
+ * @returns The namespaces with persisted entries.
  */
 export async function listPersistedNamespaces(
   store?: QueryCacheStore
@@ -1271,7 +1412,11 @@ export async function listPersistedNamespaces(
   }
 }
 
-/** Whether the document is currently visible. True outside a browser. */
+/**
+ * Whether the document is currently visible. True outside a browser.
+ *
+ * @returns True when the document is visible.
+ */
 function documentVisible(): boolean {
   if (typeof document === 'undefined') {
     return true;
@@ -1346,6 +1491,8 @@ function documentVisible(): boolean {
  * value. The old key's rows are a different question's answer, so showing page
  * one's list under a page two heading would be wrong rather than merely stale.
  *
+ * @param fetcher - Reads the data.
+ * @param options - Key, interval, freshness and auth options.
  * @example
  * ```ts
  * const { data, isStale, refetch } = usePolledQuery(
@@ -1356,6 +1503,7 @@ function documentVisible(): boolean {
  *   { intervalMs: 10_000, queryKey: ['jobs', page], auth }
  * );
  * ```
+ * @returns The query state and its controls.
  */
 export function usePolledQuery<T>(
   fetcher: PolledQueryFetcher<T>,
@@ -1394,6 +1542,7 @@ export function usePolledQuery<T>(
       return undefined;
     }
     return {
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
       data: entry.data as T,
       fetchedAt: entry.fetchedAt,
       staleAt: entry.invalidated
@@ -1512,8 +1661,10 @@ export function usePolledQuery<T>(
   const applySuccess = useCallback(
     (outcome: Extract<RequestOutcome, { ok: true }>): void => {
       if (!outcome.notModified) {
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
         writeData(outcome.data as T);
       } else if (dataRef.current === null && outcome.data !== undefined) {
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
         writeData(outcome.data as T);
       }
       failures.current = 0;
@@ -1786,6 +1937,7 @@ export function usePolledQuery<T>(
     setIsFetching(false);
     const entry = entryRef.current;
     if (entry?.hasData === true && entry.fetchedAt !== null) {
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
       writeData(entry.data as T);
       setLastUpdatedAt(entry.fetchedAt);
       setStaleAt(
@@ -1819,6 +1971,7 @@ export function usePolledQuery<T>(
       isFresh(entry, settings.current.staleTimeMs, now)
     ) {
       if (dataRef.current !== entry.data) {
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
         writeData(entry.data as T);
       }
       setLastUpdatedAt(entry.fetchedAt);
@@ -2023,6 +2176,8 @@ export interface MutationWithRefetch<TArgs extends unknown[], TResult> {
  * now. An array of primitives is one array key; pass several keys as an array
  * holding at least one array key, `[['jobs', page], 'counts']`.
  *
+ * @param write - The write to wrap.
+ * @param keys - The query keys to refetch once the write lands.
  * @example
  * ```ts
  * const { mutate, isMutating } = useMutationWithRefetch(
@@ -2030,6 +2185,7 @@ export interface MutationWithRefetch<TArgs extends unknown[], TResult> {
  *   ['jobs', page]
  * );
  * ```
+ * @returns The wrapped write and its state.
  */
 export function useMutationWithRefetch<TArgs extends unknown[], TResult>(
   write: (...args: TArgs) => Promise<TResult>,
@@ -2092,6 +2248,8 @@ export function useMutationWithRefetch<TArgs extends unknown[], TResult>(
  * the API flips it to false once the trouble outlasts the reachability grace
  * period, until a response or probe answers. Reads true during server
  * rendering.
+ *
+ * @returns True when the app is online.
  */
 export function useOnline(): boolean {
   return useSyncExternalStore(subscribeToOnline, isOnline, () => true);
