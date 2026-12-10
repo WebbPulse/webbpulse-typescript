@@ -190,7 +190,9 @@ describe('OrgProvider', () => {
     );
     expect(screen.getByText('loading')).toBeTruthy();
     expect((await screen.findByTestId('current')).textContent).toBe('Acme');
-    expect(localStorage.getItem(DEFAULT_ORG_STORAGE_KEY)).toBe(ACME_ID);
+    await waitFor(() => {
+      expect(localStorage.getItem(DEFAULT_ORG_STORAGE_KEY)).toBe(ACME_ID);
+    });
   });
 
   it('switches orgs through the switcher and remembers the choice', async () => {
@@ -261,7 +263,9 @@ describe('OrgProvider', () => {
       </OrgProvider>
     );
     expect((await screen.findByTestId('current')).textContent).toBe('Acme');
-    expect(localStorage.getItem(DEFAULT_ORG_STORAGE_KEY)).toBe(ACME_ID);
+    await waitFor(() => {
+      expect(localStorage.getItem(DEFAULT_ORG_STORAGE_KEY)).toBe(ACME_ID);
+    });
   });
 
   it('drops an org the user lost access to after a 404 and a refresh', async () => {
