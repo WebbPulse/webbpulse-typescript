@@ -1,5 +1,12 @@
 # @webbpulse/auth
 
+## 0.34.0
+
+### Minor Changes
+
+- 41673ed: Add `@webbpulse/auth/react-router`: `RequireAuth` and `RequireGuest` route guards with their hooks, carrying a deep link through sign-in by `state.from` or `?returnTo=`, rejecting off-origin return paths, and handing signed-in visitors off to an absolute URL.
+- a550f3d: Add `useSignInFlow` to `@webbpulse/auth/react`: a headless state machine for password sign-in followed by any TOTP, recovery-code or passkey second factor, restarting on an expired ticket and reporting failures as `AuthErrorCode`s.
+
 ## 0.33.1
 
 ### Patch Changes

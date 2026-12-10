@@ -1,5 +1,13 @@
 # @webbpulse/discovery
 
+## 0.13.23
+
+### Patch Changes
+
+- Updated dependencies [41673ed]
+- Updated dependencies [a550f3d]
+  - @webbpulse/auth@0.34.0
+
 ## 0.13.22
 
 ### Patch Changes
