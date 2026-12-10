@@ -56,6 +56,11 @@ the applications import them rather than keeping local copies:
 - **The identity settings panels** are `@webbpulse/auth/panels`: the load,
   mutate, report and reload loop behind the passkey, connected accounts and TOTP
   pages, headless, so each application keeps its own markup and copy.
+- **The route guards** are `@webbpulse/auth/react-router`: `RequireAuth` and
+  `RequireGuest`, with their `useRequireAuth` and `useRequireGuest` hooks, carry
+  a deep link through sign-in by `state.from` or `?returnTo=`, reject
+  off-origin return paths, and hand a signed-in visitor off to an absolute URL.
+  `react-router-dom` 7 is an optional peer that only this entry point touches.
 - **The OAuth provider list** is `useOAuthProviders` in
   `@webbpulse/discovery/react`.
 - **The theme preference** is `@webbpulse/app-shell/theme`: the stored light,
@@ -63,8 +68,8 @@ the applications import them rather than keeping local copies:
   pre-paint boot script. Each application keeps its own colours and toggle.
 
 Deliberately not shared: theme tokens, colours and the UI kits; the toast host; each
-application's domain API surface; and the route guards, while the two
-applications remain on different `react-router-dom` majors. Whether call sites
+application's domain API surface; and each application's route table and
+sign-in pages around the shared guards. Whether call sites
 throw and catch `ApiError` or read `{ data, error }` through
 `createEnvelopeClient` is a per-application choice, and `@webbpulse/api-client`
 supports both.
