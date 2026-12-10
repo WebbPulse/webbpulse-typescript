@@ -5,3 +5,5 @@ package-lock.json
 .changeset/*.md
 !.changeset/config.json
 CHANGELOG.md
+reports/
+.stryker-tmp/
