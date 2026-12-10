@@ -187,7 +187,9 @@ export function Privacy() {
   `<article>` in the product's own layout.
 - `LegalSection` anchors itself on `legalSectionId(heading)`, such as
   `1-what-we-collect`, or an explicit `id`, and takes a `marker` drawn before
-  the heading for clause numbers.
+  the heading for clause numbers. The marker is a sibling of the `<h2>`, not
+  a wrapper, so a two-column layout places both with grid classes through
+  `classNames`.
 - `ContactLink` links to the enclosing page's `contactEmail`, or an `email`
   prop.
 - `LegalAcceptance` is the shape of a record that someone accepted a version

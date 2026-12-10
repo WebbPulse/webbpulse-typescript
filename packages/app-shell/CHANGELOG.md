@@ -1,5 +1,11 @@
 # @webbpulse/app-shell
 
+## 0.2.1
+
+### Patch Changes
+
+- Document that the LegalSection clause marker sits beside the heading rather than wrapping it.
+
 ## 0.2.0
 
 ### Minor Changes
