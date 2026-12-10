@@ -2,10 +2,11 @@ import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi, type Mock } from 'vitest';
 
-import { createAuthClient, type AuthClient } from './auth-client.js';
+import { createAuthClient } from './auth-client.js';
 import {
   AuthProvider,
   useSignInFlow,
+  type AnyAuthClient,
   type SignInFlowOptions,
 } from './react.js';
 
@@ -117,7 +118,7 @@ function renderFlow(
   webAuthn = stubWebAuthn()
 ) {
   const fetchMock = routedFetch(routes);
-  const client: AuthClient<User> = createAuthClient<User>({
+  const client: AnyAuthClient = createAuthClient<User>({
     baseUrl: 'https://api.example.test',
     disableProactiveRefresh: true,
     clientOptions: { fetch: fetchMock, retries: 0 },
