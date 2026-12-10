@@ -1,5 +1,13 @@
 # @webbpulse/auth
 
+## 0.35.1
+
+### Patch Changes
+
+- e0d73d4: Narrow the remaining type assertions behind type guards and typed response bodies, and drop the line-scoped lint disables that covered them. Behaviour is unchanged for valid input. The classify\*Error helpers lose their unused second type parameter.
+- Updated dependencies [e0d73d4]
+  - @webbpulse/api-client@0.26.2
+
 ## 0.35.0
 
 ### Minor Changes
