@@ -5,6 +5,7 @@ export default defineConfig({
     'src/index.ts',
     'src/browser.ts',
     'src/react.ts',
+    'src/react-router.ts',
     'src/panels/index.ts',
   ],
   format: ['esm'],
@@ -13,5 +14,5 @@ export default defineConfig({
   clean: true,
   treeshake: true,
   target: 'es2022',
-  external: ['react', 'react/jsx-runtime'],
+  external: ['react', 'react/jsx-runtime', 'react-router-dom'],
 });
