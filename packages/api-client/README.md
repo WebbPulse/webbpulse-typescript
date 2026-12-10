@@ -262,6 +262,38 @@ body that crossed a proxy which dropped a key, losing the message for no gain.
 is otherwise unchanged: FastAPI's `detail` (string or validation array) and a
 bare `message` are read exactly as before.
 
+`errorMessage(error, fallback, options?)` is the one call a page makes in a
+`catch`. It takes the `unknown` directly and always returns a renderable
+sentence:
+
+```ts
+try {
+  await client.post('/build-lists', body);
+} catch (error) {
+  toast.error(
+    errorMessage(error, 'Could not save the build list.', {
+      overrides: {
+        PLAN_LIMIT_REACHED: (body) =>
+          formatApiErrorMessage(body, 'This workspace is full.'),
+      },
+    })
+  );
+}
+```
+
+- **An `ApiError` with a structured body yields the server's wording**, read
+  through `formatApiErrorMessage`: the envelope's `message`, a FastAPI `detail`
+  string, or a 422's validation messages joined.
+- **Everything else yields `fallback`**: a network failure, a timeout, a plain
+  `Error`, a thrown non error, and an `ApiError` whose body is raw text such as
+  a proxy's HTML page. Runtime text like `Failed to fetch` never reaches the
+  page, and the synthesised `Request failed with status 500.` line never
+  displaces the caller's wording.
+- **`options.overrides` is keyed by `error_code`.** A matching override gets the
+  parsed body and its return value replaces the server's message. An override
+  that should only fill in when the server sent no sentence returns
+  `formatApiErrorMessage(body, itsOwnWording)`, as above.
+
 ## `Retry-After` on a rate limit
 
 A 429 is the one refusal where the server usually knows how long the caller
@@ -682,8 +714,9 @@ Register the file under `test.setupFiles` in the vitest config.
 `ApiClient`, `createApiClient`, `REQUEST_ID_HEADER`, the auth contract type
 `AuthTokenProvider`, the error types `ApiError`,
 `ApiNetworkError`, `ApiTimeoutError` and `StepUpRequiredError` with
-`isStepUpRequired`, `apiErrorFromResponse` and `STEP_UP_REQUIRED_ERROR_CODE`, the message formatter
-`formatApiErrorMessage`, the WebbPulse error envelope reader
+`isStepUpRequired`, `apiErrorFromResponse` and `STEP_UP_REQUIRED_ERROR_CODE`, the message formatters
+`formatApiErrorMessage` and `errorMessage` with the types `ErrorMessageOptions` and
+`ErrorMessageOverride`, the WebbPulse error envelope reader
 `getWebbPulseError` and `getErrorCode` with the guard `isWebbPulseErrorBody` and the types
 `WebbPulseErrorBody` and `WebbPulseErrorInfo`, the rate limit helpers
 `parseRetryAfter`, `retryAfterFromHeaders` and `rateLimitWaitMs`, the fetch

@@ -1596,7 +1596,7 @@ export function usePolledQuery<T>(
     cutoff.catch(() => undefined);
 
     const attempt = (async (): Promise<void> => {
-      let owned = false;
+      let owned: boolean;
       let failed = false;
       try {
         const outcome = await Promise.race([pending, cutoff]);
