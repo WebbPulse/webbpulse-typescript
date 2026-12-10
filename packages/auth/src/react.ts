@@ -57,6 +57,14 @@ export type {
   StepUpMethod,
 } from './step-up-react.js';
 
+export { useStepUpDialog } from './step-up-dialog-react.js';
+
+export type {
+  StepUpDialogOptions,
+  StepUpDialogState,
+  StepUpFactor,
+} from './step-up-dialog-react.js';
+
 export type {
   SecondFactor,
   SecondFactorChallenge,

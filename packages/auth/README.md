@@ -294,6 +294,52 @@ const { mutate } = useMutationWithRefetch(
   mutation's `reset()` clears the resulting error.
 - **`maxAge` is the strictest** `max_age` among the parked challenges.
 
+### The step-up dialog
+
+`useStepUpDialog(gate, options)` holds the state of the "Confirm it is you"
+dialog around a reactive gate, so each product keeps only its markup and copy.
+
+```tsx
+const gate = useStepUp();
+const dialog = useStepUpDialog(gate, {
+  rememberFactorKey: 'webbpulse-terraform.step-up-factor',
+  defaultFactor: 'code',
+});
+
+{
+  gate.open && (
+    <ConfirmIdentityDialog
+      factor={dialog.factor}
+      onFactorChange={dialog.setFactor}
+      error={dialog.error === null ? dialog.message : copyFor(dialog.error)}
+      busy={dialog.busy}
+      locked={dialog.lockedUntil !== null}
+      onSubmit={(value) => dialog.submit(value)}
+      onPasskey={() => dialog.submitPasskey()}
+      onCancel={dialog.cancel}
+    />
+  );
+}
+```
+
+- **`factor` is `code` or `password`**, the typed way to confirm; a passkey is
+  its own action, `submitPasskey()`. It starts on the factor remembered under
+  `rememberFactorKey`, or `defaultFactor` (`password` by default).
+- **`submit(value)` confirms under the selected factor.** A code is trimmed and
+  a password sent as typed. It resolves true once the gate replays its parked
+  calls, and false without a request for a blank value or while locked.
+- **The factor that worked is remembered** in `localStorage` under
+  `rememberFactorKey`. Without a key, storage is never touched.
+- **`error` is an `AuthErrorCode`** for the product to map to its own copy,
+  with `message` the server's sentence. A thrown error maps the way
+  `useSignInFlow` maps one; `error` null with a `message` is a failure the
+  contract does not model. A dismissed passkey prompt leaves both null.
+- **A `rate-limited` refusal sets `lockedUntil`** to when the wait ends, from
+  the refusal's `retryAfter` or `lockoutFallbackSeconds` (60 by default). It
+  returns to null on its own. A passkey still runs while locked.
+- **`cancel()` closes the gate** and returns the factor to its starting value.
+  It is ignored while a submit is in flight. A lockout stays.
+
 ### Proactive step-up
 
 `useStepUp({ mode: 'proactive' })` asks for a fresh proof before a sensitive
@@ -1055,7 +1101,8 @@ Types accompany each group, including `AuthClientOptions`, `AuthState`,
 `useOAuthCallback`, `usePasskeySignInSupport`, `usePasskeySignInButton`,
 `useOAuthProviderLinks`, `useEmailVerificationLink`,
 `useEmailVerificationWatch`, `useEmailVerificationResend`, `useQueryAuth`,
-`useDismissedUntilSignIn`, `useStepUp`, `DISMISSAL_STORAGE_PREFIX`,
+`useDismissedUntilSignIn`, `useStepUp`, `useStepUpDialog`,
+`DISMISSAL_STORAGE_PREFIX`,
 `EMAIL_VERIFICATION_WATCH_INTERVAL_MS`,
 `EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS`, and the
 deprecated `SessionProvider`, `useSession`, `useSessionState`,
@@ -1067,7 +1114,8 @@ deprecated `SessionProvider`, `useSession`, `useSessionState`,
 `EmailVerificationResend`, `QueryAuth`,
 `DismissedUntilSignIn`, `StepUpGate`, `StepUpMethod`, `StepUpFailure`,
 `ProactiveStepUp`, `ProactiveStepUpOptions`, `ProactiveStepUpStage`,
-`ReactiveStepUpOptions`,
+`ReactiveStepUpOptions`, `StepUpDialogState`, `StepUpDialogOptions`,
+`StepUpFactor`,
 `SessionProviderProps`, `UseSessionResult`, `AnySessionManager` and
 `OAuthCallbackHandler`.
 
