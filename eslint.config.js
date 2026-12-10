@@ -16,10 +16,4 @@ export default [
     tsconfigRootDir: import.meta.dirname,
     files: ['packages/*/src/**/*.ts', 'packages/*/src/**/*.tsx'],
   }),
-  {
-    files: ['packages/auth/src/auth-client.test.ts'],
-    rules: {
-      '@typescript-eslint/no-unsafe-assignment': 'off',
-    },
-  },
 ];

@@ -355,12 +355,13 @@ describe('AuthClient refresh failure', () => {
     await expect(auth.refresh()).resolves.toBeNull();
 
     expect(auth.getAccessToken()).toBeNull();
-    expect(auth.getState()).toEqual({
+    const { sessionEnded, ...rest } = auth.getState();
+    expect(sessionEnded).toBeInstanceOf(AuthSessionEndedError);
+    expect(rest).toEqual({
       status: 'anonymous',
       user: null,
       hasAccessToken: false,
       error: null,
-      sessionEnded: expect.any(AuthSessionEndedError),
       pendingMfa: null,
       settled: true,
     });
@@ -1588,9 +1589,9 @@ describe('AuthClient offline refresh', () => {
       status: 'authenticated',
       user: ALICE,
       hasAccessToken: true,
-      error: expect.any(ApiNetworkError),
       sessionEnded: null,
     });
+    expect(auth.getState().error).toBeInstanceOf(ApiNetworkError);
     expect(auth.getAccessToken()).toBe('a1');
   });
 

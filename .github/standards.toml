@@ -1,6 +1,0 @@
-[[allow]]
-rule = "floor"
-path = "eslint.config.js"
-contains = "@typescript-eslint/no-unsafe-assignment"
-ticket = "PLAT-394"
-expires = 2027-03-09
