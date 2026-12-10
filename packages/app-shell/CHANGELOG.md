@@ -1,5 +1,11 @@
 # @webbpulse/app-shell
 
+## 0.2.0
+
+### Minor Changes
+
+- 03650bf: Add `@webbpulse/app-shell/legal`: a headless frame for terms, privacy and refund pages (`LegalPage`, `LegalSection`, `LegalList`, `ContactLink`, `legalSectionId`) and the `LegalAcceptance` record type.
+
 ## 0.1.0
 
 ### Minor Changes

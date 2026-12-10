@@ -140,3 +140,59 @@ preference resolved with `serverResolved`, so prerendered markup matches.
 paints the stored theme before the bundle loads, with the same rules as the
 store built from the same options. Its values are escaped for an inline
 `<script>`.
+
+## Legal pages
+
+`@webbpulse/app-shell/legal` is the frame terms, privacy and refund pages render
+in. The product keeps its text, its layout and its class names; the frame owns
+the structure, so every product's pages have one `<h1>`, an effective date in a
+`<time>` element, sections a link can jump to, and a contact link.
+
+```tsx
+import {
+  ContactLink,
+  LegalList,
+  LegalPage,
+  LegalSection,
+} from '@webbpulse/app-shell/legal';
+
+export function Privacy() {
+  return (
+    <LegalPage
+      title="Privacy Policy"
+      effectiveDate="October 14, 2026"
+      effectiveDateTime="2026-10-14"
+      contactEmail="tyler@webbpulse.com"
+      summary="What we collect, why, and how to get it deleted."
+      classNames={{ title: 'text-3xl font-semibold', body: 'space-y-8' }}
+      shell={(article) => <PublicShell>{article}</PublicShell>}
+    >
+      <LegalSection heading="1. What we collect" bodyClassName="space-y-3">
+        <LegalList className="list-disc pl-5">
+          <li>Your email address.</li>
+        </LegalList>
+        <p>
+          Questions go to <ContactLink className="underline" />.
+        </p>
+      </LegalSection>
+    </LegalPage>
+  );
+}
+```
+
+- `LegalPage` takes `title`, `effectiveDate` (shown as written), an optional
+  `effectiveDateTime` for the `<time>` element, `effectiveDateLabel` (default
+  `Effective`), `contactEmail`, an optional `summary` and `kicker`, a
+  `classNames` object for each part, and `shell`, which wraps the finished
+  `<article>` in the product's own layout.
+- `LegalSection` anchors itself on `legalSectionId(heading)`, such as
+  `1-what-we-collect`, or an explicit `id`, and takes a `marker` drawn before
+  the heading for clause numbers.
+- `ContactLink` links to the enclosing page's `contactEmail`, or an `email`
+  prop.
+- `LegalAcceptance` is the shape of a record that someone accepted a version
+  of a document: `documentId`, `version` and `acceptedAt`. Storing it is the
+  product's job.
+
+Document titles and meta tags stay with each product's own head management.
+The frame reads no browser globals, so it prerenders.
