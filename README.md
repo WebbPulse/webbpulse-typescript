@@ -104,6 +104,21 @@ checked-in `.npmrc`.
 In CI the token comes from OIDC. There are no personal tokens anywhere. Domain
 `webbpulse`, repository `npm`, region `us-west-2`, account `432410731887`.
 
+### pnpm consumers
+
+pnpm 12 refuses any version published less than a day ago (`minimumReleaseAge`),
+so a fresh `@webbpulse` release fails `pnpm install --frozen-lockfile` in CI for
+24 hours. Every pnpm project that depends on these packages commits a
+`pnpm-workspace.yaml` beside its `package.json` that exempts our own scope and
+keeps the floor for everything else:
+
+```yaml
+minimumReleaseAgeExclude:
+  - '@webbpulse/*'
+```
+
+Do not list individual versions there, and do not lower `minimumReleaseAge`.
+
 ## Toolchain
 
 Node 22, npm workspaces, TypeScript 6.0 strict, tsup emitting ESM with `tsc`
