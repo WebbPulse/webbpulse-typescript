@@ -48,6 +48,7 @@ jobs:
           - qrcode
           - app-shell
           - error-reporting
+          - ui
     uses: WebbPulse/.github/.github/workflows/codeartifact-publish-npm.yml@v3
     permissions:
       id-token: write
