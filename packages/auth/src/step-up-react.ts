@@ -285,7 +285,8 @@ export interface ProactiveStepUp {
   reset: () => void;
 }
 
-const DEFAULT_LOCKOUT_FALLBACK_SECONDS = 60;
+/** Seconds a step-up lockout lasts when the `rate-limited` refusal names no wait. */
+export const DEFAULT_LOCKOUT_FALLBACK_SECONDS = 60;
 
 /**
  * How long a lockout lasts, from the refusal's retry hint or the fallback.
@@ -294,7 +295,7 @@ const DEFAULT_LOCKOUT_FALLBACK_SECONDS = 60;
  * @param fallback - The seconds to use without a hint.
  * @returns The lockout in seconds.
  */
-function lockoutSeconds(
+export function lockoutSeconds(
   outcome: { retryAfter: number | undefined },
   fallback: number
 ): number {
