@@ -36,6 +36,14 @@ reporter, and `captureError` stays a no-op.
   bodies, cookies, headers, environment and query string. Only the request URL
   is kept, without its query string or fragment. `scrubEvent` is exported for
   apps that add their own hooks.
+- `beforeBreadcrumb` drops console breadcrumbs and strips the query string
+  and fragment from breadcrumb `url`, `from` and `to`. `scrubEvent` does the
+  same to breadcrumbs already on an event.
+- `beforeSendSpan` strips URLs from streamed span names and URL attributes,
+  and drops query and fragment attributes. This is the hook SDK 11 calls under
+  its default streaming trace lifecycle. `beforeSendTransaction` does the same
+  for transactions under the static lifecycle. `scrubSpan` and
+  `scrubTransaction` are exported too.
 - Session replay is never installed.
 - Tracing is off. Passing `tracesSampleRate` (from 0 to 1) adds the browser
   tracing integration at that rate.

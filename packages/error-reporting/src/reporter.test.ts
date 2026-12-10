@@ -1,6 +1,7 @@
 import type { BrowserOptions, ErrorEvent } from '@sentry/browser';
 
 import type * as ErrorReportingPackage from './index.js';
+import type { StreamedSpan, TransactionEvent } from './index.js';
 
 type Integration = Extract<
   NonNullable<BrowserOptions['integrations']>,
@@ -54,6 +55,17 @@ function installedIntegrations(
     throw new Error('expected an integrations function');
   }
   return integrations(defaults).map((integration) => integration.name);
+}
+
+/**
+ * Turns reporting on and reads the options the package handed to `init`.
+ *
+ * @returns The options from the only `init` call.
+ */
+async function enabledOptions(): Promise<BrowserOptions> {
+  const { initErrorReporter } = await loadPackage();
+  initErrorReporter({ dsn: DSN, tracesSampleRate: 1 });
+  return initOptions();
 }
 
 /**
@@ -219,5 +231,155 @@ describe('beforeSend scrubbing', () => {
       request: { headers: { Cookie: 'session=abc' } },
     };
     expect(scrubEvent(event).request).toBeUndefined();
+  });
+});
+
+describe('beforeBreadcrumb scrubbing', () => {
+  it('strips the query string and fragment from fetch breadcrumb URLs', async () => {
+    const { beforeBreadcrumb } = await enabledOptions();
+    if (beforeBreadcrumb === undefined) {
+      throw new Error('expected beforeBreadcrumb');
+    }
+    const kept = beforeBreadcrumb({
+      category: 'fetch',
+      data: {
+        method: 'GET',
+        url: 'https://api.example.com/verify?token=secret#code=abc',
+        'http.query': '?token=secret',
+        'http.fragment': '#code=abc',
+        status_code: 200,
+      },
+    });
+    expect(kept?.data).toEqual({
+      method: 'GET',
+      url: 'https://api.example.com/verify',
+      status_code: 200,
+    });
+  });
+
+  it('strips navigation from and to URLs', async () => {
+    const { beforeBreadcrumb } = await enabledOptions();
+    if (beforeBreadcrumb === undefined) {
+      throw new Error('expected beforeBreadcrumb');
+    }
+    const kept = beforeBreadcrumb({
+      category: 'navigation',
+      data: { from: '/login?magic=secret', to: '/handoff#code=abc' },
+    });
+    expect(kept?.data).toEqual({ from: '/login', to: '/handoff' });
+  });
+
+  it('drops console breadcrumbs', async () => {
+    const { beforeBreadcrumb } = await enabledOptions();
+    if (beforeBreadcrumb === undefined) {
+      throw new Error('expected beforeBreadcrumb');
+    }
+    const kept = beforeBreadcrumb({
+      category: 'console',
+      level: 'log',
+      message: 'user a@example.com signed in',
+      data: { arguments: ['user a@example.com signed in'] },
+    });
+    expect(kept).toBeNull();
+  });
+});
+
+describe('scrubEvent breadcrumbs', () => {
+  it('strips breadcrumb URLs and drops console breadcrumbs already on the event', async () => {
+    const { scrubEvent } = await loadPackage();
+    const event: ErrorEvent = {
+      type: undefined,
+      breadcrumbs: [
+        {
+          category: 'xhr',
+          data: { url: 'https://api.example.com/a?token=secret#code=abc' },
+        },
+        { category: 'console', message: 'secret' },
+        { category: 'navigation', data: { from: '/x?y=1', to: '/z#w' } },
+      ],
+    };
+    expect(scrubEvent(event).breadcrumbs).toEqual([
+      { category: 'xhr', data: { url: 'https://api.example.com/a' } },
+      { category: 'navigation', data: { from: '/x', to: '/z' } },
+    ]);
+  });
+});
+
+describe('beforeSendTransaction scrubbing', () => {
+  it('strips URLs from the request, name, span descriptions and span data', async () => {
+    const { beforeSendTransaction } = await enabledOptions();
+    if (beforeSendTransaction === undefined) {
+      throw new Error('expected beforeSendTransaction');
+    }
+    const transaction: TransactionEvent = {
+      type: 'transaction',
+      transaction: '/verify?token=secret',
+      user: { ip_address: '203.0.113.7' },
+      request: {
+        url: 'https://app.example.com/verify?token=secret#code=abc',
+        headers: { Cookie: 'session=abc' },
+      },
+      spans: [
+        {
+          span_id: 's1',
+          trace_id: 't1',
+          start_timestamp: 1,
+          status: 'ok',
+          description: 'GET https://api.example.com/me?token=secret',
+          data: {
+            'http.url': 'https://api.example.com/me?token=secret',
+            'url.full': 'https://api.example.com/me#code=abc',
+            'http.query': '?token=secret',
+            'sentry.op': 'http.client',
+          },
+        },
+      ],
+    };
+    const sent = await beforeSendTransaction(transaction, {});
+    expect(sent?.user).toBeUndefined();
+    expect(sent?.request).toEqual({ url: 'https://app.example.com/verify' });
+    expect(sent?.transaction).toBe('/verify');
+    expect(sent?.spans?.[0]?.description).toBe(
+      'GET https://api.example.com/me'
+    );
+    expect(sent?.spans?.[0]?.data).toEqual({
+      'http.url': 'https://api.example.com/me',
+      'url.full': 'https://api.example.com/me',
+      'sentry.op': 'http.client',
+    });
+  });
+});
+
+describe('beforeSendSpan scrubbing', () => {
+  it('strips URLs from streamed span names and attributes', async () => {
+    const { beforeSendSpan } = await enabledOptions();
+    if (beforeSendSpan === undefined) {
+      throw new Error('expected beforeSendSpan');
+    }
+    const span: StreamedSpan = {
+      trace_id: 't1',
+      span_id: 's1',
+      name: 'GET https://api.example.com/me?token=secret',
+      start_timestamp: 1,
+      status: 'ok',
+      is_segment: false,
+      attributes: {
+        url: 'https://api.example.com/me?token=secret#code=abc',
+        'url.full': {
+          type: 'string',
+          value: 'https://api.example.com/me?token=secret',
+        },
+        'url.query': 'token=secret',
+        'url.fragment': 'code=abc',
+        'http.request.method': 'GET',
+      },
+    };
+    const sent = beforeSendSpan(span);
+    expect(sent.name).toBe('GET https://api.example.com/me');
+    expect(sent.attributes).toEqual({
+      url: 'https://api.example.com/me',
+      'url.full': { type: 'string', value: 'https://api.example.com/me' },
+      'http.request.method': 'GET',
+    });
   });
 });

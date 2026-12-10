@@ -2,8 +2,10 @@ import {
   browserTracingIntegration,
   captureException,
   init,
+  type Breadcrumb,
   type BrowserOptions,
   type ErrorEvent,
+  type Event,
 } from '@sentry/browser';
 
 /** One SDK integration, as the `integrations` option lists them. */
@@ -14,6 +16,17 @@ type Integration = Extract<
 
 /** What the SDK may collect from the page and its requests. */
 type DataCollection = NonNullable<BrowserOptions['dataCollection']>;
+
+/** The SDK's own hook for transaction events, under the static lifecycle. */
+type TransactionHook = NonNullable<BrowserOptions['beforeSendTransaction']>;
+
+/** A transaction event, as the SDK hands it to `beforeSendTransaction`. */
+export type TransactionEvent = Parameters<TransactionHook>[0];
+
+/** A streamed span, as the SDK hands it to `beforeSendSpan`. */
+export type StreamedSpan = Parameters<
+  NonNullable<BrowserOptions['beforeSendSpan']>
+>[0];
 
 /**
  * What a frontend passes to {@link initErrorReporter}. Every value comes from
@@ -79,6 +92,30 @@ const DISABLED_REPORTER: ErrorReporter = {
 let activeReporter: ErrorReporter = DISABLED_REPORTER;
 
 /**
+ * Keys whose value is a URL that may carry a token in its query string or
+ * fragment, in breadcrumb data, span data and span attributes.
+ */
+const URL_KEYS: ReadonlySet<string> = new Set([
+  'url',
+  'from',
+  'to',
+  'http.url',
+  'url.full',
+  'http.target',
+]);
+
+/** Keys that hold a URL's query string or fragment on their own. */
+const QUERY_KEYS: ReadonlySet<string> = new Set([
+  'http.query',
+  'http.fragment',
+  'url.query',
+  'url.fragment',
+]);
+
+/** The breadcrumb category of captured console calls, which are never sent. */
+const CONSOLE_CATEGORY = 'console';
+
+/**
  * Removes the query string and fragment from a URL, keeping the origin and
  * path that identify the page.
  *
@@ -91,15 +128,82 @@ function stripQueryAndFragment(url: string): string {
 }
 
 /**
- * Removes personal and request data from an error event before it leaves the
- * browser: the user (and with it the IP address), request bodies, cookies,
- * headers, environment and query string. Only the request URL survives, and
- * without its query string or fragment.
+ * Removes every query string and fragment from free text such as a span
+ * name, where a URL sits among other words.
  *
- * @param event - The event the SDK is about to send.
- * @returns The same event, scrubbed in place.
+ * @param text - The text to scrub.
+ * @returns The text with each `?...` or `#...` run removed.
  */
-export function scrubEvent(event: ErrorEvent): ErrorEvent {
+function stripQueriesInText(text: string): string {
+  return text.replace(/[?#]\S*/g, '');
+}
+
+/**
+ * Scrubs one URL-valued entry, which is either a plain string or an attribute
+ * object carrying its string under `value`.
+ *
+ * @param value - The entry as recorded.
+ * @returns The entry with its URL stripped, or unchanged when it holds no
+ *   string.
+ */
+function scrubUrlValue(value: unknown): unknown {
+  if (typeof value === 'string') {
+    return stripQueryAndFragment(value);
+  }
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    'value' in value &&
+    typeof value.value === 'string'
+  ) {
+    return { ...value, value: stripQueryAndFragment(value.value) };
+  }
+  return value;
+}
+
+/**
+ * Strips the query string and fragment from every URL-valued key of a record,
+ * and deletes keys that hold a query string or fragment on their own.
+ *
+ * @param record - Breadcrumb data, span data or span attributes, scrubbed in
+ *   place.
+ */
+function scrubUrlRecord(record: Record<string, unknown>): void {
+  for (const key of Object.keys(record)) {
+    if (QUERY_KEYS.has(key)) {
+      delete record[key];
+    } else if (URL_KEYS.has(key)) {
+      record[key] = scrubUrlValue(record[key]);
+    }
+  }
+}
+
+/**
+ * Drops console breadcrumbs, whose messages and arguments can carry anything
+ * the app logged, and strips URLs in the rest.
+ *
+ * @param breadcrumb - The breadcrumb the SDK is about to record.
+ * @returns The scrubbed breadcrumb, or `null` to drop it.
+ */
+function scrubBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb | null {
+  if (breadcrumb.category === CONSOLE_CATEGORY) {
+    return null;
+  }
+  if (breadcrumb.data !== undefined) {
+    scrubUrlRecord(breadcrumb.data);
+  }
+  return breadcrumb;
+}
+
+/**
+ * Removes what error and transaction events share in personal and request
+ * data: the user (and with it the IP address), request bodies, cookies,
+ * headers, environment and query string, console breadcrumbs, and query
+ * strings and fragments in breadcrumb URLs.
+ *
+ * @param event - The event, scrubbed in place.
+ */
+function scrubCommon(event: Event): void {
   delete event.user;
   const url = event.request?.url;
   if (url === undefined) {
@@ -107,7 +211,61 @@ export function scrubEvent(event: ErrorEvent): ErrorEvent {
   } else {
     event.request = { url: stripQueryAndFragment(url) };
   }
+  if (event.breadcrumbs !== undefined) {
+    event.breadcrumbs = event.breadcrumbs.flatMap((breadcrumb) => {
+      const kept = scrubBreadcrumb(breadcrumb);
+      return kept === null ? [] : [kept];
+    });
+  }
+}
+
+/**
+ * Removes personal and request data from an error event before it leaves the
+ * browser: the user (and with it the IP address), request bodies, cookies,
+ * headers, environment and query string, and console breadcrumbs. The request
+ * URL and breadcrumb URLs survive without their query string or fragment.
+ *
+ * @param event - The event the SDK is about to send.
+ * @returns The same event, scrubbed in place.
+ */
+export function scrubEvent(event: ErrorEvent): ErrorEvent {
+  scrubCommon(event);
   return event;
+}
+
+/**
+ * Scrubs a transaction event the way {@link scrubEvent} scrubs an error, and
+ * also strips URLs from its name, span descriptions and span data. The SDK
+ * calls this only under the static trace lifecycle.
+ *
+ * @param event - The transaction the SDK is about to send.
+ * @returns The same transaction, scrubbed in place.
+ */
+export function scrubTransaction(event: TransactionEvent): TransactionEvent {
+  scrubCommon(event);
+  if (event.transaction !== undefined) {
+    event.transaction = stripQueriesInText(event.transaction);
+  }
+  for (const span of event.spans ?? []) {
+    if (span.description !== undefined) {
+      span.description = stripQueriesInText(span.description);
+    }
+    scrubUrlRecord(span.data);
+  }
+  return event;
+}
+
+/**
+ * Strips URLs from a streamed span's name and attributes. This is the hook
+ * the SDK's default streaming trace lifecycle calls for every span.
+ *
+ * @param span - The span the SDK is about to send.
+ * @returns The same span, scrubbed in place.
+ */
+export function scrubSpan(span: StreamedSpan): StreamedSpan {
+  span.name = stripQueriesInText(span.name);
+  scrubUrlRecord(span.attributes);
+  return span;
 }
 
 /**
@@ -127,8 +285,9 @@ function validSampleRate(rate: number): number {
 }
 
 /**
- * Builds the SDK options with the safe defaults: no data collection, every event
- * scrubbed, no session replay, and tracing only when a sample rate is given.
+ * Builds the SDK options with the safe defaults: no data collection, every
+ * event, breadcrumb, transaction and span scrubbed, no session replay, and
+ * tracing only when a sample rate is given.
  *
  * @param dsn - The non-empty DSN.
  * @param options - The caller's options.
@@ -143,6 +302,9 @@ function browserOptions(
     dsn,
     dataCollection: NO_DATA_COLLECTION,
     beforeSend: scrubEvent,
+    beforeBreadcrumb: scrubBreadcrumb,
+    beforeSendTransaction: scrubTransaction,
+    beforeSendSpan: scrubSpan,
     integrations: (defaults: Integration[]): Integration[] => {
       const kept = defaults.filter(
         (integration) => integration.name !== REPLAY_INTEGRATION_NAME
