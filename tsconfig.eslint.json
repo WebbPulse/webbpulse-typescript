@@ -7,5 +7,9 @@
     "types": ["node", "vitest/globals"],
     "customConditions": ["@webbpulse/source"]
   },
-  "include": ["packages/*/src/**/*.ts", "packages/*/src/**/*.tsx"]
+  "include": [
+    "packages/*/src/**/*.ts",
+    "packages/*/src/**/*.tsx",
+    "vitest.setup.ts"
+  ]
 }

@@ -1,0 +1,27 @@
+name: Mutation testing
+
+on:
+  schedule:
+    - cron: '23 7 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  mutation:
+    name: Mutation testing
+    uses: WebbPulse/.github/.github/workflows/mutation.yml@v3
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    with:
+      language: typescript
+      node-version: '22'
+      stryker-test-runner: vitest
+      timeout-minutes: 300

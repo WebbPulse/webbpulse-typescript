@@ -39,6 +39,14 @@ const TEST_TSCONFIG = fileURLToPath(
   new URL('./tsconfig.eslint.json', import.meta.url)
 );
 
+/**
+ * Hands fast-check the example count and seed the shared Property tests job
+ * exports, so a property run replays from the seed its log records.
+ */
+const PROPERTY_SETUP = fileURLToPath(
+  new URL('./vitest.setup.ts', import.meta.url)
+);
+
 export default defineConfig({
   test: {
     projects: [
@@ -49,6 +57,7 @@ export default defineConfig({
           name: 'node',
           globals: true,
           environment: 'node',
+          setupFiles: [PROPERTY_SETUP],
           include: ['packages/*/src/**/*.test.ts'],
         },
       },
@@ -60,6 +69,7 @@ export default defineConfig({
           name: 'dom',
           globals: true,
           environment: 'jsdom',
+          setupFiles: [PROPERTY_SETUP],
           include: ['packages/*/src/**/*.test.tsx'],
         },
       },

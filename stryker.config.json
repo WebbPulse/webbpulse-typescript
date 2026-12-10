@@ -1,0 +1,15 @@
+{
+  "testRunner": "vitest",
+  "vitest": {
+    "configFile": "vitest.config.ts"
+  },
+  "coverageAnalysis": "perTest",
+  "mutate": [
+    "packages/*/src/**/*.ts",
+    "!packages/*/src/**/*.test.ts",
+    "!packages/*/src/**/index.ts"
+  ],
+  "ignorePatterns": ["**/dist/**", "**/coverage/**", "reports/**"],
+  "tempDirName": ".stryker-tmp",
+  "cleanTempDir": "always"
+}
