@@ -1,5 +1,13 @@
 # @webbpulse/auth
 
+## 0.33.1
+
+### Patch Changes
+
+- 1b7b097: Replace type assertions with narrowing and complete the TSDoc on every function, to pass the stricter `@webbpulse/eslint-config` rules. There is no behaviour change.
+- Updated dependencies [1b7b097]
+  - @webbpulse/api-client@0.26.1
+
 ## 0.33.0
 
 ### Minor Changes

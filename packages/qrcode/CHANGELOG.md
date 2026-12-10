@@ -1,5 +1,11 @@
 # @webbpulse/qrcode
 
+## 0.13.1
+
+### Patch Changes
+
+- 1b7b097: Replace type assertions with narrowing and complete the TSDoc on every function, to pass the stricter `@webbpulse/eslint-config` rules. There is no behaviour change.
+
 ## 0.13.0
 
 - Lockstep version bump. No change to this package.
