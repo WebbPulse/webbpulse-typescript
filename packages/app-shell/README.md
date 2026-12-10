@@ -180,7 +180,9 @@ export function Privacy() {
 }
 ```
 
-- `LegalPage` takes `title`, `effectiveDate` (shown as written), an optional
+- `LegalPage` takes `title`, a string or any React node drawn inside the
+  `<h1>` (so part of the heading can be styled, such as an accent word),
+  `effectiveDate` (shown as written), an optional
   `effectiveDateTime` for the `<time>` element, `effectiveDateLabel` (default
   `Effective`), `contactEmail`, an optional `summary` and `kicker`, a
   `classNames` object for each part, and `shell`, which wraps the finished

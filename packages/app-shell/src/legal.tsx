@@ -40,8 +40,13 @@ export interface LegalPageClassNames {
 
 /** Props for {@link LegalPage}. */
 export interface LegalPageProps {
-  /** The page heading, such as `Privacy Policy`. */
-  title: string;
+  /**
+   * The page heading, such as `Privacy Policy`, drawn inside the `<h1>`. A
+   * string renders as plain text; any other node, such as a heading with a
+   * styled accent word, renders as given. The frame never needs the title as
+   * plain text: document titles stay with the product's head management.
+   */
+  title: ReactNode;
   /** The date the current wording took effect, shown as written. */
   effectiveDate: string;
   /**
