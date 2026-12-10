@@ -102,7 +102,12 @@ export interface TotpPanel {
   dismiss: () => void;
 }
 
-/** Whether a refusal means the deployment has MFA switched off. */
+/**
+ * Whether a refusal means the deployment has MFA switched off.
+ *
+ * @param refusal - The MFA refusal.
+ * @returns True when MFA is unavailable.
+ */
 function isUnavailable(refusal: MfaRefusal): boolean {
   return refusal.reason === 'unavailable';
 }
@@ -115,11 +120,13 @@ function isUnavailable(refusal: MfaRefusal): boolean {
  * leaves the step where it was, so the user retries against the same seed
  * rather than starting an enrolment over.
  *
+ * @param options - The client and callbacks for the panel.
  * @example
  * ```tsx
  * const totp = useTotpPanel({ client, factor: user.totpEnabled ? 'enabled' : 'disabled' });
  * if (totp.step.kind === 'scanning') return <Qr uri={totp.step.provisioningUri} />;
  * ```
+ * @returns The panel state and actions.
  */
 export function useTotpPanel(options: TotpPanelOptions): TotpPanel {
   const { client, onChanged } = options;

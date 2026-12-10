@@ -1,3 +1,5 @@
+import { currentLocation } from './guards.js';
+
 /**
  * Validation for the post sign-in destinations a URL carries, such as
  * `/login?returnTo=...`, so a crafted link can never bounce a visitor to
@@ -8,7 +10,12 @@ const PROBE_ORIGIN = 'https://return-path.invalid';
 
 const MAX_DECODE_PASSES = 3;
 
-/** Whether `value` holds a backslash or a control character. */
+/**
+ * Whether `value` holds a backslash or a control character.
+ *
+ * @param value - The candidate path.
+ * @returns True when it holds an unsafe character.
+ */
 function hasUnsafeCharacter(value: string): boolean {
   for (let index = 0; index < value.length; index += 1) {
     const code = value.charCodeAt(index);
@@ -28,7 +35,12 @@ export interface SafeReturnPathOptions {
   excludePaths?: readonly string[];
 }
 
-/** Whether one spelling of a candidate looks like a same-origin path. */
+/**
+ * Whether one spelling of a candidate looks like a same-origin path.
+ *
+ * @param value - One spelling of the candidate.
+ * @returns True when the spelling is a local path.
+ */
 function isLocalSpelling(value: string): boolean {
   return (
     value.startsWith('/') &&
@@ -40,6 +52,9 @@ function isLocalSpelling(value: string): boolean {
 /**
  * Every spelling of `value` a browser or router might act on: the raw value
  * and each percent-decoded layer, or null when a layer is malformed.
+ *
+ * @param value - The candidate path.
+ * @returns The spellings, or null.
  */
 function spellings(value: string): string[] | null {
   const found = [value];
@@ -68,6 +83,10 @@ function spellings(value: string): string[] | null {
  * browsers strip, so `/\t/host` becomes `//host`), schemes such as
  * `javascript:`, any of those hidden behind percent encoding, malformed
  * encoding, and anything that would resolve off the page's own origin.
+ *
+ * @param value - The candidate path.
+ * @param options - The paths to refuse.
+ * @returns True when the path is safe.
  */
 export function isSafeReturnPath(
   value: unknown,
@@ -96,6 +115,11 @@ export function isSafeReturnPath(
 /**
  * `value` when {@link isSafeReturnPath} accepts it, otherwise `fallback`.
  * Read a `returnTo` query parameter through this before navigating to it.
+ *
+ * @param value - The candidate path.
+ * @param fallback - The path to use instead.
+ * @param options - The paths to refuse.
+ * @returns The safe path.
  */
 export function safeReturnPath(
   value: unknown,
@@ -121,9 +145,13 @@ export interface IdentityReturnUrlOptions {
   pageOrigin?: string;
 }
 
-/** The current page's origin, or undefined outside a browser. */
+/**
+ * The current page's origin, or undefined outside a browser.
+ *
+ * @returns The origin, or undefined.
+ */
 function currentPageOrigin(): string | undefined {
-  const location = (globalThis as { location?: { origin?: unknown } }).location;
+  const location = currentLocation();
   return typeof location?.origin === 'string' ? location.origin : undefined;
 }
 
@@ -134,6 +162,10 @@ function currentPageOrigin(): string | undefined {
  * pathname is exactly `path`, such as the MCP authorize endpoint or the device
  * approval page, with its query. Credentials and fragments are refused rather
  * than stripped, so the parameter cannot be used as an open redirect.
+ *
+ * @param value - The candidate URL.
+ * @param options - The identity origin and the allowed paths.
+ * @returns The URL, or null.
  */
 export function identityReturnUrl(
   value: string | null | undefined,

@@ -1,4 +1,5 @@
 import { ApiError, type ApiClient } from '@webbpulse/api-client';
+import { readField } from './guards.js';
 
 /**
  * Session state. `status` is one field rather than separate booleans, so an
@@ -107,11 +108,19 @@ function warnDeprecated(): void {
   );
 }
 
+/**
+ * Reads `user` off a response body, the default for a backend that embeds the
+ * user.
+ *
+ * @param response - The response body.
+ * @returns The user, or null when the body carries none.
+ */
 function defaultExtractUser<TUser>(response: unknown): TUser | null {
   if (typeof response !== 'object' || response === null) {
     return null;
   }
-  const user = (response as { user?: unknown }).user;
+  const user = readField(response, 'user');
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
   return user === undefined || user === null ? null : (user as TUser);
 }
 
@@ -142,12 +151,21 @@ export class SessionManager<TUser = unknown, TCredentials = unknown> {
     warnDeprecated();
   }
 
-  /** Current snapshot. */
+  /**
+   * Current snapshot.
+   *
+   * @returns The current state.
+   */
   getState(): SessionState<TUser> {
     return this.state;
   }
 
-  /** Subscribes to changes. Returns the unsubscribe function. */
+  /**
+   * Subscribes to changes. Returns the unsubscribe function.
+   *
+   * @param listener - Called with the new state on each change.
+   * @returns A function that removes the listener.
+   */
   subscribe(listener: (state: SessionState<TUser>) => void): () => void {
     this.listeners.add(listener);
     return () => {
@@ -159,6 +177,8 @@ export class SessionManager<TUser = unknown, TCredentials = unknown> {
    * Applies a patch and latches `settled` the first time the status reaches a
    * settled answer. Latching here rather than at each call site means every path
    * that can answer the session question sets it exactly once.
+   *
+   * @param patch - The fields to change.
    */
   private setState(patch: Partial<SessionState<TUser>>): void {
     const next = { ...this.state, ...patch };
@@ -180,6 +200,8 @@ export class SessionManager<TUser = unknown, TCredentials = unknown> {
   /**
    * Fetches the current user and updates the state. A 401 means nobody is
    * signed in, so it resolves to `null` as `'anonymous'` rather than an error.
+   *
+   * @returns The user, or null.
    */
   async refresh(): Promise<TUser | null> {
     if (this.inFlight !== null) {
@@ -222,6 +244,9 @@ export class SessionManager<TUser = unknown, TCredentials = unknown> {
    * Signs in, resolving the user from the login response or with a follow up
    * call when the API does not embed it. Errors propagate so the form that
    * triggered the login can show them.
+   *
+   * @param credentials - The login credentials.
+   * @returns The login result.
    */
   async login(credentials: TCredentials): Promise<LoginResult<TUser>> {
     this.setState({ status: 'loading', error: null });
@@ -270,7 +295,11 @@ export class SessionManager<TUser = unknown, TCredentials = unknown> {
     }
   }
 
-  /** Sets the user directly, for a flow that authenticated out of band. */
+  /**
+   * Sets the user directly, for a flow that authenticated out of band.
+   *
+   * @param user - The user, or null to sign out locally.
+   */
   setUser(user: TUser | null): void {
     this.setState({
       status: user === null ? 'anonymous' : 'authenticated',

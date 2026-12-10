@@ -73,7 +73,11 @@ let probeTimer: ReturnType<typeof setTimeout> | undefined;
 let windowListening = false;
 let returnListening = false;
 
-/** What the browser says, or true where there is no `navigator.onLine`. */
+/**
+ * What the browser says, or true where there is no `navigator.onLine`.
+ *
+ * @returns The browser's online flag.
+ */
 function browserOnline(): boolean {
   return typeof navigator === 'undefined' || navigator.onLine !== false;
 }
@@ -81,6 +85,8 @@ function browserOnline(): boolean {
 /**
  * Sets the grace period, probe backoff and whether to probe at all. Options
  * left out return to their defaults, so `configureReachability()` resets.
+ *
+ * @param options - The reachability options to apply.
  */
 export function configureReachability(options: ReachabilityOptions = {}): void {
   config = {
@@ -97,6 +103,8 @@ export function configureReachability(options: ReachabilityOptions = {}): void {
 /**
  * Whether the app is online: the browser reports a connection and no network
  * failure has gone unanswered for longer than the grace period.
+ *
+ * @returns True when the app is online.
  */
 export function isOnline(): boolean {
   return browserOnline() && !networkDown;
@@ -117,6 +125,9 @@ function emit(): void {
   }
 }
 
+/**
+ * Cancels the grace period timer, if one is pending.
+ */
 function clearGraceTimer(): void {
   if (graceTimer !== undefined) {
     clearTimeout(graceTimer);
@@ -124,6 +135,9 @@ function clearGraceTimer(): void {
   }
 }
 
+/**
+ * Cancels the probe timer, if one is pending.
+ */
 function clearProbeTimer(): void {
   if (probeTimer !== undefined) {
     clearTimeout(probeTimer);
@@ -131,7 +145,11 @@ function clearProbeTimer(): void {
   }
 }
 
-/** Whether a probe can run now. */
+/**
+ * Whether a probe can run now.
+ *
+ * @returns True when a probe may run.
+ */
 function canProbe(): boolean {
   return config.probe && probeImpl !== undefined;
 }
@@ -264,6 +282,8 @@ function syncListeners(): void {
  * it on every `ApiNetworkError` with a probe of its own; a fetcher that calls
  * `fetch` itself can call it on a network `TypeError`, with or without a probe.
  * The first failure of a spell starts the grace period and probes at once.
+ *
+ * @param probe - The probe to run to learn when the network is back.
  */
 export function reportNetworkFailure(probe?: ReachabilityProbe): void {
   if (probe !== undefined) {
@@ -311,6 +331,9 @@ export function reportNetworkSuccess(): void {
  * window `online` and `offline` listeners are attached with the first
  * subscriber and removed with the last; outside a browser only request reports
  * and probes move it.
+ *
+ * @param listener - Called with the new online state.
+ * @returns A function that removes the listener.
  */
 export function subscribeToOnline(
   listener: (online: boolean) => void
@@ -332,6 +355,9 @@ export function subscribeToOnline(
  * Calls `listener` each time a spell of network trouble ends, whether or not
  * it lasted long enough to read offline. The auth client retries a refresh
  * held through an outage on it.
+ *
+ * @param listener - Called with no arguments when the network comes back.
+ * @returns A function that removes the listener.
  */
 export function subscribeToNetworkRecovery(listener: () => void): Unsubscribe {
   recoveryListeners.add(listener);

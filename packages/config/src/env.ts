@@ -39,6 +39,9 @@ export class ConfigReader {
   /**
    * Reads one key as a trimmed string, or `undefined` when absent or blank.
    * Non-primitives record an issue rather than stringifying to "[object Object]".
+   *
+   * @param key - The environment key.
+   * @returns The trimmed value, or undefined.
    */
   private raw(key: string): string | undefined {
     const value = this.env[key];
@@ -59,7 +62,12 @@ export class ConfigReader {
     return asString === '' ? undefined : asString;
   }
 
-  /** Reads a required string. Records an issue when absent. */
+  /**
+   * Reads a required string. Records an issue when absent.
+   *
+   * @param key - The environment key.
+   * @returns The value, or an empty string after recording an issue.
+   */
   string(key: string): string {
     const value = this.raw(key);
     if (value === undefined) {
@@ -69,7 +77,13 @@ export class ConfigReader {
     return value;
   }
 
-  /** Reads an optional string, falling back to `fallback`. */
+  /**
+   * Reads an optional string, falling back to `fallback`.
+   *
+   * @param key - The environment key.
+   * @param fallback - The value to use when the key is absent.
+   * @returns The value.
+   */
   optionalString(key: string, fallback: string): string {
     return this.raw(key) ?? fallback;
   }
@@ -77,6 +91,10 @@ export class ConfigReader {
   /**
    * Reads a URL, accepting an absolute URL or a root relative path such as
    * `/api`, which is the form both applications use behind one distribution.
+   *
+   * @param key - The environment key.
+   * @param options - Whether the key is required, and its fallback.
+   * @returns The URL, or an empty string when absent.
    */
   url(
     key: string,
@@ -110,7 +128,13 @@ export class ConfigReader {
     return value.replace(/\/+$/, '');
   }
 
-  /** Reads a boolean. Accepts true/false, 1/0, yes/no, on/off. */
+  /**
+   * Reads a boolean. Accepts true/false, 1/0, yes/no, on/off.
+   *
+   * @param key - The environment key.
+   * @param fallback - The value to use when the key is absent.
+   * @returns The boolean.
+   */
   boolean(key: string, fallback: boolean): boolean {
     const value = this.raw(key);
     if (value === undefined) {
@@ -127,7 +151,14 @@ export class ConfigReader {
     return fallback;
   }
 
-  /** Reads a value constrained to a fixed set. */
+  /**
+   * Reads a value constrained to a fixed set.
+   *
+   * @param key - The environment key.
+   * @param allowed - The allowed values.
+   * @param fallback - The value to use when the key is absent.
+   * @returns The value, or the first allowed value after recording an issue.
+   */
   oneOf<const T extends readonly string[]>(
     key: string,
     allowed: T,
@@ -136,23 +167,31 @@ export class ConfigReader {
     const value = this.raw(key) ?? fallback;
     if (value === undefined) {
       this.issues.push(`${key} is required but was not set`);
-      return allowed[0] as T[number];
+      return allowed[0]!;
     }
     if (!allowed.includes(value)) {
       this.issues.push(
         `${key} must be one of ${allowed.join(', ')}, got "${value}"`
       );
-      return allowed[0] as T[number];
+      return allowed[0]!;
     }
     return value;
   }
 
-  /** Records a problem a caller detected itself. */
+  /**
+   * Records a problem a caller detected itself.
+   *
+   * @param issue - The problem to record.
+   */
   addIssue(issue: string): void {
     this.issues.push(issue);
   }
 
-  /** Throws when anything failed. Call once, after reading every key. */
+  /**
+   * Throws when anything failed. Call once, after reading every key.
+   *
+   * @throws ConfigError listing every recorded issue.
+   */
   assertValid(): void {
     if (this.issues.length > 0) {
       throw new ConfigError([...this.issues]);

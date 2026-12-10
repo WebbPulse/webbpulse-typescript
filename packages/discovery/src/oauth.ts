@@ -29,6 +29,9 @@ export interface OAuthProviderInfo {
  * baseline providers from the constants `@webbpulse/auth` owns, so the two
  * cannot drift, and title cases anything else rather than showing a raw wire
  * value.
+ *
+ * @param provider - The provider id.
+ * @returns The display name.
  */
 export function providerLabel(provider: string): string {
   switch (provider) {
@@ -47,36 +50,45 @@ export function providerLabel(provider: string): string {
  * falling back to {@link providerLabel} for a missing name. Returns `undefined`
  * for a body that is not the documented envelope, which is nothing learned
  * rather than a deployment with no providers.
+ *
+ * @param body - The route body.
+ * @returns The providers, or undefined.
  */
 export function parseProviders(body: unknown): OAuthProviderInfo[] | undefined {
   if (typeof body !== 'object' || body === null) {
     return undefined;
   }
-  const raw = (body as { providers?: unknown }).providers;
+  const raw = 'providers' in body ? body.providers : undefined;
   if (!Array.isArray(raw)) {
     return undefined;
   }
   const providers: OAuthProviderInfo[] = [];
-  for (const entry of raw) {
-    if (typeof entry !== 'object' || entry === null) {
+  const entries: readonly unknown[] = raw;
+  for (const entry of entries) {
+    if (typeof entry !== 'object' || entry === null || !('id' in entry)) {
       continue;
     }
-    const record = entry as { id?: unknown; display_name?: unknown };
-    if (typeof record.id !== 'string' || record.id === '') {
+    const id = entry.id;
+    if (typeof id !== 'string' || id === '') {
       continue;
     }
-    const name = record.display_name;
+    const name = 'display_name' in entry ? entry.display_name : undefined;
     providers.push({
-      id: record.id,
+      id,
       displayName:
-        typeof name === 'string' && name !== ''
-          ? name
-          : providerLabel(record.id),
+        typeof name === 'string' && name !== '' ? name : providerLabel(id),
     });
   }
   return providers;
 }
 
+/**
+ * Reads the provider discovery route once, without memoising.
+ *
+ * @param url - The discovery route URL.
+ * @param fetchImpl - The fetch implementation.
+ * @returns The providers, or undefined when the read learned nothing.
+ */
 async function readProviders(
   url: string,
   fetchImpl: typeof fetch
@@ -112,6 +124,10 @@ registerMemo(() => lists.clear());
  * never draws a button that cannot work; the difference is in the caching, since
  * "none configured" is a deployment fact and a failed read is retried. `url` is
  * the whole URL: build it with `identityUrl` and {@link OAUTH_PROVIDERS_PATH}.
+ *
+ * @param url - The discovery route URL.
+ * @param fetchImpl - The fetch implementation.
+ * @returns The providers.
  */
 export function oauthProviders(
   url: string,

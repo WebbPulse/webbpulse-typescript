@@ -55,61 +55,96 @@ const GF_LOG = new Uint8Array(256);
     }
   }
   for (let i = 255; i < 512; i += 1) {
-    GF_EXP[i] = GF_EXP[i - 255] as number;
+    GF_EXP[i] = GF_EXP[i - 255]!;
   }
 })();
 
+/**
+ * Multiplies two elements of GF(256) through the log and antilog tables.
+ *
+ * @param a - The first element.
+ * @param b - The second element.
+ * @returns The product.
+ */
 function gfMultiply(a: number, b: number): number {
   if (a === 0 || b === 0) {
     return 0;
   }
-  return GF_EXP[(GF_LOG[a] as number) + (GF_LOG[b] as number)] as number;
+  return GF_EXP[GF_LOG[a]! + GF_LOG[b]!]!;
 }
 
+/**
+ * The Reed-Solomon generator polynomial of a degree.
+ *
+ * @param degree - The number of error correction codewords.
+ * @returns The polynomial's coefficients, highest degree first.
+ */
 function generatorPolynomial(degree: number): number[] {
   let poly = [1];
   for (let i = 0; i < degree; i += 1) {
     const next = new Array<number>(poly.length + 1).fill(0);
     for (let j = 0; j < poly.length; j += 1) {
-      next[j] = (next[j] as number) ^ (poly[j] as number);
-      next[j + 1] =
-        (next[j + 1] as number) ^
-        gfMultiply(poly[j] as number, GF_EXP[i] as number);
+      next[j] = next[j]! ^ poly[j]!;
+      next[j + 1] = next[j + 1]! ^ gfMultiply(poly[j]!, GF_EXP[i]!);
     }
     poly = next;
   }
   return poly;
 }
 
+/**
+ * The Reed-Solomon error correction codewords for a block of data.
+ *
+ * @param data - The data codewords.
+ * @param count - How many error correction codewords to make.
+ * @returns The error correction codewords.
+ */
 function errorCorrectionCodewords(data: number[], count: number): number[] {
   const generator = generatorPolynomial(count);
   const remainder = new Array<number>(count).fill(0);
   for (const byte of data) {
-    const factor = byte ^ (remainder[0] as number);
+    const factor = byte ^ remainder[0]!;
     remainder.shift();
     remainder.push(0);
     for (let i = 0; i < generator.length - 1; i += 1) {
-      remainder[i] =
-        (remainder[i] as number) ^
-        gfMultiply(generator[i + 1] as number, factor);
+      remainder[i] = remainder[i]! ^ gfMultiply(generator[i + 1]!, factor);
     }
   }
   return remainder;
 }
 
+/**
+ * An append-only sequence of bits, packed into codewords at the end.
+ */
 class BitBuffer {
   private readonly bits: number[] = [];
 
+  /**
+   * Appends the low `length` bits of `value`, most significant first.
+   *
+   * @param value - The bits to append.
+   * @param length - How many bits to take.
+   */
   put(value: number, length: number): void {
     for (let i = length - 1; i >= 0; i -= 1) {
       this.bits.push((value >>> i) & 1);
     }
   }
 
+  /**
+   * The number of bits held.
+   *
+   * @returns The bit count.
+   */
   get length(): number {
     return this.bits.length;
   }
 
+  /**
+   * Packs the bits into bytes, padding the last one with zeros.
+   *
+   * @returns The codewords.
+   */
   toCodewords(): number[] {
     const padded = [...this.bits];
     while (padded.length % 8 !== 0) {
@@ -119,7 +154,7 @@ class BitBuffer {
     for (let i = 0; i < padded.length; i += 8) {
       let byte = 0;
       for (let j = 0; j < 8; j += 1) {
-        byte = (byte << 1) | (padded[i + j] as number);
+        byte = (byte << 1) | padded[i + j]!;
       }
       bytes.push(byte);
     }
@@ -127,14 +162,16 @@ class BitBuffer {
   }
 }
 
+/**
+ * The smallest version whose byte mode capacity holds the data.
+ *
+ * @param byteLength - The data length in bytes.
+ * @returns The version number.
+ * @throws Error when the data is more than the largest version holds.
+ */
 function chooseVersion(byteLength: number): number {
   for (let version = 1; version <= MAX_VERSION; version += 1) {
-    const spec = VERSION_SPECS_M[version - 1] as readonly [
-      number,
-      number,
-      number,
-      number,
-    ];
+    const spec = VERSION_SPECS_M[version - 1]!;
     const countBits = version <= 9 ? 8 : 16;
     const needed = 4 + countBits + byteLength * 8;
     if (needed <= spec[0] * 8) {
@@ -146,13 +183,16 @@ function chooseVersion(byteLength: number): number {
   );
 }
 
+/**
+ * The data and error correction codewords for a version, interleaved as the
+ * standard lays them out.
+ *
+ * @param data - The encoded text.
+ * @param version - The version number.
+ * @returns The final codeword sequence.
+ */
 function buildCodewords(data: Uint8Array, version: number): number[] {
-  const spec = VERSION_SPECS_M[version - 1] as readonly [
-    number,
-    number,
-    number,
-    number,
-  ];
+  const spec = VERSION_SPECS_M[version - 1]!;
   const [totalData, ecPerBlock, group1Blocks, group2Blocks] = spec;
   const totalBlocks = group1Blocks + group2Blocks;
   const group1Size = Math.floor(totalData / totalBlocks);
@@ -170,7 +210,7 @@ function buildCodewords(data: Uint8Array, version: number): number[] {
   const padBytes = [0xec, 0x11];
   let padIndex = 0;
   while (codewords.length < totalData) {
-    codewords.push(padBytes[padIndex % 2] as number);
+    codewords.push(padBytes[padIndex % 2]!);
     padIndex += 1;
   }
 
@@ -190,13 +230,13 @@ function buildCodewords(data: Uint8Array, version: number): number[] {
   for (let i = 0; i < longestData; i += 1) {
     for (const block of dataBlocks) {
       if (i < block.length) {
-        result.push(block[i] as number);
+        result.push(block[i]!);
       }
     }
   }
   for (let i = 0; i < ecPerBlock; i += 1) {
     for (const block of ecBlocks) {
-      result.push(block[i] as number);
+      result.push(block[i]!);
     }
   }
   return result;
@@ -204,12 +244,27 @@ function buildCodewords(data: Uint8Array, version: number): number[] {
 
 type Reserved = boolean[][];
 
+/**
+ * A square grid of light modules.
+ *
+ * @param size - The side length in modules.
+ * @returns The grid.
+ */
 function emptyGrid(size: number): boolean[][] {
   return Array.from({ length: size }, () =>
     new Array<boolean>(size).fill(false)
   );
 }
 
+/**
+ * Draws a finder pattern and its separator with its top left corner at a
+ * position.
+ *
+ * @param modules - The grid to draw on.
+ * @param reserved - The function pattern mask to update.
+ * @param row - The top row.
+ * @param col - The left column.
+ */
 function placeFinderPattern(
   modules: boolean[][],
   reserved: Reserved,
@@ -226,18 +281,25 @@ function placeFinderPattern(
       const inRing = (r === 0 || r === 6) && c >= 0 && c <= 6;
       const inSide = (c === 0 || c === 6) && r >= 0 && r <= 6;
       const inCore = r >= 2 && r <= 4 && c >= 2 && c <= 4;
-      (modules[rr] as boolean[])[cc] = inRing || inSide || inCore;
-      (reserved[rr] as boolean[])[cc] = true;
+      modules[rr]![cc] = inRing || inSide || inCore;
+      reserved[rr]![cc] = true;
     }
   }
 }
 
+/**
+ * Draws every alignment pattern the version calls for.
+ *
+ * @param modules - The grid to draw on.
+ * @param reserved - The function pattern mask to update.
+ * @param version - The version number.
+ */
 function placeAlignmentPatterns(
   modules: boolean[][],
   reserved: Reserved,
   version: number
 ): void {
-  const centres = ALIGNMENT_CENTRES[version - 1] as readonly number[];
+  const centres = ALIGNMENT_CENTRES[version - 1]!;
   const size = modules.length;
   for (const row of centres) {
     for (const col of centres) {
@@ -251,43 +313,64 @@ function placeAlignmentPatterns(
       for (let r = -2; r <= 2; r += 1) {
         for (let c = -2; c <= 2; c += 1) {
           const dark = Math.max(Math.abs(r), Math.abs(c)) !== 1;
-          (modules[row + r] as boolean[])[col + c] = dark;
-          (reserved[row + r] as boolean[])[col + c] = true;
+          modules[row + r]![col + c] = dark;
+          reserved[row + r]![col + c] = true;
         }
       }
     }
   }
 }
 
+/**
+ * Draws the timing patterns along row 6 and column 6.
+ *
+ * @param modules - The grid to draw on.
+ * @param reserved - The function pattern mask to update.
+ */
 function placeTimingPatterns(modules: boolean[][], reserved: Reserved): void {
   const size = modules.length;
   for (let i = 8; i < size - 8; i += 1) {
     const dark = i % 2 === 0;
-    (modules[6] as boolean[])[i] = dark;
-    (reserved[6] as boolean[])[i] = true;
-    (modules[i] as boolean[])[6] = dark;
-    (reserved[i] as boolean[])[6] = true;
+    modules[6]![i] = dark;
+    reserved[6]![i] = true;
+    modules[i]![6] = dark;
+    reserved[i]![6] = true;
   }
 }
 
+/**
+ * Reserves the format information areas and sets the dark module.
+ *
+ * @param modules - The grid to draw on.
+ * @param reserved - The function pattern mask to update.
+ */
 function reserveFormatAreas(modules: boolean[][], reserved: Reserved): void {
   const size = modules.length;
   for (let i = 0; i < 9; i += 1) {
-    if (!((reserved[8] as boolean[])[i] as boolean)) {
-      (reserved[8] as boolean[])[i] = true;
+    if (!reserved[8]![i]!) {
+      reserved[8]![i] = true;
     }
-    if (!((reserved[i] as boolean[])[8] as boolean)) {
-      (reserved[i] as boolean[])[8] = true;
+    if (!reserved[i]![8]!) {
+      reserved[i]![8] = true;
     }
   }
   for (let i = 0; i < 8; i += 1) {
-    (reserved[8] as boolean[])[size - 1 - i] = true;
-    (reserved[size - 1 - i] as boolean[])[8] = true;
+    reserved[8]![size - 1 - i] = true;
+    reserved[size - 1 - i]![8] = true;
   }
-  (modules[size - 8] as boolean[])[8] = true;
-  (reserved[size - 8] as boolean[])[8] = true;
+  modules[size - 8]![8] = true;
+  reserved[size - 8]![8] = true;
 }
 
+/**
+ * Places the codewords in the zigzag order, applying the mask to each data
+ * module.
+ *
+ * @param modules - The grid to draw on.
+ * @param reserved - The function pattern mask to skip.
+ * @param codewords - The final codeword sequence.
+ * @param mask - The mask pattern number.
+ */
 function placeData(
   modules: boolean[][],
   reserved: Reserved,
@@ -304,14 +387,14 @@ function placeData(
       const row = upward ? size - 1 - step : step;
       for (let c = 0; c < 2; c += 1) {
         const col = rightCol - c;
-        if ((reserved[row] as boolean[])[col] as boolean) {
+        if (reserved[row]![col]!) {
           continue;
         }
         const byte = codewords[bitIndex >>> 3];
         const bit =
           byte === undefined ? 0 : (byte >>> (7 - (bitIndex & 7))) & 1;
         bitIndex += 1;
-        (modules[row] as boolean[])[col] =
+        modules[row]![col] =
           bit === 1 ? !maskAt(mask, row, col) : maskAt(mask, row, col);
       }
     }
@@ -319,6 +402,14 @@ function placeData(
   }
 }
 
+/**
+ * Whether a mask pattern flips the module at a position.
+ *
+ * @param pattern - The mask pattern number.
+ * @param row - The module row.
+ * @param col - The module column.
+ * @returns True when the module is flipped.
+ */
 function maskAt(pattern: number, row: number, col: number): boolean {
   switch (pattern) {
     case 0:
@@ -340,6 +431,13 @@ function maskAt(pattern: number, row: number, col: number): boolean {
   }
 }
 
+/**
+ * The 15 bit format information for a mask at error correction level M, with
+ * its BCH code.
+ *
+ * @param mask - The mask pattern number.
+ * @returns The format bits.
+ */
 function formatBits(mask: number): number {
   const data = (0b00 << 3) | mask;
   let value = data << 10;
@@ -351,28 +449,41 @@ function formatBits(mask: number): number {
   return ((data << 10) | value) ^ 0b101010000010010;
 }
 
+/**
+ * Writes both copies of the format information.
+ *
+ * @param modules - The grid to draw on.
+ * @param mask - The mask pattern number.
+ */
 function placeFormatInformation(modules: boolean[][], mask: number): void {
   const size = modules.length;
   const bits = formatBits(mask);
   for (let i = 0; i < 15; i += 1) {
     const dark = ((bits >>> i) & 1) === 1;
     if (i < 6) {
-      (modules[i] as boolean[])[8] = dark;
+      modules[i]![8] = dark;
     } else if (i < 8) {
-      (modules[i + 1] as boolean[])[8] = dark;
+      modules[i + 1]![8] = dark;
     } else {
-      (modules[size - 15 + i] as boolean[])[8] = dark;
+      modules[size - 15 + i]![8] = dark;
     }
     if (i < 8) {
-      (modules[8] as boolean[])[size - 1 - i] = dark;
+      modules[8]![size - 1 - i] = dark;
     } else if (i < 9) {
-      (modules[8] as boolean[])[15 - i - 1 + 1] = dark;
+      modules[8]![15 - i - 1 + 1] = dark;
     } else {
-      (modules[8] as boolean[])[15 - i - 1] = dark;
+      modules[8]![15 - i - 1] = dark;
     }
   }
 }
 
+/**
+ * Writes both copies of the version information, for version 7 and above.
+ *
+ * @param modules - The grid to draw on.
+ * @param reserved - The function pattern mask to update.
+ * @param version - The version number.
+ */
 function placeVersionInformation(
   modules: boolean[][],
   reserved: Reserved,
@@ -394,13 +505,19 @@ function placeVersionInformation(
     const dark = ((bits >>> i) & 1) === 1;
     const row = Math.floor(i / 3);
     const col = size - 11 + (i % 3);
-    (modules[row] as boolean[])[col] = dark;
-    (reserved[row] as boolean[])[col] = true;
-    (modules[col] as boolean[])[row] = dark;
-    (reserved[col] as boolean[])[row] = true;
+    modules[row]![col] = dark;
+    reserved[row]![col] = true;
+    modules[col]![row] = dark;
+    reserved[col]![row] = true;
   }
 }
 
+/**
+ * The standard's penalty score for a masked grid, summing its four rules.
+ *
+ * @param modules - The masked grid.
+ * @returns The penalty score.
+ */
 function penaltyScore(modules: boolean[][]): number {
   const size = modules.length;
   let score = 0;
@@ -409,12 +526,8 @@ function penaltyScore(modules: boolean[][]): number {
     for (const readRow of [true, false]) {
       let run = 1;
       for (let j = 1; j < size; j += 1) {
-        const current = readRow
-          ? ((modules[i] as boolean[])[j] as boolean)
-          : ((modules[j] as boolean[])[i] as boolean);
-        const previous = readRow
-          ? ((modules[i] as boolean[])[j - 1] as boolean)
-          : ((modules[j - 1] as boolean[])[i] as boolean);
+        const current = readRow ? modules[i]![j]! : modules[j]![i]!;
+        const previous = readRow ? modules[i]![j - 1]! : modules[j - 1]![i]!;
         if (current === previous) {
           run += 1;
         } else {
@@ -432,11 +545,11 @@ function penaltyScore(modules: boolean[][]): number {
 
   for (let r = 0; r < size - 1; r += 1) {
     for (let c = 0; c < size - 1; c += 1) {
-      const value = (modules[r] as boolean[])[c] as boolean;
+      const value = modules[r]![c]!;
       if (
-        ((modules[r] as boolean[])[c + 1] as boolean) === value &&
-        ((modules[r + 1] as boolean[])[c] as boolean) === value &&
-        ((modules[r + 1] as boolean[])[c + 1] as boolean) === value
+        modules[r]![c + 1]! === value &&
+        modules[r + 1]![c]! === value &&
+        modules[r + 1]![c + 1]! === value
       ) {
         score += 3;
       }
@@ -449,8 +562,8 @@ function penaltyScore(modules: boolean[][]): number {
     seq.every((value, index) => line[start + index] === value);
   const lines: boolean[][] = [];
   for (let i = 0; i < size; i += 1) {
-    lines.push(modules[i] as boolean[]);
-    lines.push(modules.map((row) => row[i] as boolean));
+    lines.push(modules[i]!);
+    lines.push(modules.map((row) => row[i]!));
   }
   for (const line of lines) {
     for (let i = 0; i + 7 <= line.length; i += 1) {
@@ -483,6 +596,9 @@ function penaltyScore(modules: boolean[][]): number {
  * Encodes `text` as a QR matrix, choosing the smallest version that holds it
  * and the lowest penalty mask. Throws when the text exceeds a version 10 level
  * M symbol.
+ *
+ * @param text - The text to encode.
+ * @returns The module matrix.
  */
 export function encodeQrCode(text: string): QrMatrix {
   const bytes = new TextEncoder().encode(text);
@@ -513,13 +629,16 @@ export function encodeQrCode(text: string): QrMatrix {
     }
   }
 
-  return { size, modules: best as boolean[][] };
+  return { size, modules: best! };
 }
 
 /**
  * Renders the matrix as one SVG path `d` attribute, with the `viewBox` and
  * padded size carrying the four module quiet zone the standard requires. One
  * path rather than a rect per module.
+ *
+ * @param text - The text to encode.
+ * @returns The path data, view box and size.
  */
 export function qrCodeSvgPath(text: string): {
   path: string;
@@ -531,7 +650,7 @@ export function qrCodeSvgPath(text: string): {
   const parts: string[] = [];
   for (let row = 0; row < size; row += 1) {
     for (let col = 0; col < size; col += 1) {
-      if ((modules[row] as boolean[])[col] as boolean) {
+      if (modules[row]![col]!) {
         parts.push(`M${col + quiet} ${row + quiet}h1v1h-1z`);
       }
     }

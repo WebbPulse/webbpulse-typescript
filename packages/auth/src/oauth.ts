@@ -14,6 +14,7 @@ import {
   getAuthErrorCode,
   isAuthErrorCode,
 } from './errors.js';
+import { isRecord, readField } from './guards.js';
 
 /**
  * The two providers in the standard's mandatory baseline. Not a closed set: a
@@ -288,6 +289,9 @@ export interface OAuthPaths {
  * Reads a retry hint in seconds off a 429: the `Retry-After` header first, which
  * is where the rate limit dependency puts it, then a `retry_after` in the
  * envelope's `details`.
+ *
+ * @param error - The 429 error.
+ * @returns The retry hint in seconds, or undefined.
  */
 function retryAfterOf(error: ApiError): number | undefined {
   if (error.retryAfterSeconds !== undefined) {
@@ -309,11 +313,16 @@ function retryAfterOf(error: ApiError): number | undefined {
  * null. `expected` is the set of reasons the calling method models, so a refusal
  * that is an outcome on one route cannot become a silent success on another. A
  * 401 is left unclassified, since the transport has already tried to repair it.
+ *
+ * @param error - The thrown value.
+ * @param expected - The reasons the calling method models.
+ * @returns The refusal, or null.
  */
 export function classifyOAuthError<
   TReason extends OAuthRefusal['reason'],
   TRefusal extends OAuthRefusal = Extract<OAuthRefusal, { reason: TReason }>,
 >(error: unknown, expected: ReadonlySet<TReason>): TRefusal | null {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
   return classify(error, expected) as TRefusal | null;
 }
 
@@ -321,6 +330,10 @@ export function classifyOAuthError<
  * The untyped body of {@link classifyOAuthError}. Split out because TypeScript
  * cannot prove a concrete reason object satisfies an unresolved `TReason`, so
  * the cast lives here once rather than at each call site.
+ *
+ * @param error - The thrown value.
+ * @param expected - The reasons the calling method models.
+ * @returns The refusal, or null.
  */
 function classify(
   error: unknown,
@@ -369,6 +382,7 @@ function classify(
  * when more than one parameter is present is error, ticket, link, sign-in, so a
  * stale parameter cannot outrank a live refusal.
  *
+ * @param href - The callback page's URL.
  * @example
  * ```ts
  * const result = readOAuthCallback(window.location.href);
@@ -388,6 +402,7 @@ function classify(
  * }
  * history.replaceState(null, '', stripOAuthParams(window.location.href));
  * ```
+ * @returns The callback outcome, or null.
  */
 export function readOAuthCallback(
   href: OAuthCallbackHref | null | undefined
@@ -435,6 +450,9 @@ export function readOAuthCallback(
  * browser history and a reload does not re-run the landing logic. Accepts the
  * same input as {@link readOAuthCallback}; a relative string stays relative.
  * Returns the input href unchanged when it does not parse.
+ *
+ * @param href - The URL to clean.
+ * @returns The URL without the callback parameters.
  */
 export function stripOAuthParams(href: OAuthCallbackHref): string {
   const raw = hrefOf(href) ?? '';
@@ -456,6 +474,9 @@ export function stripOAuthParams(href: OAuthCallbackHref): string {
 /**
  * Drops each `mfa_ticket` pair from a fragment, keeping every other piece
  * byte for byte, so a fragment that is not a parameter list survives intact.
+ *
+ * @param fragment - The fragment without its `#`.
+ * @returns The fragment without the ticket.
  */
 function stripFragmentTicket(fragment: string): string {
   if (fragment === '') {
@@ -472,6 +493,10 @@ function stripFragmentTicket(fragment: string): string {
  * code in a URL and nothing else, so these sentences are local rather than the
  * server's. `OAUTH_CANCELLED` reads flat, because pressing Cancel is not an
  * error.
+ *
+ * @param result - The failed callback.
+ * @param fallback - The message for a code with no sentence of its own.
+ * @returns The message.
  */
 export function describeOAuthCallbackError(
   result: OAuthCallbackFailed,
@@ -502,21 +527,24 @@ export function describeOAuthCallbackError(
  * Reads the `links` array off the list route's body, defending each field rather
  * than trusting the shape, because this crosses a repository boundary with
  * nothing enforcing it at build time.
+ *
+ * @param body - The list route's body.
+ * @returns The parsed links.
  */
 export function parseOAuthLinks(body: unknown): OAuthLink[] {
   if (typeof body !== 'object' || body === null) {
     return [];
   }
-  const raw = (body as { links?: unknown }).links;
+  const raw = readField(body, 'links');
   if (!Array.isArray(raw)) {
     return [];
   }
+  const entries: readonly unknown[] = raw;
   const links: OAuthLink[] = [];
-  for (const entry of raw) {
-    if (typeof entry !== 'object' || entry === null) {
+  for (const record of entries) {
+    if (!isRecord(record)) {
       continue;
     }
-    const record = entry as Record<string, unknown>;
     const provider = record['provider'];
     if (typeof provider !== 'string' || provider === '') {
       continue;
@@ -542,7 +570,12 @@ export function parseOAuthLinks(body: unknown): OAuthLink[] {
   return links;
 }
 
-/** The href string of an {@link OAuthCallbackHref}, or undefined without one. */
+/**
+ * The href string of an {@link OAuthCallbackHref}, or undefined without one.
+ *
+ * @param href - The href or location.
+ * @returns The href string, or undefined.
+ */
 function hrefOf(
   href: OAuthCallbackHref | null | undefined
 ): string | undefined {
@@ -559,7 +592,12 @@ function hrefOf(
   return undefined;
 }
 
-/** Parses a URL, tolerating a relative href and a bad one. */
+/**
+ * Parses a URL, tolerating a relative href and a bad one.
+ *
+ * @param href - The href to parse.
+ * @returns The parsed URL, or null.
+ */
 function parseHref(href: string | undefined): URL | null {
   if (typeof href !== 'string' || href === '') {
     return null;
@@ -575,6 +613,9 @@ function parseHref(href: string | undefined): URL | null {
  * Narrows a raw callback code to the modelled set. A code this version does not
  * name falls through to `rawCode` with `code: undefined`, which is why
  * {@link describeOAuthCallbackError} switches on `rawCode`.
+ *
+ * @param value - The raw callback code.
+ * @returns True when the code is modelled.
  */
 function isKnownOAuthCode(value: string): value is AuthErrorCode {
   return isAuthErrorCode(value);

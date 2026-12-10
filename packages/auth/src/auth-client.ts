@@ -103,6 +103,7 @@ import {
   type WebAuthnAdapter,
 } from './passkeys.js';
 import { readAuthTime } from './token-claims.js';
+import { currentLocation, currentNavigator, readField } from './guards.js';
 
 /** Status of the session, as a single field. */
 export type AuthStatus =
@@ -361,6 +362,12 @@ interface TokenResponseBody {
   user?: unknown;
 }
 
+/**
+ * The string entries of a value that should be a string array.
+ *
+ * @param value - The raw field.
+ * @returns The strings in it, or an empty list when it is not an array.
+ */
 function asStringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((v) => typeof v === 'string') : [];
 }
@@ -563,30 +570,29 @@ const DELETE_REASONS: ReadonlySet<
  * WebAuthn creation options for the browser, preferring the browser's own
  * `parseCreationOptionsFromJSON`, which keeps pace with fields added after this
  * version. {@link toCreationOptions} is the fallback.
+ *
+ * @param json - The creation options JSON from the server.
+ * @returns The options object to pass to `navigator.credentials.create`.
  */
 function parseCreationOptions(json: Record<string, unknown>): unknown {
-  const ctor = (
-    globalThis as {
-      PublicKeyCredential?: {
-        parseCreationOptionsFromJSON?: (value: unknown) => unknown;
-      };
-    }
-  ).PublicKeyCredential;
+  const ctor:
+    { parseCreationOptionsFromJSON?(value: unknown): unknown } | undefined =
+    globalThis.PublicKeyCredential;
   if (typeof ctor?.parseCreationOptionsFromJSON === 'function') {
     return ctor.parseCreationOptionsFromJSON(json);
   }
   return toCreationOptions(json);
 }
 
-/** @see {@link parseCreationOptions} */
+/**
+ * @param json - The request options JSON from the server.
+ * @see {@link parseCreationOptions}
+ * @returns The options object to pass to `navigator.credentials.get`.
+ */
 function parseRequestOptions(json: Record<string, unknown>): unknown {
-  const ctor = (
-    globalThis as {
-      PublicKeyCredential?: {
-        parseRequestOptionsFromJSON?: (value: unknown) => unknown;
-      };
-    }
-  ).PublicKeyCredential;
+  const ctor:
+    { parseRequestOptionsFromJSON?(value: unknown): unknown } | undefined =
+    globalThis.PublicKeyCredential;
   if (typeof ctor?.parseRequestOptionsFromJSON === 'function') {
     return ctor.parseRequestOptionsFromJSON(json);
   }
@@ -680,7 +686,11 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     }
   }
 
-  /** Current snapshot. Stable by reference until something changes. */
+  /**
+   * Current snapshot. Stable by reference until something changes.
+   *
+   * @returns The current state.
+   */
   getState(): AuthState<TUser> {
     return this.state;
   }
@@ -688,6 +698,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
   /**
    * The access token held in memory, or null. Synchronous, so
    * `@webbpulse/api-client` can read it on the hot path without awaiting.
+   *
+   * @returns The access token, or null.
    */
   getAccessToken(): string | null {
     return this.accessToken;
@@ -703,6 +715,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * to the current token immediately, so a page that never signs in never waits.
    * A failed refresh resolves to null rather than rejecting, so a caller is
    * never left hanging on an ending session.
+   *
+   * @returns The access token, or null when there is no session.
    */
   async waitForToken(): Promise<string | null> {
     const pending = this.initializePromise ?? this.refreshInFlight;
@@ -717,7 +731,12 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     return this.accessToken;
   }
 
-  /** Subscribes to state changes. Returns the unsubscribe function. */
+  /**
+   * Subscribes to state changes. Returns the unsubscribe function.
+   *
+   * @param listener - Called with the new state on each change.
+   * @returns A function that removes the listener.
+   */
   subscribe(listener: (state: AuthState<TUser>) => void): () => void {
     this.listeners.add(listener);
     return () => {
@@ -730,6 +749,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * settled answer. Latching here rather than at each call site means every path
    * that can answer the session question, including the error paths, sets it
    * exactly once and no path can forget.
+   *
+   * @param patch - The fields to change.
    */
   private setState(patch: Partial<AuthState<TUser>>): void {
     const next = { ...this.state, ...patch };
@@ -749,6 +770,9 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * Adopts a new access token and arms the proactive refresh. The only writer of
    * the token other than the clear path, so the timer and the state can never
    * disagree with it about whether a session exists.
+   *
+   * @param token - The new access token.
+   * @param expiresIn - The token lifetime in seconds, when the server sent one.
    */
   private adoptToken(token: string, expiresIn: number | undefined): void {
     this.cancelOutageHold();
@@ -781,6 +805,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * token is dropped at its expiry so an expired token is never sent, and the
    * refresh runs again with backoff, or at once when the network answers again,
    * until it succeeds or a refusal ends the session as usual.
+   *
+   * @param error - The network failure the refresh hit.
    */
   private holdThroughOutage(error: ApiNetworkError): void {
     this.holdingThroughOutage = true;
@@ -822,6 +848,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * earlier attempt up to `refreshRetryMaxMs`, or sooner when the shared
    * reachability signal from `@webbpulse/api-client` sees the network answer.
    * Replaces any earlier wait.
+   *
+   * @param retry - The refresh to run once the wait ends.
    */
   private waitForReconnect(retry: () => void): void {
     this.stopReconnectWait?.();
@@ -835,7 +863,10 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     const clearTimeoutImpl =
       this.options.clearTimeoutImpl ??
       ((handle: unknown) =>
-        globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>));
+        globalThis.clearTimeout(
+          // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+          handle as ReturnType<typeof setTimeout>
+        ));
     let timer: unknown = null;
     let unsubscribe: () => void = () => undefined;
     const stop = (): void => {
@@ -867,11 +898,20 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     const clearTimeoutImpl =
       this.options.clearTimeoutImpl ??
       ((handle: unknown) =>
-        globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>));
+        globalThis.clearTimeout(
+          // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+          handle as ReturnType<typeof setTimeout>
+        ));
     clearTimeoutImpl(this.expiryTimer);
     this.expiryTimer = null;
   }
 
+  /**
+   * Arms the proactive refresh at a share of the token's lifetime, replacing
+   * any timer already armed.
+   *
+   * @param expiresIn - The token lifetime in seconds, when the server sent one.
+   */
   private scheduleProactiveRefresh(expiresIn: number | undefined): void {
     this.cancelProactiveRefresh();
     if (
@@ -894,6 +934,9 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     }, delayMs);
   }
 
+  /**
+   * Disarms the proactive refresh timer, if one is armed.
+   */
   private cancelProactiveRefresh(): void {
     if (this.proactiveTimer === null) {
       return;
@@ -901,7 +944,10 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     const clearTimeoutImpl =
       this.options.clearTimeoutImpl ??
       ((handle: unknown) =>
-        globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>));
+        globalThis.clearTimeout(
+          // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+          handle as ReturnType<typeof setTimeout>
+        ));
     clearTimeoutImpl(this.proactiveTimer);
     this.proactiveTimer = null;
   }
@@ -925,6 +971,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * StrictMode's double mount makes one request. A refresh that failed at the
    * network layer, as on an offline reload, runs again with backoff or once the
    * network answers, unless a sign-in has started or happened since.
+   *
+   * @returns The signed-in user, or null.
    */
   async initialize(): Promise<TUser | null> {
     if (this.initializePromise !== null) {
@@ -968,6 +1016,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * stored before it is awaited, so a caller arriving mid-request joins it
    * rather than starting a second rotation. Resolves to null when the session is
    * gone rather than rejecting.
+   *
+   * @returns The new access token, or null when the session has ended.
    */
   async refresh(): Promise<string | null> {
     if (this.refreshInFlight !== null) {
@@ -990,6 +1040,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * One actual call to the refresh endpoint. Separate from `refresh` so
    * `initialize` can distinguish a startup refresh, which must not fire
    * `onSessionEnded`, from a mid session one, which must.
+   *
+   * @returns The new access token, or null when the session has ended.
    */
   private async performRefresh(opts: {
     startup: boolean;
@@ -1051,6 +1103,10 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * `recordError`, so an ordinary 401 expiry reaches a React subscriber while
    * leaving `error` null as it always has, and separate from `notify`, so a
    * password reset that ended every session elsewhere still shows up in state.
+   *
+   * @param error - The error that ended the session.
+   * @param opts - Whether to notify, and whether to record the error and the
+   *   ending.
    */
   private endSession(
     error: AuthSessionEndedError,
@@ -1075,12 +1131,20 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * when the account needs a second factor, which is a successful outcome to
    * finish with `completeTotp`. A failed login rejects, so the form can render
    * the reason.
+   *
+   * @param credentials - The email and password.
+   * @returns The login outcome.
    */
   async login(credentials: PasswordCredentials): Promise<LoginOutcome<TUser>> {
     return this.runTokenCall(this.paths.login, credentials);
   }
 
-  /** Registers an account. Returns whatever the register route answers. */
+  /**
+   * Registers an account. Returns whatever the register route answers.
+   *
+   * @param body - The registration body.
+   * @returns The register route's answer.
+   */
   async register(body: Record<string, unknown>): Promise<unknown> {
     const response = await this.client.post<unknown>(this.paths.register, body);
     return response.data;
@@ -1091,6 +1155,9 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * backend on `unverified_sessions`. No refresh is spent, since the response
    * already holds the token. A refused registration rejects, so the form can
    * render the reason.
+   *
+   * @param body - The registration body.
+   * @returns The sign-up outcome.
    */
   async signUp(body: Record<string, unknown>): Promise<SignUpOutcome<TUser>> {
     const response = await this.client.post<TokenResponseBody>(
@@ -1106,11 +1173,16 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     const expiresIn =
       typeof data.expires_in === 'number' ? data.expires_in : undefined;
     this.adoptToken(token, expiresIn);
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
     const user = await this.settleAuthenticated(data.user as TUser | undefined);
     return { signedIn: true, user, expiresIn };
   }
 
-  /** Completes an MFA login with a TOTP code. */
+  /**
+   * Completes an MFA login with a TOTP code.
+   *
+   * @returns The login outcome.
+   */
   async completeTotp(input: {
     ticket: string;
     code: string;
@@ -1136,6 +1208,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    *   setBanner(outcome.message);
    * }
    * ```
+   * @returns The registration outcome.
    */
   async registerPasskey(
     input: { name?: string } = {}
@@ -1168,7 +1241,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
         body,
         { retries: 0, headers: this.authorizationHeader() }
       );
-      const record = (response.data as { passkey?: unknown } | null)?.passkey;
+      const record = readField(response.data, 'passkey');
       const passkey = parsePasskey(record);
       if (passkey === null) {
         throw new Error(
@@ -1207,6 +1280,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    *   navigate('/');
    * }
    * ```
+   * @returns The login outcome.
    */
   async signInWithPasskey(
     input: {
@@ -1279,6 +1353,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    *   setBanner(outcome.message);
    * }
    * ```
+   * @returns The login outcome.
    */
   async completeMfaWithPasskey(input: {
     ticket: string;
@@ -1326,6 +1401,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
   /**
    * Every passkey on the signed-in account. The public key is not in the
    * response: a settings page has no use for it.
+   *
+   * @returns The passkey list outcome.
    */
   async listPasskeys(): Promise<PasskeyListOutcome> {
     try {
@@ -1342,6 +1419,10 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * Relabels one of the caller's own passkeys. The server trims and caps the
    * name and refuses an empty one with `name-required`, which is a form-field
    * error and so an outcome here.
+   *
+   * @param credentialId - The passkey's credential id.
+   * @param name - The new label.
+   * @returns The rename outcome.
    */
   async renamePasskey(
     credentialId: string,
@@ -1353,9 +1434,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
         { name },
         { retries: 0, headers: this.authorizationHeader() }
       );
-      const passkey = parsePasskey(
-        (response.data as { passkey?: unknown } | null)?.passkey
-      );
+      const passkey = parsePasskey(readField(response.data, 'passkey'));
       if (passkey === null) {
         throw new Error('The passkey rename response carried no passkey.');
       }
@@ -1369,6 +1448,9 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * Removes one of the caller's own passkeys. Refused with `last-credential`
    * when it is the only one on an account with no password, which is an outcome
    * rather than a throw because the remedy is to set a password first.
+   *
+   * @param credentialId - The passkey's credential id.
+   * @returns The delete outcome.
    */
   async deletePasskey(credentialId: string): Promise<PasskeyDeleteOutcome> {
     try {
@@ -1382,12 +1464,23 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     }
   }
 
-  /** `<collection>/<credential id>`, the path the rename and the delete share. */
+  /**
+   * `<collection>/<credential id>`, the path the rename and the delete share.
+   *
+   * @param credentialId - The passkey's credential id.
+   * @returns The item path.
+   */
   private passkeyItemPath(credentialId: string): string {
     return `${this.paths.passkeys}/${encodeURIComponent(credentialId)}`;
   }
 
-  /** Posts an options leg and reads the challenge off it. */
+  /**
+   * Posts an options leg and reads the challenge off it.
+   *
+   * @param path - The options route.
+   * @param body - The options request body.
+   * @returns The challenge.
+   */
   private async passkeyChallenge(
     path: string,
     body: Record<string, unknown>,
@@ -1409,6 +1502,13 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * a 401 the client could not repair is left to throw. `options` carries what
    * the classifier cannot see from the error alone, namely whether the ceremony
    * was an autofill one.
+   *
+   * @param error - The thrown value.
+   * @param reasons - The reasons the calling method models.
+   * @param options - What the classifier needs to recognise browser-side
+   *   refusals.
+   * @returns The refusal.
+   * @throws The original error when it is not a modelled refusal.
    */
   private settlePasskeyRefusal<TReason extends PasskeyRefusal['reason']>(
     error: unknown,
@@ -1440,12 +1540,15 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * steered into an attach; use {@link linkOAuthProvider} for the link flow,
    * which needs a bearer token a navigation will not carry.
    *
+   * @param provider - The provider id.
+   * @param options - Login or link mode and the return path.
    * @example
    * ```tsx
    * <a href={auth.oauthStartUrl('google', { returnTo: '/dashboard' })}>
    *   Sign in with Google
    * </a>
    * ```
+   * @returns The start URL.
    */
   oauthStartUrl(provider: string, options: OAuthStartOptions = {}): string {
     const query = new URLSearchParams();
@@ -1468,6 +1571,9 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * Starts an OAuth login or link with a full page redirect. {@link oauthStartUrl}
    * plus the navigation, for a caller driving the flow from a button. Returns
    * void, because the page is leaving.
+   *
+   * @param provider - The provider id.
+   * @param options - Login or link mode and the return path.
    */
   startOAuth(provider: string, options: OAuthStartOptions = {}): void {
     const url = this.oauthStartUrl(provider, options);
@@ -1485,6 +1591,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * `Authorization` header that `fetch` would drop on a redirect. The subject
    * comes from the verified token claims, never from the body.
    *
+   * @param provider - The provider id.
+   * @param options - The return path.
    * @example
    * ```ts
    * const outcome = await auth.linkOAuthProvider('github', {
@@ -1496,6 +1604,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    *   setBanner(outcome.message);
    * }
    * ```
+   * @returns The link outcome.
    */
   async linkOAuthProvider(
     provider: string,
@@ -1528,6 +1637,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * Every provider currently attached to the signed-in account. The provider
    * subject is not in the response, since echoing another system's identifier
    * into a body is how it ends up in a log.
+   *
+   * @returns The links outcome.
    */
   async listOAuthLinks(): Promise<OAuthLinksOutcome> {
     try {
@@ -1545,6 +1656,9 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * with `last-sign-in-method`, a named outcome rather than a throw because the
    * remedy is to set a password first: removing the last method locks the user
    * out permanently.
+   *
+   * @param provider - The provider id.
+   * @returns The unlink outcome.
    */
   async unlinkOAuthProvider(provider: string): Promise<OAuthUnlinkOutcome> {
     try {
@@ -1558,7 +1672,12 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     }
   }
 
-  /** `<prefix>/<provider>/link`, the path the attach and the detach share. */
+  /**
+   * `<prefix>/<provider>/link`, the path the attach and the detach share.
+   *
+   * @param provider - The provider id.
+   * @returns The link path.
+   */
   private oauthLinkPath(provider: string): string {
     return `${this.paths.oauthStart}/${encodeURIComponent(provider)}/link`;
   }
@@ -1567,6 +1686,11 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * Turns a thrown OAuth error into a modelled refusal, or rethrows. A refusal is
    * not a session ending, so `status` goes back to what the token says, while a
    * 401 the client could not repair is left to throw.
+   *
+   * @param error - The thrown value.
+   * @param reasons - The reasons the calling method models.
+   * @returns The refusal.
+   * @throws The original error when it is not a modelled refusal.
    */
   private settleOAuthRefusal<TReason extends OAuthRefusal['reason']>(
     error: unknown,
@@ -1621,6 +1745,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * way whatever the address is, so a caller must not try to tell an unknown
    * address from a known one. Returns `ok: false` only for a rate limit or a
    * deployment with no sender.
+   *
+   * @returns The request outcome.
    */
   async requestEmailVerification(input: {
     email: string;
@@ -1633,6 +1759,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * a POST, so a mail scanner following the link cannot spend the token.
    * Unknown, expired, spent and wrong-purpose tokens are one `invalid-link`
    * outcome, because the difference is information about somebody else's token.
+   *
+   * @returns The confirmation outcome.
    */
   async confirmEmailVerification(input: {
     token: string;
@@ -1658,6 +1786,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * Asks the backend to mail a password reset link. Answers identically whether
    * or not the address has an account; render the server's `detail` rather than
    * a local sentence.
+   *
+   * @returns The request outcome.
    */
   async requestPasswordReset(input: {
     email: string;
@@ -1671,6 +1801,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * the user signs in again. Three refusals, because the remedies differ:
    * `invalid-link`, `password-rejected` and `rate-limited`. `familyIds` is an
    * exact-revocation seam almost no caller has.
+   *
+   * @returns The confirmation outcome.
    */
   async confirmPasswordReset(input: {
     token: string;
@@ -1709,6 +1841,10 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * The shared body of the two request routes. Written once because the two are
    * the same shape by design, and because one implementation is one place to
    * check that neither leaks whether the address exists.
+   *
+   * @param path - The request route.
+   * @param email - The address to mail.
+   * @returns The request outcome.
    */
   private async runEmailRequest(
     path: string,
@@ -1737,6 +1873,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
   /**
    * The signed-in user's live sessions, most recently active first, with the
    * one making the call marked `current`. An unexpected body is an empty list.
+   *
+   * @returns The session list outcome.
    */
   async listSessions(): Promise<SessionListOutcome> {
     const response = await this.client.get<unknown>(this.paths.sessions, {
@@ -1749,6 +1887,9 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * Signs one of the caller's other sessions out. An id that is not one of
    * theirs is `not-found`, and the calling session is `current-session`, since
    * {@link logout} is how that one ends.
+   *
+   * @param sessionId - The session to sign out.
+   * @returns The revoke outcome.
    */
   async revokeSession(sessionId: string): Promise<SessionRevokeOutcome> {
     try {
@@ -1768,6 +1909,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
   /**
    * Signs every one of the caller's sessions out except the one making the
    * call, which keeps its token and cookie. Resolves to how many ended.
+   *
+   * @returns The revoke outcome.
    */
   async revokeOtherSessions(): Promise<SessionRevokeOthersOutcome> {
     const response = await this.client.post<unknown>(
@@ -1775,7 +1918,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
       undefined,
       { retries: 0, headers: this.authorizationHeader() }
     );
-    const revoked = (response.data as { revoked?: unknown } | null)?.revoked;
+    const revoked = readField(response.data, 'revoked');
     return {
       ok: true,
       revoked:
@@ -1787,6 +1930,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * Asks the backend to mail a confirmation link to a new sign-in address.
    * Nothing changes until the link is confirmed. A sign-in older than the
    * server's window answers `step-up-required`: step up, then call again.
+   *
+   * @returns The request outcome.
    */
   async requestEmailChange(input: {
     email: string;
@@ -1811,6 +1956,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * may be opened in another browser, and a POST so a mail scanner cannot spend
    * it. Every other session ends; this one keeps its token until its next
    * refresh shows whether its own session survived.
+   *
+   * @returns The confirmation outcome.
    */
   async confirmEmailChange(input: {
     token: string;
@@ -1838,6 +1985,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * with an active factor is refused with `already-enabled`, and the path to
    * replacing one is disable then enrol. Render `provisioningUri` as a QR code
    * and `secret` as the typed fallback.
+   *
+   * @returns The enrolment outcome.
    */
   async enrolTotp(): Promise<TotpEnrolmentOutcome> {
     return this.runMfaCall(
@@ -1860,6 +2009,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * recovery codes the server issues with it. They are shown exactly once, since
    * the server stores only their hashes, and the code just used cannot be
    * replayed as a login code.
+   *
+   * @returns The activation outcome.
    */
   async activateTotp(input: { code: string }): Promise<TotpActivationOutcome> {
     return this.runMfaCall(
@@ -1879,6 +2030,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * an unspent recovery code, because turning the second factor off is what a
    * stolen access token would most want. A bad code comes back as
    * `invalid-code`.
+   *
+   * @returns The disable outcome.
    */
   async disableTotp(input: { code: string }): Promise<TotpDisableOutcome> {
     return this.runMfaCall(
@@ -1893,6 +2046,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * Replaces every recovery code with a fresh set, returned once. The old set is
    * deleted first, which is the point of regenerating after a lost printout.
    * Requires a code for the same reason {@link disableTotp} does.
+   *
+   * @returns The regeneration outcome.
    */
   async regenerateRecoveryCodes(input: {
     code: string;
@@ -1913,6 +2068,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * the person last proved who they are, which a step-up moves forward and a
    * plain refresh does not. Null with no token or no claim. Read unverified,
    * so it is a hint for the client and never a security decision.
+   *
+   * @returns The claim in epoch seconds, or null.
    */
   authTime(): number | null {
     return readAuthTime(this.accessToken);
@@ -1922,6 +2079,11 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * Whether the held token's `auth_time` is within `maxAgeSeconds` of `now`, in
    * epoch milliseconds. False with no token or no claim. For deciding to prompt
    * before a sensitive call; the server's `STEP_UP_REQUIRED` stays the authority.
+   *
+   * @param maxAgeSeconds - The longest acceptable age of the sign-in, in
+   *   seconds.
+   * @param now - The current time in epoch milliseconds.
+   * @returns True when the sign-in is recent enough.
    */
   isRecentlyAuthenticated(
     maxAgeSeconds: number,
@@ -1989,6 +2151,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    *   setBanner(outcome.message);
    * }
    * ```
+   * @returns The step-up outcome.
    */
   async stepUpWithPasskey(
     input: { signal?: AbortSignal } = {}
@@ -2029,6 +2192,9 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * re-armed. Split out so the passkey path cannot drift from the code path,
    * and throwing rather than settling, because each caller classifies a refusal
    * against a reason set of its own.
+   *
+   * @param body - The step-up request body.
+   * @returns The verified step-up and the new token's lifetime.
    */
   private async runStepUp(
     body: Record<string, unknown>
@@ -2066,6 +2232,12 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * The shared body of the four MFA calls that are a plain post and a mapping.
    * `stepUp` is not routed through it, being the only one that adopts a token
    * and so has a success path of its own.
+   *
+   * @param path - The MFA route.
+   * @param body - The request body.
+   * @param reasons - The reasons the calling method models.
+   * @param toOutcome - Maps the response body to the success outcome.
+   * @returns The outcome.
    */
   private async runMfaCall<
     TBody,
@@ -2093,6 +2265,10 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * not a session ending, so `status` goes back to what the token says and the
    * error is not parked in `state.error`, while a 401 the client could not
    * repair is left to throw.
+   *
+   * @param error - The thrown value.
+   * @param reasons - The reasons the calling method models.
+   * @returns The refusal.
    */
   private settleMfaRefusal<TReason extends MfaRefusal['reason']>(
     error: unknown,
@@ -2104,6 +2280,11 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
   /**
    * Settles a refusal already classified, or rethrows when `refused` is null,
    * restoring `status` to what the token says either way.
+   *
+   * @param error - The thrown value.
+   * @param refused - The classified refusal, or null.
+   * @returns The refusal.
+   * @throws The original error when `refused` is null.
    */
   private settleRefusal<TRefusal>(
     error: unknown,
@@ -2131,6 +2312,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * `<scheme>://auth/handoff?code=...` URL to open the app with. The code lives
    * about a minute, so open the URL straight away. Without a session it answers
    * `not-authenticated` without a request.
+   *
+   * @returns The mint outcome.
    */
   async mintDesktopHandoff(input: {
     codeChallenge: string;
@@ -2210,14 +2393,13 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
   /**
    * {@link mintDesktopHandoff} for the handoff page itself: reads the challenge
    * and scheme off the launch URL, defaulting to `location.href`, and mints.
+   *
+   * @returns The mint outcome.
    */
   async handOffToDesktop(
     input: { url?: string } = {}
   ): Promise<DesktopHandoffMintOutcome> {
-    const href =
-      input.url ??
-      (globalThis as { location?: { href?: string } }).location?.href ??
-      '';
+    const href = input.url ?? currentLocation()?.href ?? '';
     const request = readDesktopHandoffRequest(href, this.handoffSchemes);
     if (request === null) {
       return desktopHandoffRefusal(
@@ -2235,6 +2417,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * Desktop side of a handoff: redeems a code with the verifier the app kept,
    * and adopts the session it returns exactly as a sign-in would. Any failure
    * spends the code, so a refusal means starting again from the browser.
+   *
+   * @returns The exchange outcome.
    */
   async exchangeDesktopHandoff(input: {
     code: string;
@@ -2288,6 +2472,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
         typeof data.expires_in === 'number' ? data.expires_in : undefined;
       this.adoptToken(token, expiresIn);
       const user = await this.settleAuthenticated(
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
         data.user as TUser | undefined
       );
       return { ok: true, user, expiresIn };
@@ -2302,6 +2487,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
   /**
    * {@link exchangeDesktopHandoff} from the callback URL the operating system
    * delivered, which names the scheme and carries the code.
+   *
+   * @returns The exchange outcome.
    */
   async completeDesktopHandoff(input: {
     url: string;
@@ -2392,10 +2579,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
   async handOffToExtension(
     input: { url?: string } = {}
   ): Promise<ExtensionHandoffMintOutcome> {
-    const href =
-      input.url ??
-      (globalThis as { location?: { href?: string } }).location?.href ??
-      '';
+    const href = input.url ?? currentLocation()?.href ?? '';
     const request = readExtensionHandoffRequest(href, this.extensionIds);
     if (request === null) {
       return desktopHandoffRefusal(
@@ -2474,6 +2658,11 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     });
   }
 
+  /**
+   * The authorization header for the held access token.
+   *
+   * @returns The header, or an empty object without a token.
+   */
   private authorizationHeader(): Record<string, string> {
     return this.accessToken === null
       ? {}
@@ -2485,14 +2674,16 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * whole options wrapper rather than the bare `publicKey` document, because a
    * conditional sign-in also needs `mediation` and `signal`, which is what makes
    * `navigator.credentials` itself a valid adapter.
+   *
+   * @returns The WebAuthn adapter.
+   * @throws Error when the runtime has no WebAuthn and none was configured.
    */
   private requireWebAuthn(): WebAuthnAdapter {
     if (this.options.webAuthn !== undefined) {
       return this.options.webAuthn;
     }
-    const credentials = (
-      globalThis as { navigator?: { credentials?: unknown } }
-    ).navigator?.credentials as WebAuthnAdapter | undefined;
+    const credentials: WebAuthnAdapter | undefined =
+      currentNavigator()?.credentials;
     if (credentials === undefined) {
       throw new Error(
         'WebAuthn is not available in this environment. Pass a webAuthn adapter to createAuthClient.'
@@ -2508,6 +2699,11 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * Posts to a route that answers with a token, an MFA challenge, or an error.
    * Shared by every login shaped call, so the MFA branch, the token adoption and
    * the error handling are written once. None of these routes retries.
+   *
+   * @param path - The login shaped route.
+   * @param body - The request body.
+   * @param init - Whether to skip the client's 401 handling.
+   * @returns The login outcome.
    */
   private async runTokenCall(
     path: string,
@@ -2549,6 +2745,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
         typeof data.expires_in === 'number' ? data.expires_in : undefined;
       this.adoptToken(token, expiresIn);
       const user = await this.settleAuthenticated(
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
         data.user as TUser | undefined
       );
       return { mfaRequired: false, user, expiresIn };
@@ -2569,6 +2766,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * application fetched itself. It touches neither token nor cookie, and leaves
    * `status` alone rather than promoting an anonymous client to authenticated,
    * since a user object is not a session.
+   *
+   * @param user - The fresher user.
    */
   setUser(user: TUser): void {
     this.setState({ user });
@@ -2583,6 +2782,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * Resolves to null without a request when this client holds no session, so a
    * link opened on another device neither ends nor announces anything. A failed
    * rotation resolves to null as {@link refresh} does.
+   *
+   * @returns The reloaded user, or null when the session has ended.
    */
   async refreshSession(): Promise<TUser | null> {
     if (this.accessToken === null) {
@@ -2606,6 +2807,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * ended exactly as a failed refresh ends it, `onSessionEnded` included. Any
    * other failure leaves the session alone and lands in `error`, because a
    * profile route being down is not a reason to sign someone out.
+   *
+   * @returns The reloaded user, or null.
    */
   async reloadUser(): Promise<TUser | null> {
     const loadUser = this.options.loadUser;
@@ -2638,6 +2841,9 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * Moves to the authenticated state, loading the user when a hook was given. A
    * `loadUser` that throws does not undo the session: the token is valid, and a
    * null user is a better outcome than signing someone out.
+   *
+   * @param embeddedUser - The user the response embedded, if any.
+   * @returns The user, or null.
    */
   private async settleAuthenticated(
     embeddedUser: TUser | undefined
@@ -2664,7 +2870,12 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
   }
 }
 
-/** Constructs an {@link AuthClient}. */
+/**
+ * Constructs an {@link AuthClient}.
+ *
+ * @param options - The client configuration.
+ * @returns The new client.
+ */
 export function createAuthClient<TUser = unknown>(
   options: AuthClientOptions<TUser>
 ): AuthClient<TUser> {

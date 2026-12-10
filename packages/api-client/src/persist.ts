@@ -67,7 +67,11 @@ interface StoredRecord extends PersistedQuery {
   namespace: string;
 }
 
-/** The global IndexedDB factory, or undefined where it is missing or blocked. */
+/**
+ * The global IndexedDB factory, or undefined where it is missing or blocked.
+ *
+ * @returns The IndexedDB factory, or undefined.
+ */
 function globalFactory(): IDBFactory | undefined {
   try {
     return typeof globalThis.indexedDB === 'undefined'
@@ -78,17 +82,32 @@ function globalFactory(): IDBFactory | undefined {
   }
 }
 
-/** The error a failed request or transaction carries, or a generic one. */
+/**
+ * The error a failed request or transaction carries, or a generic one.
+ *
+ * @param error - The error the request or transaction carries.
+ * @param message - The message to use when it carries none.
+ * @returns The error to reject with.
+ */
 function failure(error: DOMException | null, message: string): Error {
   return error ?? new Error(message);
 }
 
-/** Coerces a thrown value to an `Error`. */
+/**
+ * Coerces a thrown value to an `Error`.
+ *
+ * @param thrown - The thrown value.
+ * @returns The value itself when it is an Error, or an Error wrapping it.
+ */
 function asError(thrown: unknown): Error {
   return thrown instanceof Error ? thrown : new Error(String(thrown));
 }
 
-/** Aborts a transaction that may already have finished. */
+/**
+ * Aborts a transaction that may already have finished.
+ *
+ * @param transaction - The transaction to abort.
+ */
 function abortQuietly(transaction: IDBTransaction): void {
   try {
     transaction.abort();
@@ -97,7 +116,12 @@ function abortQuietly(transaction: IDBTransaction): void {
   }
 }
 
-/** Resolves with a request's result. */
+/**
+ * Resolves with a request's result.
+ *
+ * @param request - The request to wait on.
+ * @returns A promise of the request's result.
+ */
 function settle<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => {
@@ -109,7 +133,12 @@ function settle<T>(request: IDBRequest<T>): Promise<T> {
   });
 }
 
-/** Resolves once a transaction commits. */
+/**
+ * Resolves once a transaction commits.
+ *
+ * @param transaction - The transaction to wait on.
+ * @returns A promise that resolves on commit and rejects on abort or error.
+ */
 function committed(transaction: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {
     transaction.oncomplete = () => {
@@ -124,7 +153,13 @@ function committed(transaction: IDBTransaction): Promise<void> {
   });
 }
 
-/** Opens the database, creating the object store on first use. */
+/**
+ * Opens the database, creating the object store on first use.
+ *
+ * @param factory - The IndexedDB factory.
+ * @param name - The database name.
+ * @returns A promise of the open database.
+ */
 function openDatabase(factory: IDBFactory, name: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     let request: IDBOpenDBRequest;
@@ -159,18 +194,26 @@ function openDatabase(factory: IDBFactory, name: string): Promise<IDBDatabase> {
   });
 }
 
-/** Whether a stored value has the shape of a record. */
+/**
+ * Whether a stored value has the shape of a record.
+ *
+ * @param value - The stored value.
+ * @returns True when the value is a well-formed record.
+ */
 function isRecord(value: unknown): value is StoredRecord {
   if (typeof value !== 'object' || value === null) {
     return false;
   }
-  const record = value as Partial<StoredRecord>;
   return (
-    typeof record.key === 'string' &&
-    typeof record.fetchedAt === 'number' &&
-    (typeof record.version === 'string' ||
-      typeof record.version === 'number') &&
-    (record.etag === undefined || typeof record.etag === 'string')
+    'key' in value &&
+    typeof value.key === 'string' &&
+    'fetchedAt' in value &&
+    typeof value.fetchedAt === 'number' &&
+    'version' in value &&
+    (typeof value.version === 'string' || typeof value.version === 'number') &&
+    (!('etag' in value) ||
+      value.etag === undefined ||
+      typeof value.etag === 'string')
   );
 }
 
@@ -185,7 +228,11 @@ class IndexedDbQueryStore implements Required<QueryCacheStore> {
     this.name = name;
   }
 
-  /** The open database, opened once and reopened after it closes. */
+  /**
+   * The open database, opened once and reopened after it closes.
+   *
+   * @returns A promise of the open database.
+   */
   private database(): Promise<IDBDatabase> {
     this.connection ??= openDatabase(this.factory, this.name).then(
       (database) => {
@@ -206,6 +253,9 @@ class IndexedDbQueryStore implements Required<QueryCacheStore> {
    * Runs `body` in one read-write transaction and resolves once it commits. A
    * throw from `body`, such as a value that cannot be cloned, aborts the
    * transaction and rejects with that error.
+   *
+   * @param body - Writes into the object store.
+   * @returns A promise that resolves once the transaction commits.
    */
   private async write(body: (store: IDBObjectStore) => void): Promise<void> {
     const database = await this.database();
@@ -221,7 +271,12 @@ class IndexedDbQueryStore implements Required<QueryCacheStore> {
     return done;
   }
 
-  /** Reads every well-formed record under `namespace`. */
+  /**
+   * Reads every well-formed record under `namespace`.
+   *
+   * @param namespace - The namespace to read.
+   * @returns The records under the namespace.
+   */
   async load(namespace: string): Promise<PersistedQuery[]> {
     const database = await this.database();
     const transaction = database.transaction(OBJECT_STORE, 'readonly');
@@ -238,7 +293,13 @@ class IndexedDbQueryStore implements Required<QueryCacheStore> {
       }));
   }
 
-  /** Puts every query in one transaction. */
+  /**
+   * Puts every query in one transaction.
+   *
+   * @param namespace - The namespace to write under.
+   * @param queries - The queries to store.
+   * @returns A promise that resolves once the write commits.
+   */
   save(namespace: string, queries: readonly PersistedQuery[]): Promise<void> {
     return this.write((store) => {
       for (const query of queries) {
@@ -248,7 +309,13 @@ class IndexedDbQueryStore implements Required<QueryCacheStore> {
     });
   }
 
-  /** Deletes the keys in one transaction. */
+  /**
+   * Deletes the keys in one transaction.
+   *
+   * @param namespace - The namespace the keys live under.
+   * @param keys - The keys to delete.
+   * @returns A promise that resolves once the delete commits.
+   */
   remove(namespace: string, keys: readonly string[]): Promise<void> {
     return this.write((store) => {
       for (const key of keys) {
@@ -257,7 +324,12 @@ class IndexedDbQueryStore implements Required<QueryCacheStore> {
     });
   }
 
-  /** Deletes the namespace's records through the namespace index. */
+  /**
+   * Deletes the namespace's records through the namespace index.
+   *
+   * @param namespace - The namespace to clear.
+   * @returns A promise that resolves once the delete commits.
+   */
   clear(namespace: string): Promise<void> {
     return this.write((store) => {
       const request = store.index(NAMESPACE_INDEX).getAllKeys(namespace);
@@ -269,7 +341,11 @@ class IndexedDbQueryStore implements Required<QueryCacheStore> {
     });
   }
 
-  /** Reads the distinct namespaces from the namespace index. */
+  /**
+   * Reads the distinct namespaces from the namespace index.
+   *
+   * @returns The namespaces with stored records.
+   */
   async listNamespaces(): Promise<string[]> {
     const database = await this.database();
     const transaction = database.transaction(OBJECT_STORE, 'readonly');
@@ -294,7 +370,11 @@ class IndexedDbQueryStore implements Required<QueryCacheStore> {
     });
   }
 
-  /** Deletes every record in one transaction. */
+  /**
+   * Deletes every record in one transaction.
+   *
+   * @returns A promise that resolves once the delete commits.
+   */
   clearAll(): Promise<void> {
     return this.write((store) => {
       store.clear();
@@ -306,6 +386,9 @@ class IndexedDbQueryStore implements Required<QueryCacheStore> {
  * The IndexedDB store, or undefined where IndexedDB is missing or blocked, as
  * during server rendering, so the caller stays memory only. The database is
  * opened on first use, not here.
+ *
+ * @param options - The database name and factory to use.
+ * @returns The store, or undefined without IndexedDB.
  */
 export function createIndexedDbQueryStore(
   options: IndexedDbQueryStoreOptions = {}
@@ -323,6 +406,8 @@ export function createIndexedDbQueryStore(
 /**
  * An in-memory {@link QueryCacheStore}, for tests and for a caller that wants
  * the persister's shape without durable storage.
+ *
+ * @returns The in-memory store.
  */
 export function createMemoryQueryCacheStore(): Required<QueryCacheStore> {
   const namespaces = new Map<string, Map<string, PersistedQuery>>();

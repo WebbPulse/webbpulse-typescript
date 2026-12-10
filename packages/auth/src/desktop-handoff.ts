@@ -64,7 +64,13 @@ export interface DesktopHandoffPaths {
   desktopHandoffExchange?: string;
 }
 
-/** A scheme as an allowlist stores it: trimmed, lower case, without `://` or `:`. */
+/**
+ * A scheme as an allowlist stores it: trimmed, lower case, without `://` or
+ * `:`.
+ *
+ * @param value - The scheme as configured.
+ * @returns The normalised scheme.
+ */
 export function normaliseHandoffScheme(value: string): string {
   let scheme = value.trim().toLowerCase();
   if (scheme.endsWith('://')) {
@@ -76,7 +82,12 @@ export function normaliseHandoffScheme(value: string): string {
   return scheme;
 }
 
-/** Whether a normalised scheme is well formed and not a web scheme. */
+/**
+ * Whether a normalised scheme is well formed and not a web scheme.
+ *
+ * @param scheme - The normalised scheme.
+ * @returns True when the scheme is usable.
+ */
 function isUsableScheme(scheme: string): boolean {
   return SCHEME_PATTERN.test(scheme) && !REFUSED_SCHEMES.has(scheme);
 }
@@ -84,6 +95,10 @@ function isUsableScheme(scheme: string): boolean {
 /**
  * The allowlist normalised, throwing on an entry that is malformed or a web
  * scheme, so a misconfiguration fails at startup the way the server's does.
+ *
+ * @param schemes - The configured schemes.
+ * @returns The normalised allowlist.
+ * @throws Error when an entry is malformed or a web scheme.
  */
 export function normaliseHandoffAllowlist(
   schemes: readonly string[]
@@ -99,7 +114,13 @@ export function normaliseHandoffAllowlist(
   return [...new Set(normalised)];
 }
 
-/** Whether `scheme` is on `allowedSchemes`. An empty allowlist allows nothing. */
+/**
+ * Whether `scheme` is on `allowedSchemes`. An empty allowlist allows nothing.
+ *
+ * @param scheme - The scheme to check.
+ * @param allowedSchemes - The normalised allowlist.
+ * @returns True when the scheme is allowed.
+ */
 export function isHandoffSchemeAllowed(
   scheme: string,
   allowedSchemes: readonly string[]
@@ -122,16 +143,27 @@ export interface DesktopHandoffPkce {
   method: typeof DESKTOP_HANDOFF_CHALLENGE_METHOD;
 }
 
-/** The Web Crypto implementation, which browsers, Electron and Node 20+ all expose. */
+/**
+ * The Web Crypto implementation, which browsers, Electron and Node 20+ all
+ * expose.
+ *
+ * @returns The Web Crypto implementation.
+ * @throws Error when the runtime has no Web Crypto.
+ */
 function webCrypto(): Crypto {
-  const crypto = (globalThis as { crypto?: Crypto }).crypto;
+  const crypto: Crypto | undefined = globalThis.crypto;
   if (crypto?.subtle === undefined) {
     throw new Error('Web Crypto is not available in this environment.');
   }
   return crypto;
 }
 
-/** The S256 challenge for a verifier. */
+/**
+ * The S256 challenge for a verifier.
+ *
+ * @param verifier - The PKCE verifier.
+ * @returns The base64url S256 challenge.
+ */
 export async function desktopHandoffChallenge(
   verifier: string
 ): Promise<string> {
@@ -142,7 +174,11 @@ export async function desktopHandoffChallenge(
   return bufferToBase64Url(digest);
 }
 
-/** A fresh 43 character verifier and its S256 challenge. */
+/**
+ * A fresh 43 character verifier and its S256 challenge.
+ *
+ * @returns The verifier and its challenge.
+ */
 export async function createDesktopHandoffPkce(): Promise<DesktopHandoffPkce> {
   const bytes = webCrypto().getRandomValues(new Uint8Array(32));
   const verifier = bufferToBase64Url(bytes);
@@ -167,6 +203,11 @@ export interface DesktopHandoffLaunchOptions {
 /**
  * The URL a desktop app opens in the system browser to start a handoff. Throws
  * on a scheme off the allowlist or a malformed challenge.
+ *
+ * @param options - The challenge, scheme, allowlist and page URL.
+ * @returns The launch URL.
+ * @throws Error when the scheme is off the allowlist or the challenge is
+ *   malformed.
  */
 export function desktopHandoffLaunchUrl(
   options: DesktopHandoffLaunchOptions
@@ -198,6 +239,10 @@ export interface DesktopHandoffRequest {
 /**
  * Reads the challenge and scheme off the launch URL the handoff page was opened
  * with, or null when either is missing, malformed or off the allowlist.
+ *
+ * @param href - The launch URL.
+ * @param allowedSchemes - The normalised allowlist.
+ * @returns The challenge and scheme, or null.
  */
 export function readDesktopHandoffRequest(
   href: string,
@@ -224,6 +269,12 @@ export function readDesktopHandoffRequest(
 /**
  * The callback URL that hands a code to the desktop app. Throws on a scheme off
  * the allowlist, so a crafted launch URL can never send a code to a web origin.
+ *
+ * @param scheme - The desktop app's scheme.
+ * @param code - The handoff code.
+ * @param allowedSchemes - The normalised allowlist.
+ * @returns The callback URL.
+ * @throws Error when the scheme is off the allowlist.
  */
 export function desktopHandoffCallbackUrl(
   scheme: string,
@@ -244,7 +295,14 @@ export interface DesktopHandoffCallback {
   code: string;
 }
 
-/** The parsed URL when it is on an allowed scheme and the callback's host and path. */
+/**
+ * The parsed URL when it is on an allowed scheme and the callback's host and
+ * path.
+ *
+ * @param href - The URL to parse.
+ * @param allowedSchemes - The normalised allowlist.
+ * @returns The parsed URL, or null.
+ */
 function parseDesktopHandoffCallback(
   href: string,
   allowedSchemes: readonly string[]
@@ -271,6 +329,10 @@ function parseDesktopHandoffCallback(
  * Whether a URL is a handoff callback on an allowed scheme, with or without a
  * usable code, so an app can route a broken callback to its failure path rather
  * than treating it as an ordinary deep link.
+ *
+ * @param href - The URL to check.
+ * @param allowedSchemes - The normalised allowlist.
+ * @returns True when the URL is a handoff callback.
  */
 export function isDesktopHandoffCallback(
   href: string,
@@ -283,6 +345,10 @@ export function isDesktopHandoffCallback(
  * Reads the code off the `<scheme>://auth/handoff?code=...` URL the operating
  * system delivered to the desktop app, or null when it is not a handoff
  * callback on an allowed scheme.
+ *
+ * @param href - The callback URL.
+ * @param allowedSchemes - The normalised allowlist.
+ * @returns The code, or null.
  */
 export function readDesktopHandoffCallback(
   href: string,
@@ -299,12 +365,22 @@ export function readDesktopHandoffCallback(
   return { scheme: normaliseHandoffScheme(url.protocol.slice(0, -1)), code };
 }
 
-/** Whether a verifier is shaped as RFC 7636 requires. */
+/**
+ * Whether a verifier is shaped as RFC 7636 requires.
+ *
+ * @param value - The verifier to check.
+ * @returns True when the verifier is well formed.
+ */
 export function isDesktopHandoffVerifier(value: string): boolean {
   return VERIFIER_PATTERN.test(value);
 }
 
-/** Whether a challenge is shaped as an S256 challenge. */
+/**
+ * Whether a challenge is shaped as an S256 challenge.
+ *
+ * @param value - The challenge to check.
+ * @returns True when the challenge is well formed.
+ */
 export function isDesktopHandoffChallenge(value: string): boolean {
   return CHALLENGE_PATTERN.test(value);
 }
@@ -397,19 +473,33 @@ export type DesktopHandoffExchangeOutcome<TUser> =
   | DesktopHandoffUnavailable
   | DesktopHandoffRateLimited;
 
-/** A refusal made on this side, before any request. */
+/**
+ * A refusal made on this side, before any request.
+ *
+ * @param reason - The refusal reason.
+ * @param message - The sentence to show.
+ * @returns The refusal.
+ */
 export function desktopHandoffRefusal<
   TReason extends DesktopHandoffRefusal['reason'],
 >(
   reason: TReason,
   message: string
 ): Extract<DesktopHandoffRefusal, { reason: TReason }> {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
   return refusalOf(reason, message) as Extract<
     DesktopHandoffRefusal,
     { reason: TReason }
   >;
 }
 
+/**
+ * Builds a refusal without narrowing its reason, for the untyped classifier.
+ *
+ * @param reason - The refusal reason.
+ * @param message - The sentence to show.
+ * @returns The refusal.
+ */
 function refusalOf(
   reason: DesktopHandoffRefusal['reason'],
   message: string
@@ -421,6 +511,10 @@ function refusalOf(
  * Classifies a thrown error from a handoff route, or returns null so the caller
  * rethrows. `expected` keeps a refusal modelled on one route from becoming a
  * silent outcome on the other.
+ *
+ * @param error - The thrown value.
+ * @param expected - The reasons the calling method models.
+ * @returns The refusal, or null.
  */
 export function classifyDesktopHandoffError<
   TReason extends DesktopHandoffRefusal['reason'],
@@ -428,12 +522,20 @@ export function classifyDesktopHandoffError<
   error: unknown,
   expected: ReadonlySet<TReason>
 ): Extract<DesktopHandoffRefusal, { reason: TReason }> | null {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
   return classify(error, expected) as Extract<
     DesktopHandoffRefusal,
     { reason: TReason }
   > | null;
 }
 
+/**
+ * The untyped body of {@link classifyDesktopHandoffError}.
+ *
+ * @param error - The thrown value.
+ * @param expected - The reasons the calling method models.
+ * @returns The refusal, or null.
+ */
 function classify(
   error: unknown,
   expected: ReadonlySet<DesktopHandoffRefusal['reason']>

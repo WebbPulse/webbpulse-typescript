@@ -65,6 +65,9 @@ export interface LoadAppConfigOptions {
 /**
  * Maps a Vite mode onto an environment name, normalising the common spellings
  * and leaving anything else to an explicit `VITE_ENVIRONMENT`.
+ *
+ * @param mode - The Vite mode.
+ * @returns The environment name, or undefined.
  */
 function environmentFromMode(
   mode: string | undefined
@@ -86,6 +89,11 @@ function environmentFromMode(
  * Resolves the dev backend switch to a URL and the key that named it, or
  * `undefined` when nothing matched, so the caller falls through to the normal
  * resolution. The key names the variable a validation failure should report.
+ *
+ * @param env - The Vite environment bag.
+ * @param targets - The named backends.
+ * @param switchKey - The environment key that names a backend.
+ * @returns The URL and key, or undefined.
  */
 function readBackendTarget(
   env: ViteEnv,
@@ -109,7 +117,12 @@ function readBackendTarget(
   return { key: `${switchKey}=${selected}`, url: url.trim() };
 }
 
-/** Whether `value` is a string with something other than whitespace in it. */
+/**
+ * Whether `value` is a string with something other than whitespace in it.
+ *
+ * @param value - The value to check.
+ * @returns True for a non-blank string.
+ */
 function isFilled(value: unknown): value is string {
   return typeof value === 'string' && value.trim() !== '';
 }
@@ -117,6 +130,9 @@ function isFilled(value: unknown): value is string {
 /**
  * Prefixes `https://` onto a bare host, leaving a root relative path and a
  * value that already names a scheme alone.
+ *
+ * @param value - The base URL.
+ * @returns The URL with a scheme.
  */
 function withHttps(value: string): string {
   const trimmed = value.trim();
@@ -128,6 +144,10 @@ function withHttps(value: string): string {
 /**
  * The environment with the API base URL read under its first filled name, and
  * with bare hosts given a scheme when asked, plus the name that was read.
+ *
+ * @param env - The Vite environment bag.
+ * @param options - The names and normalisation to apply.
+ * @returns The normalised bag and the name read.
  */
 function normaliseBaseUrlEnv(
   env: ViteEnv,
@@ -142,7 +162,12 @@ function normaliseBaseUrlEnv(
   return { env: { ...env, [key]: withHttps(value) }, key };
 }
 
-/** Strips every trailing slash, collapsing a bare "/" to itself. */
+/**
+ * Strips every trailing slash, collapsing a bare "/" to itself.
+ *
+ * @param value - The URL.
+ * @returns The URL without trailing slashes.
+ */
 function stripTrailingSlashes(value: string): string {
   const stripped = value.replace(/\/+$/, '');
   return stripped === '' ? '/' : stripped;
@@ -151,6 +176,10 @@ function stripTrailingSlashes(value: string): string {
 /**
  * Appends the path prefix unless it is already there. The check is on the
  * resolved URL's path, so a host merely ending in the same characters misses.
+ *
+ * @param baseUrl - The base URL.
+ * @param prefix - The path prefix.
+ * @returns The URL with the prefix.
  */
 function applyPathPrefix(baseUrl: string, prefix: string): string {
   const normalisedPrefix = stripTrailingSlashes(
@@ -181,6 +210,10 @@ function applyPathPrefix(baseUrl: string, prefix: string): string {
 /**
  * Reads and validates configuration from a Vite environment bag. Call it once
  * at startup: it throws `ConfigError` listing every problem it found.
+ *
+ * @param env - The Vite environment bag.
+ * @param options - The names, defaults and validation to apply.
+ * @returns The validated configuration.
  */
 export function loadAppConfig(
   env: ViteEnv,

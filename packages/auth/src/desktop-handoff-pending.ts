@@ -6,6 +6,7 @@
  */
 
 import { DESKTOP_HANDOFF_PAGE_PATH } from './desktop-handoff.js';
+import { readField } from './guards.js';
 
 /** How long a browser sign-in may take before its verifier is discarded. */
 export const DESKTOP_HANDOFF_VERIFIER_TTL_MS = 10 * 60 * 1000;
@@ -20,7 +21,11 @@ interface HeldValue {
   savedAt: number;
 }
 
-/** Local storage, or null where it is absent or reading the property throws. */
+/**
+ * Local storage, or null where it is absent or reading the property throws.
+ *
+ * @returns The storage, or null.
+ */
 function deviceStorage(): Storage | null {
   try {
     return globalThis.localStorage;
@@ -29,7 +34,11 @@ function deviceStorage(): Storage | null {
   }
 }
 
-/** A single slot with the storage interface, which lasts as long as the process. */
+/**
+ * A single slot with the storage interface, which lasts as long as the process.
+ *
+ * @returns The in-memory slot.
+ */
 function memorySlot(): ValueStorage {
   let held: string | null = null;
   return {
@@ -43,7 +52,14 @@ function memorySlot(): ValueStorage {
   };
 }
 
-/** Writes a value with its time, leaving nothing new where storage refuses. */
+/**
+ * Writes a value with its time, leaving nothing new where storage refuses.
+ *
+ * @param storage - The storage to write, or null for none.
+ * @param key - The storage key.
+ * @param value - The value to hold.
+ * @param now - The current time in epoch milliseconds.
+ */
 function writeHeld(
   storage: ValueStorage | null,
   key: string,
@@ -58,7 +74,14 @@ function writeHeld(
   }
 }
 
-/** The value in a stored entry, or null when it is unreadable or past its time. */
+/**
+ * The value in a stored entry, or null when it is unreadable or past its time.
+ *
+ * @param raw - The stored entry.
+ * @param ttlMs - How long a value lives, in milliseconds.
+ * @param now - The current time in epoch milliseconds.
+ * @returns The value, or null.
+ */
 function liveValue(
   raw: string | null,
   ttlMs: number,
@@ -68,11 +91,13 @@ function liveValue(
     return null;
   }
   try {
-    const held = JSON.parse(raw) as Partial<HeldValue>;
-    if (typeof held.value !== 'string' || typeof held.savedAt !== 'number') {
+    const held: unknown = JSON.parse(raw);
+    const value = readField(held, 'value');
+    const savedAt = readField(held, 'savedAt');
+    if (typeof value !== 'string' || typeof savedAt !== 'number') {
       return null;
     }
-    return now - held.savedAt <= ttlMs ? held.value : null;
+    return now - savedAt <= ttlMs ? value : null;
   } catch {
     return null;
   }
@@ -103,7 +128,12 @@ export interface DesktopHandoffVerifierStore {
   hasPending: () => boolean;
 }
 
-/** A single-use, expiring holder for the app side's PKCE verifier. */
+/**
+ * A single-use, expiring holder for the app side's PKCE verifier.
+ *
+ * @param options - The storage, key and lifetime to use.
+ * @returns The verifier store.
+ */
 export function createDesktopHandoffVerifierStore(
   options: DesktopHandoffVerifierStoreOptions = {}
 ): DesktopHandoffVerifierStore {
@@ -166,6 +196,9 @@ export interface DesktopHandoffReturnStore {
  * verification comes back through a mailed link. It holds only the path with the
  * app's public challenge, never a code or a verifier, and a stale challenge just
  * fails in the app. Without local storage, nothing is kept.
+ *
+ * @param options - The storage, key and lifetime to use.
+ * @returns The return store.
  */
 export function createDesktopHandoffReturnStore(
   options: DesktopHandoffReturnStoreOptions

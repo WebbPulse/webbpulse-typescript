@@ -31,6 +31,29 @@ export default reactConfig({
 });
 ```
 
+## Standards rules
+
+`baseConfig` also enforces the estate's code standards:
+
+- **TSDoc.** `eslint-plugin-jsdoc` in TypeScript mode requires a doc block on
+  every function declaration, class, method and exported function value, with
+  `@param`, `@returns` and `@throws` where they apply. A destructured parameter
+  needs no `@param` for its root. `check-tag-names` accepts the TSDoc tags
+  (`@remarks`, `@typeParam`, `@defaultValue` and the rest).
+- **No casts.** `consistent-type-assertions` allows only `as const`. Narrow with
+  `in`, `typeof`, `instanceof` or a type guard instead. `no-non-null-assertion`
+  stays off, so `!` is available where the invariant is evident.
+- **Scoped disables.** A disable names one rule on one line
+  (`eslint-disable-next-line` or `eslint-disable-line`). Block, file and
+  unlimited disables are errors, and so is a disable that suppresses nothing.
+- **TypeScript directives.** `@ts-expect-error` needs a description;
+  `@ts-ignore` and `@ts-nocheck` are banned.
+
+Test files (`*.test.*`, `*.spec.*` and anything under `test/`, `tests/` or
+`__tests__/`, exported as `TEST_FILES`) are exempt from the TSDoc rules and may
+use type assertions, since test doubles cannot be narrowed into the types they
+stand in for.
+
 ## Prettier settings
 
 `./prettier` publishes the estate's canonical Prettier options, so every consumer

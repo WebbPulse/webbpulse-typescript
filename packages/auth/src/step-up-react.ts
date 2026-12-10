@@ -75,6 +75,14 @@ interface Waiter {
   challenge: StepUpRequiredError;
 }
 
+/**
+ * The stricter of two maximum ages, so a pending challenge keeps the shortest
+ * one asked for.
+ *
+ * @param current - The maximum age held so far, or null.
+ * @param next - The maximum age a new challenge asks for.
+ * @returns The smaller of the two.
+ */
 function stricter(
   current: number | null,
   next: number | undefined
@@ -85,7 +93,12 @@ function stricter(
   return current === null ? next : Math.min(current, next);
 }
 
-/** The body of `useStepUp`, taking the client rather than reading context. */
+/**
+ * The body of `useStepUp`, taking the client rather than reading context.
+ *
+ * @param client - The auth client.
+ * @returns The step-up gate.
+ */
 export function useStepUpGate(client: AuthClient<unknown>): StepUpGate {
   const [open, setOpen] = useState(false);
   const [maxAge, setMaxAge] = useState<number | null>(null);
@@ -130,6 +143,7 @@ export function useStepUpGate(client: AuthClient<unknown>): StepUpGate {
             const first = waiters.current.length === 0;
             waiters.current.push({
               retry: () => fn(...args),
+              // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
               resolve: resolve as (value: unknown) => void,
               reject,
               challenge: thrown,
@@ -273,6 +287,13 @@ export interface ProactiveStepUp {
 
 const DEFAULT_LOCKOUT_FALLBACK_SECONDS = 60;
 
+/**
+ * How long a lockout lasts, from the refusal's retry hint or the fallback.
+ *
+ * @param outcome - The refusal carrying the retry hint.
+ * @param fallback - The seconds to use without a hint.
+ * @returns The lockout in seconds.
+ */
 function lockoutSeconds(
   outcome: { retryAfter: number | undefined },
   fallback: number
@@ -283,7 +304,14 @@ function lockoutSeconds(
     : fallback;
 }
 
-/** The body of the proactive `useStepUp`, taking the client rather than reading context. */
+/**
+ * The body of the proactive `useStepUp`, taking the client rather than reading
+ * context.
+ *
+ * @param client - The auth client.
+ * @param options - The proactive step-up options.
+ * @returns The proactive step-up gate.
+ */
 export function useProactiveStepUpGate(
   client: AuthClient<unknown>,
   options: Omit<ProactiveStepUpOptions, 'mode'> = {}

@@ -17,6 +17,8 @@ const memos = new Set<() => void>();
 /**
  * Registers an answer map to be emptied by {@link resetAvailabilityCache}.
  * Internal to the package, not part of its public surface.
+ *
+ * @param clear - Empties the answer map.
  */
 export function registerMemo(clear: () => void): void {
   memos.add(clear);
@@ -39,6 +41,10 @@ export function resetAvailabilityCache(): void {
  * Stores the in-flight promise, so concurrent askers join one request, and
  * evicts an `unknown` answer so a dropped request does not hide an affordance
  * for the life of the page.
+ *
+ * @param key - The full requested URL.
+ * @param probe - Reads the answer.
+ * @returns The answer.
  */
 export function cachedAvailability(
   key: string,
@@ -75,6 +81,10 @@ export interface IdentityOriginOptions {
  * already absolute and a `/api` base would send reads to `/api/api/auth/...`.
  * A value that is neither an absolute URL nor a root relative path is returned
  * unchanged, rather than guessed at.
+ *
+ * @param apiBaseUrl - The API base URL.
+ * @param options - How to treat a relative base URL.
+ * @returns The identity origin.
  */
 export function identityOriginFrom(
   apiBaseUrl: string,
@@ -93,6 +103,10 @@ export function identityOriginFrom(
 /**
  * Joins an identity origin onto an already absolute route path. An empty origin
  * yields the path alone, which the browser resolves against the current origin.
+ *
+ * @param origin - The identity origin.
+ * @param path - The absolute route path.
+ * @returns The joined URL.
  */
 export function identityUrl(origin: string, path: string): string {
   return origin === '' ? path : `${origin}${path}`;

@@ -98,14 +98,24 @@ export function forgetSharedReads(): void {
   reads.clear();
 }
 
-/** The error a subscriber rejects with when its own signal aborts. */
+/**
+ * The error a subscriber rejects with when its own signal aborts.
+ *
+ * @param signal - The aborted signal.
+ * @returns The abort error.
+ */
 function abortError(signal: AbortSignal): Error {
   return signal.reason instanceof Error
     ? signal.reason
     : new DOMException('The operation was aborted.', 'AbortError');
 }
 
-/** Any rejection as an Error, which is all `fetch` ever rejects with. */
+/**
+ * Any rejection as an Error, which is all `fetch` ever rejects with.
+ *
+ * @param error - The thrown value.
+ * @returns The value itself when it is an Error, or an Error wrapping it.
+ */
 function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
@@ -208,6 +218,10 @@ function joinRead(
       read.subscribers -= 1;
       signal.removeEventListener('abort', onAbort);
     };
+    /**
+     * Leaves the shared read and rejects this subscriber when its signal
+     * aborts.
+     */
     function onAbort(): void {
       if (done) {
         return;
