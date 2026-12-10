@@ -1,5 +1,16 @@
 # @webbpulse/auth
 
+## 0.33.0
+
+### Minor Changes
+
+- 36e0028: Add a Chrome extension target to the desktop handoff. `extensionHandoffIds` on `createAuthClient` allowlists extension ids, and `mintExtensionHandoff`, `handOffToExtension`, `exchangeExtensionHandoff` and `completeExtensionHandoff` run the PKCE-bound handoff against `chrome-extension://<id>/` and `https://<id>.chromiumapp.org/` redirect URIs, delivering the code in the fragment. `HandoffTarget`, `isHandoffTargetAllowed` and `handoffCallbackUrl` cover app-scheme and extension targets alike.
+
+### Patch Changes
+
+- Updated dependencies [510a5da]
+  - @webbpulse/api-client@0.26.0
+
 ## 0.32.2
 
 ### Patch Changes
