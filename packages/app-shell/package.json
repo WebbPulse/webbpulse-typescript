@@ -1,6 +1,6 @@
 {
   "name": "@webbpulse/app-shell",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Stale chunk recovery, recoverable lazy routes, a headless error boundary, a theme store and a legal page frame for WebbPulse Vite applications.",
   "license": "UNLICENSED",
   "type": "module",
