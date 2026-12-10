@@ -18,13 +18,13 @@ problem rather than two.
 | [`@webbpulse/error-reporting`](packages/error-reporting) | Opt-in browser error reporting to a Spanwake DSN.            |
 | [`@webbpulse/qrcode`](packages/qrcode)                   | Dependency free byte mode QR encoder.                        |
 | [`@webbpulse/tenancy`](packages/tenancy)                 | Org context, org switching and permission gated rendering.   |
+| [`@webbpulse/ui`](packages/ui)                           | Accessible primitives themed by CSS variables.               |
 | [`@webbpulse/eslint-config`](packages/eslint-config)     | Shared flat ESLint configurations, and the Prettier options. |
 | [`@webbpulse/tsconfig`](packages/tsconfig)               | Shared compiler configurations.                              |
 
-Each package README is the reference for its own API. There is no
-`@webbpulse/ui`: the two applications are on different Tailwind majors with
-different token vocabularies, and their only overlapping primitive is a `Button`
-whose prop sets do not match. Revisit after the Tailwind and token unification.
+Each package README is the reference for its own API. `@webbpulse/ui` is themed
+by CSS variables rather than a Tailwind preset, so applications on different
+Tailwind majors, or on no Tailwind at all, share the same primitives.
 
 ## What lives where
 
