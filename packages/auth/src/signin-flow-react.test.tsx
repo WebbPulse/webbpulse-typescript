@@ -118,7 +118,7 @@ function renderFlow(
   webAuthn = stubWebAuthn()
 ) {
   const fetchMock = routedFetch(routes);
-  const client: AnyAuthClient = createAuthClient<User>({
+  const client = createAuthClient<User>({
     baseUrl: 'https://api.example.test',
     disableProactiveRefresh: true,
     clientOptions: { fetch: fetchMock, retries: 0 },
@@ -126,7 +126,10 @@ function renderFlow(
   });
   function Wrapper({ children }: { children: ReactNode }): ReactNode {
     return (
-      <AuthProvider client={client} initializeOnMount={false}>
+      <AuthProvider
+        client={client as unknown as AnyAuthClient}
+        initializeOnMount={false}
+      >
         {children}
       </AuthProvider>
     );
