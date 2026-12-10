@@ -1,4 +1,5 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
+import type { ErrorInfo } from 'react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -74,17 +75,17 @@ describe('ErrorBoundary', () => {
   });
 
   it('reports every caught error to onError', () => {
-    const onError = vi.fn();
+    const onError = vi.fn<(error: unknown, info: ErrorInfo) => void>();
     const error = new Error('boom');
     render(
       <ErrorBoundary fallback={fallback} onError={onError}>
         <Thrower error={error} throwing={{ current: true }} />
       </ErrorBoundary>
     );
-    expect(onError).toHaveBeenCalledWith(
-      error,
-      expect.objectContaining({ componentStack: expect.any(String) })
-    );
+    expect(onError).toHaveBeenCalledTimes(1);
+    const [reported, info] = onError.mock.calls[0] ?? [];
+    expect(reported).toBe(error);
+    expect(typeof info?.componentStack).toBe('string');
   });
 
   it('clears the error when resetKey changes', () => {

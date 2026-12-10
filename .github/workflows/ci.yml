@@ -42,6 +42,12 @@ jobs:
     permissions:
       contents: read
 
+  standards:
+    name: Standards
+    uses: WebbPulse/.github/.github/workflows/standards.yml@v3
+    permissions:
+      contents: read
+
   changeset:
     name: changeset
     if: github.event_name == 'pull_request'
@@ -83,7 +89,7 @@ jobs:
     name: all-checks-passed
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [typescript, workflow-lint, dependency-pins, changeset]
+    needs: [typescript, workflow-lint, dependency-pins, standards, changeset]
     if: always()
     steps:
       - name: Fail unless every upstream job succeeded or was skipped

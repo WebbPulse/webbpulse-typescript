@@ -14,8 +14,8 @@
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "clean": "rm -rf packages/*/dist packages/*/*.tsbuildinfo",
-    "lint": "eslint .",
-    "lint:fix": "eslint . --fix",
+    "lint": "eslint . --max-warnings 0",
+    "lint:fix": "eslint . --fix --max-warnings 0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "type-check": "npm run type-check --workspaces --if-present && tsc -p tsconfig.eslint.json --noEmit",
