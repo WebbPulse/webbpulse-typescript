@@ -1,5 +1,5 @@
 {
-  "extends": "../../tsconfig/base.json",
+  "extends": "@webbpulse/tsconfig/base.json",
   "compilerOptions": {
     "noEmit": true,
     "noUnusedLocals": false

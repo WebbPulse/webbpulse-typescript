@@ -1,4 +1,4 @@
-import { baseConfig } from '../base.js';
+import { baseConfig } from '@webbpulse/eslint-config';
 
 export default baseConfig({
   project: ['./tsconfig.json'],

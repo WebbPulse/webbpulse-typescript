@@ -1,4 +1,4 @@
-import { baseConfig } from './packages/eslint-config/base.js';
+import { baseConfig } from '@webbpulse/eslint-config';
 
 export default [
   {
@@ -17,12 +17,9 @@ export default [
     files: ['packages/*/src/**/*.ts', 'packages/*/src/**/*.tsx'],
   }),
   {
-    files: ['packages/*/src/**/*.test.ts', 'packages/*/src/**/*.test.tsx'],
+    files: ['packages/auth/src/auth-client.test.ts'],
     rules: {
       '@typescript-eslint/no-unsafe-assignment': 'off',
-      '@typescript-eslint/no-unsafe-member-access': 'off',
-      '@typescript-eslint/no-unsafe-argument': 'off',
-      '@typescript-eslint/no-explicit-any': 'off',
     },
   },
 ];
