@@ -27,13 +27,17 @@
     "./prettier": "./prettier.json"
   },
   "peerDependencies": {
-    "eslint": "^9.0.0 || ^10.0.0"
+    "eslint": "^9.0.0 || ^10.0.0",
+    "prettier": "^3.0.0"
   },
   "dependencies": {
     "@eslint-community/eslint-plugin-eslint-comments": "4.8.1",
     "@eslint/js": "^10.0.1",
     "eslint-config-prettier": "^10.1.9",
     "eslint-plugin-jsdoc": "65.7.5",
+    "eslint-plugin-prettier": "5.5.7",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "eslint-plugin-react-refresh": "0.5.8",
     "globals": "^17.14.0",
     "typescript-eslint": "^8.75.0"
   }

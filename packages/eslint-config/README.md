@@ -15,21 +15,55 @@ export default baseConfig({
 `baseConfig` gives type checked TypeScript rules with the `no-unsafe-*` family
 and `no-explicit-any` promoted to errors, and `eslint-config-prettier` last.
 
-`reactConfig({ plugins })` layers React rules on top. The React plugins are
-passed in by the consumer rather than depended on here: the two applications
-are on different plugin sets today, and forcing the union on both would make
-this config a blocker for whichever one is slower to adopt.
+`reactConfig` layers the React rules on top: `react-hooks/rules-of-hooks`,
+`react-hooks/exhaustive-deps` and `react-refresh/only-export-components`. The
+`eslint-plugin-react-hooks` and `eslint-plugin-react-refresh` plugins are
+dependencies of this package, so an application's whole config is one call:
 
 ```js
+// eslint.config.js
 import { reactConfig } from '@webbpulse/eslint-config/react';
-import reactHooks from 'eslint-plugin-react-hooks';
 
 export default reactConfig({
-  project: ['./tsconfig.app.json'],
+  project: ['./tsconfig.app.json', './tsconfig.node.json'],
   tsconfigRootDir: import.meta.dirname,
-  plugins: { 'react-hooks': reactHooks },
+  prettier: true,
 });
 ```
+
+The application no longer needs `eslint-plugin-react-hooks`,
+`eslint-plugin-react-refresh` or `eslint-plugin-prettier` in its own
+`devDependencies`. The older `plugins` option still works: a plugin passed there
+replaces the bundled one of the same name, so an existing config keeps linting
+unchanged until it is reduced to the single call.
+
+### Options
+
+Both `baseConfig` and `reactConfig` accept:
+
+- `project` and `tsconfigRootDir`: the tsconfig files for the typed rules.
+- `files`: the globs the rules apply to, `**/*.ts` and `**/*.tsx` by default.
+- `prettier`: when `true`, runs Prettier as the `prettier/prettier` lint rule
+  through `eslint-plugin-prettier`, so a formatting difference is a lint error
+  and `eslint --fix` formats. `eslint-config-prettier` is always applied, so no
+  stylistic rule fights the formatter.
+- `webExtension`: when `true`, adds the WebExtension globals (`chrome`,
+  `browser`) for a Manifest V3 browser extension.
+
+`reactConfig` also takes `rules`, extra rules applied after the React ones, and
+the backward compatible `plugins`.
+
+## Running Prettier
+
+The formatter gate is a separate `format:check` script, `prettier --check .`,
+run in CI next to `lint`. It is the source of truth because it covers every file
+Prettier formats (CSS, JSON, HTML and Markdown as well as TypeScript), while
+ESLint only sees the files it lints. Every consumer keeps that script.
+
+`prettier: true` is optional on top of it. It surfaces formatting in the editor
+and lets `eslint --fix` format TypeScript in the same pass, but it does not
+replace `format:check`. Both read the same `.prettierrc.json`, so they cannot
+disagree.
 
 ## Standards rules
 

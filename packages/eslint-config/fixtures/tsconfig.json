@@ -4,5 +4,10 @@
     "noEmit": true,
     "noUnusedLocals": false
   },
-  "include": ["pass/**/*.ts", "fail/**/*.ts"]
+  "include": [
+    "pass/**/*.ts",
+    "fail/**/*.ts",
+    "react/**/*.ts",
+    "prettier/**/*.ts"
+  ]
 }
