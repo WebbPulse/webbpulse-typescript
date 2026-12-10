@@ -4,7 +4,13 @@
  * client: both wrappers sit on top of the throwing methods.
  */
 
-import type { ApiClient, ApiResponse, RequestOptions } from './client.js';
+import type {
+  ApiClient,
+  ApiResponse,
+  ParsedRequestOptions,
+  RequestOptions,
+} from './client.js';
+import type { ResponseParser } from './parse.js';
 import { ApiError, formatApiErrorMessage } from './errors.js';
 
 /**
@@ -107,43 +113,256 @@ export async function toEnvelope<T>(
   }
 }
 
+/** Per request options with an optional parser, as the implementations read them. */
+type MaybeParsed<T> = RequestOptions & { parse?: ResponseParser<T> };
+
 /**
  * An `ApiClient` shaped surface whose methods resolve to an envelope. The
- * signatures mirror `ApiClient`, so only the result reading changes.
+ * signatures mirror `ApiClient`, so only the result reading changes: a `parse`
+ * option types `data`, and without one it is `unknown`.
  */
 export interface EnvelopeClient {
   /** The client this wraps, for a call that wants the throwing contract. */
   readonly client: ApiClient;
-  request<T = unknown>(
+  request<T>(
+    method: string,
+    path: string,
+    options: ParsedRequestOptions<T>
+  ): Promise<ApiEnvelope<T>>;
+  request(
     method: string,
     path: string,
     options?: RequestOptions
+  ): Promise<ApiEnvelope<unknown>>;
+  get<T>(
+    path: string,
+    options: Omit<ParsedRequestOptions<T>, 'body'>
   ): Promise<ApiEnvelope<T>>;
-  get<T = unknown>(
+  get(
     path: string,
     options?: Omit<RequestOptions, 'body'>
+  ): Promise<ApiEnvelope<unknown>>;
+  post<T>(
+    path: string,
+    body: unknown,
+    options: ParsedRequestOptions<T>
   ): Promise<ApiEnvelope<T>>;
-  post<T = unknown>(
+  post(
     path: string,
     body?: unknown,
     options?: RequestOptions
+  ): Promise<ApiEnvelope<unknown>>;
+  put<T>(
+    path: string,
+    body: unknown,
+    options: ParsedRequestOptions<T>
   ): Promise<ApiEnvelope<T>>;
-  put<T = unknown>(
+  put(
     path: string,
     body?: unknown,
     options?: RequestOptions
+  ): Promise<ApiEnvelope<unknown>>;
+  patch<T>(
+    path: string,
+    body: unknown,
+    options: ParsedRequestOptions<T>
   ): Promise<ApiEnvelope<T>>;
-  patch<T = unknown>(
+  patch(
     path: string,
     body?: unknown,
     options?: RequestOptions
-  ): Promise<ApiEnvelope<T>>;
-  delete<T = unknown>(
+  ): Promise<ApiEnvelope<unknown>>;
+  delete<T>(
     path: string,
-    options?: RequestOptions
+    options: ParsedRequestOptions<T>
   ): Promise<ApiEnvelope<T>>;
+  delete(path: string, options?: RequestOptions): Promise<ApiEnvelope<unknown>>;
   /** Envelope client bound to a path prefix, matching `createDomainClient`. */
   createDomainClient(prefix: string): EnvelopeClient;
+}
+
+/** The {@link EnvelopeClient} implementation over one throwing client. */
+class EnvelopeClientImpl implements EnvelopeClient {
+  readonly client: ApiClient;
+  private readonly options: EnvelopeOptions;
+
+  /**
+   * Wraps a client.
+   *
+   * @param client - The throwing client to wrap.
+   * @param options - The envelope options.
+   */
+  constructor(client: ApiClient, options: EnvelopeOptions) {
+    this.client = client;
+    this.options = options;
+  }
+
+  /**
+   * Sends a request and resolves to an envelope.
+   *
+   * @param method - The HTTP method.
+   * @param path - The path relative to the base URL.
+   * @param options - Per-request options, and the parser that types the body.
+   * @returns The envelope holding either the data or the error.
+   */
+  request<T>(
+    method: string,
+    path: string,
+    options: ParsedRequestOptions<T>
+  ): Promise<ApiEnvelope<T>>;
+  request(
+    method: string,
+    path: string,
+    options?: RequestOptions
+  ): Promise<ApiEnvelope<unknown>>;
+  request<T>(
+    method: string,
+    path: string,
+    options: MaybeParsed<T> = {}
+  ): Promise<ApiEnvelope<unknown>> {
+    return toEnvelope(
+      () => this.client.request(method, path, options),
+      this.options
+    );
+  }
+
+  /**
+   * Sends a GET request and resolves to an envelope.
+   *
+   * @param path - The path relative to the base URL.
+   * @param options - Per-request options, and the parser that types the body.
+   * @returns The envelope holding either the data or the error.
+   */
+  get<T>(
+    path: string,
+    options: Omit<ParsedRequestOptions<T>, 'body'>
+  ): Promise<ApiEnvelope<T>>;
+  get(
+    path: string,
+    options?: Omit<RequestOptions, 'body'>
+  ): Promise<ApiEnvelope<unknown>>;
+  get<T>(
+    path: string,
+    options: Omit<MaybeParsed<T>, 'body'> = {}
+  ): Promise<ApiEnvelope<unknown>> {
+    return toEnvelope(() => this.client.get(path, options), this.options);
+  }
+
+  /**
+   * Sends a POST request and resolves to an envelope.
+   *
+   * @param path - The path relative to the base URL.
+   * @param body - The request body.
+   * @param options - Per-request options, and the parser that types the body.
+   * @returns The envelope holding either the data or the error.
+   */
+  post<T>(
+    path: string,
+    body: unknown,
+    options: ParsedRequestOptions<T>
+  ): Promise<ApiEnvelope<T>>;
+  post(
+    path: string,
+    body?: unknown,
+    options?: RequestOptions
+  ): Promise<ApiEnvelope<unknown>>;
+  post<T>(
+    path: string,
+    body?: unknown,
+    options: MaybeParsed<T> = {}
+  ): Promise<ApiEnvelope<unknown>> {
+    return toEnvelope(
+      () => this.client.post(path, body, options),
+      this.options
+    );
+  }
+
+  /**
+   * Sends a PUT request and resolves to an envelope.
+   *
+   * @param path - The path relative to the base URL.
+   * @param body - The request body.
+   * @param options - Per-request options, and the parser that types the body.
+   * @returns The envelope holding either the data or the error.
+   */
+  put<T>(
+    path: string,
+    body: unknown,
+    options: ParsedRequestOptions<T>
+  ): Promise<ApiEnvelope<T>>;
+  put(
+    path: string,
+    body?: unknown,
+    options?: RequestOptions
+  ): Promise<ApiEnvelope<unknown>>;
+  put<T>(
+    path: string,
+    body?: unknown,
+    options: MaybeParsed<T> = {}
+  ): Promise<ApiEnvelope<unknown>> {
+    return toEnvelope(() => this.client.put(path, body, options), this.options);
+  }
+
+  /**
+   * Sends a PATCH request and resolves to an envelope.
+   *
+   * @param path - The path relative to the base URL.
+   * @param body - The request body.
+   * @param options - Per-request options, and the parser that types the body.
+   * @returns The envelope holding either the data or the error.
+   */
+  patch<T>(
+    path: string,
+    body: unknown,
+    options: ParsedRequestOptions<T>
+  ): Promise<ApiEnvelope<T>>;
+  patch(
+    path: string,
+    body?: unknown,
+    options?: RequestOptions
+  ): Promise<ApiEnvelope<unknown>>;
+  patch<T>(
+    path: string,
+    body?: unknown,
+    options: MaybeParsed<T> = {}
+  ): Promise<ApiEnvelope<unknown>> {
+    return toEnvelope(
+      () => this.client.patch(path, body, options),
+      this.options
+    );
+  }
+
+  /**
+   * Sends a DELETE request and resolves to an envelope.
+   *
+   * @param path - The path relative to the base URL.
+   * @param options - Per-request options, and the parser that types the body.
+   * @returns The envelope holding either the data or the error.
+   */
+  delete<T>(
+    path: string,
+    options: ParsedRequestOptions<T>
+  ): Promise<ApiEnvelope<T>>;
+  delete(path: string, options?: RequestOptions): Promise<ApiEnvelope<unknown>>;
+  delete<T>(
+    path: string,
+    options: MaybeParsed<T> = {}
+  ): Promise<ApiEnvelope<unknown>> {
+    return toEnvelope(() => this.client.delete(path, options), this.options);
+  }
+
+  /**
+   * Builds an envelope client bound to a path prefix.
+   *
+   * @param prefix - The path prefix every call is sent under.
+   * @returns The envelope client over the domain client.
+   */
+  createDomainClient(prefix: string): EnvelopeClient {
+    return new EnvelopeClientImpl(
+      this.client.createDomainClient(prefix),
+      this.options
+    );
+  }
 }
 
 /**
@@ -158,21 +377,5 @@ export function createEnvelopeClient(
   client: ApiClient,
   options: EnvelopeOptions = {}
 ): EnvelopeClient {
-  return {
-    client,
-    request: (method, path, requestOptions) =>
-      toEnvelope(() => client.request(method, path, requestOptions), options),
-    get: (path, requestOptions) =>
-      toEnvelope(() => client.get(path, requestOptions), options),
-    post: (path, body, requestOptions) =>
-      toEnvelope(() => client.post(path, body, requestOptions), options),
-    put: (path, body, requestOptions) =>
-      toEnvelope(() => client.put(path, body, requestOptions), options),
-    patch: (path, body, requestOptions) =>
-      toEnvelope(() => client.patch(path, body, requestOptions), options),
-    delete: (path, requestOptions) =>
-      toEnvelope(() => client.delete(path, requestOptions), options),
-    createDomainClient: (prefix) =>
-      createEnvelopeClient(client.createDomainClient(prefix), options),
-  };
+  return new EnvelopeClientImpl(client, options);
 }

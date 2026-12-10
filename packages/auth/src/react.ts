@@ -5,6 +5,7 @@
 import {
   createContext,
   createElement,
+  type Context,
   useCallback,
   useContext,
   useEffect,
@@ -73,90 +74,25 @@ export type {
   SignInStage,
 } from './signin-flow-react.js';
 
-const SessionManagerContext = createContext<AnySessionManager | null>(null);
-
 /**
- * A manager of any user and credential type. The context erases both generics
- * and the typed hooks re-apply the caller's on the way out, since
- * `SessionManager` is invariant in each and no instantiation is assignable from
- * every other.
+ * A manager of any user type and the untyped credentials, the type the default
+ * {@link SessionProvider} takes.
  *
  * @deprecated Use {@link AnyAuthClient} instead. Removed in the next major.
  */
-export type AnySessionManager = SessionManager<never, never>;
+export type AnySessionManager = SessionManager<unknown, unknown>;
 
 /**
  * Props for {@link SessionProvider}.
  *
  * @deprecated Use {@link AuthProviderProps} instead. Removed in the next major.
  */
-export interface SessionProviderProps {
+export interface SessionProviderProps<TUser = unknown, TCredentials = unknown> {
   /** The manager to expose. Construct it once, outside the component tree. */
-  manager: AnySessionManager;
+  manager: SessionManager<TUser, TCredentials>;
   /** Fetches the current user on mount. Defaults to true. */
   refreshOnMount?: boolean;
   children: ReactNode;
-}
-
-/**
- * Puts a `SessionManager` in context.
- *
- * @deprecated Use {@link AuthProvider} instead. Removed in the next major.
- * @returns The provider element.
- */
-export function SessionProvider({
-  manager,
-  refreshOnMount = true,
-  children,
-}: SessionProviderProps): ReactNode {
-  useEffect(() => {
-    if (refreshOnMount) {
-      void manager.refresh();
-    }
-  }, [manager, refreshOnMount]);
-
-  return createElement(
-    SessionManagerContext.Provider,
-    { value: manager },
-    children
-  );
-}
-
-/**
- * Returns the manager from context. Throws outside a provider.
- *
- * @deprecated Use {@link useAuthClient} instead. Removed in the next major.
- * @returns The session manager.
- * @throws Error when called outside a provider.
- */
-export function useSessionManager<
-  TUser = unknown,
-  TCredentials = unknown,
->(): SessionManager<TUser, TCredentials> {
-  const manager = useContext(SessionManagerContext);
-  if (manager === null) {
-    throw new Error('useSessionManager must be used within a SessionProvider.');
-  }
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-  return manager as unknown as SessionManager<TUser, TCredentials>;
-}
-
-/**
- * Subscribes to session state through `useSyncExternalStore`, so the manager
- * stays the single source of truth and concurrent rendering cannot tear a
- * component onto a stale snapshot.
- *
- * @deprecated Use {@link useAuthState} instead. Removed in the next major.
- * @returns The session state.
- */
-export function useSessionState<TUser = unknown>(): SessionState<TUser> {
-  const manager = useSessionManager<TUser>();
-  const subscribe = useCallback(
-    (onChange: () => void) => manager.subscribe(onChange),
-    [manager]
-  );
-  const getSnapshot = useCallback(() => manager.getState(), [manager]);
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
 /**
@@ -193,18 +129,87 @@ export interface UseSessionResult<
 }
 
 /**
- * The hook application code uses for session state and the session flows.
+ * A session provider and hooks bound to one context typed to a user and a
+ * credential shape.
  *
- * @deprecated Use {@link useAuth} instead, which adds the passkey, OAuth, TOTP
- * and email flows. Removed in the next major.
+ * @deprecated Use {@link TypedAuth} instead. Removed in the next major.
+ */
+export interface TypedSession<TUser, TCredentials> {
+  /** Puts a manager of this context's types in context. */
+  SessionProvider: (
+    props: SessionProviderProps<TUser, TCredentials>
+  ) => ReactNode;
+  /** Returns this context's manager. Throws outside its provider. */
+  useSessionManager: () => SessionManager<TUser, TCredentials>;
+  /** Subscribes to this context's session state. */
+  useSessionState: () => SessionState<TUser>;
+  /** The session state and flows, typed to this context. */
+  useSession: () => UseSessionResult<TUser, TCredentials>;
+}
+
+/**
+ * Runs the manager's refresh on mount when asked to.
+ *
+ * @param manager - The manager to refresh.
+ * @param refreshOnMount - Whether to refresh.
+ */
+function useRefreshOnMount<TUser, TCredentials>(
+  manager: SessionManager<TUser, TCredentials>,
+  refreshOnMount: boolean
+): void {
+  useEffect(() => {
+    if (refreshOnMount) {
+      void manager.refresh();
+    }
+  }, [manager, refreshOnMount]);
+}
+
+/**
+ * Reads a manager out of a context, throwing outside its provider.
+ *
+ * @param context - The context to read.
+ * @returns The manager.
+ * @throws Error when called outside a provider.
+ */
+function useSessionManagerFrom<TUser, TCredentials>(
+  context: Context<SessionManager<TUser, TCredentials> | null>
+): SessionManager<TUser, TCredentials> {
+  const manager = useContext(context);
+  if (manager === null) {
+    throw new Error('useSessionManager must be used within a SessionProvider.');
+  }
+  return manager;
+}
+
+/**
+ * Subscribes to a manager's state through `useSyncExternalStore`, so the
+ * manager stays the single source of truth and concurrent rendering cannot tear
+ * a component onto a stale snapshot.
+ *
+ * @param manager - The manager to subscribe to.
+ * @returns The session state.
+ */
+function useSessionStateOf<TUser, TCredentials>(
+  manager: SessionManager<TUser, TCredentials>
+): SessionState<TUser> {
+  const subscribe = useCallback(
+    (onChange: () => void) => manager.subscribe(onChange),
+    [manager]
+  );
+  const getSnapshot = useCallback(() => manager.getState(), [manager]);
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+/**
+ * The session state and flows of one manager.
+ *
+ * @param manager - The manager the flows run on.
  * @returns The session state and flows.
  */
-export function useSession<
-  TUser = unknown,
-  TCredentials = unknown,
->(): UseSessionResult<TUser, TCredentials> {
-  const manager = useSessionManager<TUser, TCredentials>();
-  const state = useSessionState<TUser>();
+function useSessionOf<TUser, TCredentials>(
+  manager: SessionManager<TUser, TCredentials>
+): UseSessionResult<TUser, TCredentials> {
+  const state = useSessionStateOf(manager);
 
   const login = useCallback(
     async (credentials: TCredentials) => {
@@ -233,19 +238,138 @@ export function useSession<
   );
 }
 
-const AuthClientContext = createContext<AnyAuthClient | null>(null);
+const SessionManagerContext = createContext<AnySessionManager | null>(null);
 
 /**
- * An auth client of any user type. `AuthClient` is invariant in `TUser`, so a
- * provider prop writes this alias and the typed hooks re-apply the caller's
- * parameter on the way out.
+ * Puts a `SessionManager` in context.
+ *
+ * @deprecated Use {@link AuthProvider} instead. Removed in the next major.
+ * @returns The provider element.
  */
-export type AnyAuthClient = AuthClient<never>;
+export function SessionProvider({
+  manager,
+  refreshOnMount = true,
+  children,
+}: SessionProviderProps): ReactNode {
+  useRefreshOnMount(manager, refreshOnMount);
+  return createElement(
+    SessionManagerContext.Provider,
+    { value: manager },
+    children
+  );
+}
+
+/**
+ * Returns the manager from context, its user and credentials untyped. Throws
+ * outside a provider. A typed manager goes through
+ * {@link createSessionContext}.
+ *
+ * @deprecated Use {@link useAuthClient} instead. Removed in the next major.
+ * @returns The session manager.
+ * @throws Error when called outside a provider.
+ */
+export function useSessionManager(): AnySessionManager {
+  return useSessionManagerFrom(SessionManagerContext);
+}
+
+/**
+ * Subscribes to session state through `useSyncExternalStore`.
+ *
+ * @deprecated Use {@link useAuthState} instead. Removed in the next major.
+ * @returns The session state.
+ */
+export function useSessionState(): SessionState<unknown> {
+  return useSessionStateOf(useSessionManager());
+}
+
+/**
+ * The hook application code uses for session state and the session flows.
+ *
+ * @deprecated Use {@link useAuth} instead, which adds the passkey, OAuth, TOTP
+ * and email flows. Removed in the next major.
+ * @returns The session state and flows.
+ */
+export function useSession(): UseSessionResult<unknown, unknown> {
+  return useSessionOf(useSessionManager());
+}
+
+/**
+ * Creates a session provider and hooks typed to a user and a credential shape.
+ * The context holds a manager of exactly those types, so the hooks hand it back
+ * without erasing anything.
+ *
+ * @deprecated Use {@link createAuthContext} instead. Removed in the next major.
+ * @returns The typed provider and hooks.
+ */
+export function createSessionContext<TUser, TCredentials>(): TypedSession<
+  TUser,
+  TCredentials
+> {
+  const context = createContext<SessionManager<TUser, TCredentials> | null>(
+    null
+  );
+
+  /**
+   * Puts a typed manager in context.
+   *
+   * @returns The provider element.
+   */
+  function TypedSessionProvider({
+    manager,
+    refreshOnMount = true,
+    children,
+  }: SessionProviderProps<TUser, TCredentials>): ReactNode {
+    useRefreshOnMount(manager, refreshOnMount);
+    return createElement(context.Provider, { value: manager }, children);
+  }
+
+  /**
+   * Returns the typed manager. Throws outside its provider.
+   *
+   * @returns The session manager.
+   */
+  function useTypedSessionManager(): SessionManager<TUser, TCredentials> {
+    return useSessionManagerFrom(context);
+  }
+
+  /**
+   * Subscribes to the typed manager's state.
+   *
+   * @returns The session state.
+   */
+  function useTypedSessionState(): SessionState<TUser> {
+    return useSessionStateOf(useTypedSessionManager());
+  }
+
+  /**
+   * The typed session state and flows.
+   *
+   * @returns The session state and flows.
+   */
+  function useTypedSession(): UseSessionResult<TUser, TCredentials> {
+    return useSessionOf(useTypedSessionManager());
+  }
+
+  return {
+    SessionProvider: TypedSessionProvider,
+    useSessionManager: useTypedSessionManager,
+    useSessionState: useTypedSessionState,
+    useSession: useTypedSession,
+  };
+}
+
+/**
+ * An auth client of any user type, the type the default {@link AuthProvider}
+ * takes. `AuthClient` is covariant in its user, so every typed client is one.
+ */
+export type AnyAuthClient = AuthClient<unknown>;
+
+const AuthClientContext = createContext<AnyAuthClient | null>(null);
 
 /** Props for {@link AuthProvider}. */
-export interface AuthProviderProps {
+export interface AuthProviderProps<TUser = unknown> {
   /** The client to expose. Construct it once, outside the component tree. */
-  client: AnyAuthClient;
+  client: AuthClient<TUser>;
   /**
    * Runs the silent refresh on mount. Defaults to true; without it an in-memory
    * token does not survive a reload.
@@ -265,7 +389,8 @@ export interface AuthProviderProps {
  * session ending out to `onSessionEnded`. Safe under StrictMode's double mount,
  * since `initialize` shares one in-flight request rather than rotating the
  * cookie twice, and the fan-out is keyed on the error identity rather than on
- * the effect running.
+ * the effect running. Its hooks see the user untyped; a typed client goes
+ * through {@link createAuthContext}, whose provider renders this one.
  *
  * @returns The provider element.
  */
@@ -319,35 +444,57 @@ function SessionEndedFanOut({
 }
 
 /**
- * Returns the auth client from context. Throws outside a provider.
+ * Reads a client out of a context, throwing outside its provider.
+ *
+ * @param context - The context to read.
+ * @returns The auth client.
+ * @throws Error when called outside a provider.
+ */
+function useAuthClientFrom<TUser>(
+  context: Context<AuthClient<TUser> | null>
+): AuthClient<TUser> {
+  const client = useContext(context);
+  if (client === null) {
+    throw new Error('useAuthClient must be used within an AuthProvider.');
+  }
+  return client;
+}
+
+/**
+ * Returns the auth client from context, its user untyped. Throws outside a
+ * provider. A typed client goes through {@link createAuthContext}.
  *
  * @returns The auth client.
  * @throws Error when called outside a provider.
  */
-export function useAuthClient<TUser = unknown>(): AuthClient<TUser> {
-  const client = useContext(AuthClientContext);
-  if (client === null) {
-    throw new Error('useAuthClient must be used within an AuthProvider.');
-  }
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-  return client as unknown as AuthClient<TUser>;
+export function useAuthClient(): AnyAuthClient {
+  return useAuthClientFrom(AuthClientContext);
 }
 
 /**
- * Subscribes to auth state through `useSyncExternalStore`, which keeps the
- * client the single source of truth and stops concurrent rendering tearing a
- * component onto a stale snapshot.
+ * Subscribes to a client's state through `useSyncExternalStore`, which keeps
+ * the client the single source of truth and stops concurrent rendering tearing
+ * a component onto a stale snapshot.
  *
+ * @param client - The client to subscribe to.
  * @returns The auth state.
  */
-export function useAuthState<TUser = unknown>(): AuthState<TUser> {
-  const client = useAuthClient<TUser>();
+function useAuthStateOf<TUser>(client: AuthClient<TUser>): AuthState<TUser> {
   const subscribe = useCallback(
     (onChange: () => void) => client.subscribe(onChange),
     [client]
   );
   const getSnapshot = useCallback(() => client.getState(), [client]);
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+/**
+ * Subscribes to auth state through `useSyncExternalStore`, the user untyped.
+ *
+ * @returns The auth state.
+ */
+export function useAuthState(): AuthState<unknown> {
+  return useAuthStateOf(useAuthClient());
 }
 
 /**
@@ -454,97 +601,328 @@ export interface UseAuthResult<TUser> extends AuthState<TUser> {
 }
 
 /** The `AuthClient` methods {@link useAuth} re-exposes, bound lazily. */
-const AUTH_METHOD_NAMES = [
-  'login',
-  'completeTotp',
-  'completeMfaWithPasskey',
-  'signInWithPasskey',
-  'registerPasskey',
-  'listPasskeys',
-  'renamePasskey',
-  'deletePasskey',
-  'listSessions',
-  'revokeSession',
-  'revokeOtherSessions',
-  'requestEmailChange',
-  'confirmEmailChange',
-  'stepUp',
-  'stepUpWithPasskey',
-  'authTime',
-  'isRecentlyAuthenticated',
-  'startOAuth',
-  'logout',
-  'setUser',
-  'reloadUser',
-  'refreshSession',
-  'getAccessToken',
-] as const;
+type AuthMethodName =
+  | 'login'
+  | 'completeTotp'
+  | 'completeMfaWithPasskey'
+  | 'signInWithPasskey'
+  | 'registerPasskey'
+  | 'listPasskeys'
+  | 'renamePasskey'
+  | 'deletePasskey'
+  | 'listSessions'
+  | 'revokeSession'
+  | 'revokeOtherSessions'
+  | 'requestEmailChange'
+  | 'confirmEmailChange'
+  | 'stepUp'
+  | 'stepUpWithPasskey'
+  | 'authTime'
+  | 'isRecentlyAuthenticated'
+  | 'startOAuth'
+  | 'logout'
+  | 'setUser'
+  | 'reloadUser'
+  | 'refreshSession'
+  | 'getAccessToken';
 
-type AuthMethodName = (typeof AUTH_METHOD_NAMES)[number];
+/** The client methods {@link useAuth} re-exposes, typed to the client's user. */
+type AuthMethods<TUser> = Pick<AuthClient<TUser>, AuthMethodName>;
 
-const boundMethods = new WeakMap<object, Map<AuthMethodName, unknown>>();
+/** The bound methods already handed out for each client. */
+type BoundMethodCache<TUser> = WeakMap<
+  AuthClient<TUser>,
+  Partial<AuthMethods<TUser>>
+>;
+
+const untypedBoundMethods: BoundMethodCache<unknown> = new WeakMap();
 
 /**
- * The bound wrapper for one client method, created on first read and cached for
- * the client's lifetime, so every render hands a component the same function and
- * a method the component never reads is never touched.
+ * The bound methods already handed out for one client, created on first use.
+ *
+ * @param caches - The per-client caches of one context.
+ * @param client - The auth client.
+ * @returns The client's cache.
+ */
+function boundMethodsOf<TUser>(
+  caches: BoundMethodCache<TUser>,
+  client: AuthClient<TUser>
+): Partial<AuthMethods<TUser>> {
+  const existing = caches.get(client);
+  if (existing !== undefined) {
+    return existing;
+  }
+  const created: Partial<AuthMethods<TUser>> = {};
+  caches.set(client, created);
+  return created;
+}
+
+/**
+ * Builds the {@link useAuth} result. Each method is a getter that binds on
+ * first read and caches per client, so the functions stay referentially stable
+ * for the client's lifetime and a client missing one only fails when that one
+ * is read.
  *
  * @param client - The auth client.
- * @param name - The method name.
- * @returns The bound method.
- * @throws TypeError when the property is not a method.
+ * @param state - Its current state.
+ * @param cache - The client's bound method cache.
+ * @returns The auth state and the bound client methods.
  */
-function boundMethod(client: object, name: AuthMethodName): unknown {
-  let cache = boundMethods.get(client);
-  if (cache === undefined) {
-    cache = new Map();
-    boundMethods.set(client, cache);
+function authResult<TUser>(
+  client: AuthClient<TUser>,
+  state: AuthState<TUser>,
+  cache: Partial<AuthMethods<TUser>>
+): UseAuthResult<TUser> {
+  /**
+   * The cached bound method, binding it on first read.
+   *
+   * @param name - The method name.
+   * @param bind - Binds the method to the client.
+   * @returns The bound method.
+   * @throws TypeError when the client does not implement the method.
+   */
+  function bound<K extends AuthMethodName>(
+    name: K,
+    bind: () => AuthMethods<TUser>[K]
+  ): AuthMethods<TUser>[K] {
+    const cached = cache[name];
+    if (cached !== undefined) {
+      return cached;
+    }
+    if (typeof Reflect.get(client, name) !== 'function') {
+      throw new TypeError(
+        `useAuth: the auth client does not implement ${name}(). A test stub needs only the methods the component under test calls.`
+      );
+    }
+    const method = bind();
+    cache[name] = method;
+    return method;
   }
-  const cached = cache.get(name);
-  if (cached !== undefined) {
-    return cached;
-  }
-  const method: unknown = Reflect.get(client, name);
-  if (typeof method !== 'function') {
-    throw new TypeError(
-      `useAuth: the auth client does not implement ${name}(). A test stub needs only the methods the component under test calls.`
-    );
-  }
-  const wrapper: unknown = method.bind(client);
-  cache.set(name, wrapper);
-  return wrapper;
+
+  return {
+    ...state,
+    isAuthenticated:
+      state.status === 'authenticated' ||
+      (state.status === 'loading' && state.hasAccessToken),
+    isLoading: !state.settled,
+    isBusy: state.status === 'loading',
+    get login() {
+      return bound('login', () => client.login.bind(client));
+    },
+    get completeTotp() {
+      return bound('completeTotp', () => client.completeTotp.bind(client));
+    },
+    get completeMfaWithPasskey() {
+      return bound('completeMfaWithPasskey', () =>
+        client.completeMfaWithPasskey.bind(client)
+      );
+    },
+    get signInWithPasskey() {
+      return bound('signInWithPasskey', () =>
+        client.signInWithPasskey.bind(client)
+      );
+    },
+    get registerPasskey() {
+      return bound('registerPasskey', () =>
+        client.registerPasskey.bind(client)
+      );
+    },
+    get listPasskeys() {
+      return bound('listPasskeys', () => client.listPasskeys.bind(client));
+    },
+    get renamePasskey() {
+      return bound('renamePasskey', () => client.renamePasskey.bind(client));
+    },
+    get deletePasskey() {
+      return bound('deletePasskey', () => client.deletePasskey.bind(client));
+    },
+    get listSessions() {
+      return bound('listSessions', () => client.listSessions.bind(client));
+    },
+    get revokeSession() {
+      return bound('revokeSession', () => client.revokeSession.bind(client));
+    },
+    get revokeOtherSessions() {
+      return bound('revokeOtherSessions', () =>
+        client.revokeOtherSessions.bind(client)
+      );
+    },
+    get requestEmailChange() {
+      return bound('requestEmailChange', () =>
+        client.requestEmailChange.bind(client)
+      );
+    },
+    get confirmEmailChange() {
+      return bound('confirmEmailChange', () =>
+        client.confirmEmailChange.bind(client)
+      );
+    },
+    get stepUp() {
+      return bound('stepUp', () => client.stepUp.bind(client));
+    },
+    get stepUpWithPasskey() {
+      return bound('stepUpWithPasskey', () =>
+        client.stepUpWithPasskey.bind(client)
+      );
+    },
+    get authTime() {
+      return bound('authTime', () => client.authTime.bind(client));
+    },
+    get isRecentlyAuthenticated() {
+      return bound('isRecentlyAuthenticated', () =>
+        client.isRecentlyAuthenticated.bind(client)
+      );
+    },
+    get startOAuth() {
+      return bound('startOAuth', () => client.startOAuth.bind(client));
+    },
+    get logout() {
+      return bound('logout', () => client.logout.bind(client));
+    },
+    get setUser() {
+      return bound('setUser', () => client.setUser.bind(client));
+    },
+    get reloadUser() {
+      return bound('reloadUser', () => client.reloadUser.bind(client));
+    },
+    get refreshSession() {
+      return bound('refreshSession', () => client.refreshSession.bind(client));
+    },
+    get getAccessToken() {
+      return bound('getAccessToken', () => client.getAccessToken.bind(client));
+    },
+  };
+}
+
+/**
+ * The auth state and bound methods of one client.
+ *
+ * @param client - The auth client.
+ * @param caches - The per-client bound method caches of its context.
+ * @returns The auth state and the bound client methods.
+ */
+function useAuthOf<TUser>(
+  client: AuthClient<TUser>,
+  caches: BoundMethodCache<TUser>
+): UseAuthResult<TUser> {
+  const state = useAuthStateOf(client);
+  return useMemo(
+    () => authResult(client, state, boundMethodsOf(caches, client)),
+    [client, state, caches]
+  );
 }
 
 /**
  * The hook application code uses. Each method is bound on first read and cached
  * per client, so the functions stay referentially stable for the client's
- * lifetime and a client missing one only fails when that one is read.
+ * lifetime and a client missing one only fails when that one is read. The user
+ * is untyped; a typed client goes through {@link createAuthContext}.
  *
  * @returns The auth state and the bound client methods.
  */
-export function useAuth<TUser = unknown>(): UseAuthResult<TUser> {
-  const client = useAuthClient<TUser>();
-  const state = useAuthState<TUser>();
+export function useAuth(): UseAuthResult<unknown> {
+  return useAuthOf(useAuthClient(), untypedBoundMethods);
+}
 
-  return useMemo(() => {
-    const result = {
-      ...state,
-      isAuthenticated:
-        state.status === 'authenticated' ||
-        (state.status === 'loading' && state.hasAccessToken),
-      isLoading: !state.settled,
-      isBusy: state.status === 'loading',
-    };
-    for (const name of AUTH_METHOD_NAMES) {
-      Object.defineProperty(result, name, {
-        get: () => boundMethod(client, name),
-        enumerable: true,
-        configurable: true,
-      });
-    }
-    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-    return result as UseAuthResult<TUser>;
-  }, [client, state]);
+/**
+ * An auth provider and hooks bound to one context typed to a user. The typed
+ * provider also renders {@link AuthProvider}, so every untyped hook keeps
+ * working beneath it.
+ */
+export interface TypedAuth<TUser> {
+  /** Puts a client of this context's user in context. */
+  AuthProvider: (props: AuthProviderProps<TUser>) => ReactNode;
+  /** Returns this context's client. Throws outside its provider. */
+  useAuthClient: () => AuthClient<TUser>;
+  /** Subscribes to this context's auth state. */
+  useAuthState: () => AuthState<TUser>;
+  /** The auth state and bound methods, typed to this context's user. */
+  useAuth: () => UseAuthResult<TUser>;
+  /** The sign-in flow, run against this context's client. */
+  useSignInFlow: (options?: SignInFlowOptions<TUser>) => SignInFlow;
+}
+
+/**
+ * Creates an auth provider and hooks typed to a user. The typed provider takes
+ * an `AuthClient<TUser>`, which only `createAuthClient` given a `parseUser` or
+ * a `loadUser` produces, so the user is narrowed where it enters the client and
+ * the hooks hand the client back without a cast.
+ *
+ * @example
+ * ```tsx
+ * const auth = createAuthContext<User>();
+ * const client = createAuthClient({ baseUrl, parseUser: UserSchema });
+ *
+ * <auth.AuthProvider client={client}>...</auth.AuthProvider>;
+ * const { user } = auth.useAuth();
+ * ```
+ * @returns The typed provider and hooks.
+ */
+export function createAuthContext<TUser>(): TypedAuth<TUser> {
+  const context = createContext<AuthClient<TUser> | null>(null);
+  const caches: BoundMethodCache<TUser> = new WeakMap();
+
+  /**
+   * Puts a typed client in context, beneath the untyped {@link AuthProvider}.
+   *
+   * @param props - The typed client, children and provider options.
+   * @returns The provider element.
+   */
+  function TypedAuthProvider(props: AuthProviderProps<TUser>): ReactNode {
+    return createElement(AuthProvider, {
+      ...props,
+      children: createElement(
+        context.Provider,
+        { value: props.client },
+        props.children
+      ),
+    });
+  }
+
+  /**
+   * Returns the typed client. Throws outside its provider.
+   *
+   * @returns The auth client.
+   */
+  function useTypedAuthClient(): AuthClient<TUser> {
+    return useAuthClientFrom(context);
+  }
+
+  /**
+   * Subscribes to the typed client's state.
+   *
+   * @returns The auth state.
+   */
+  function useTypedAuthState(): AuthState<TUser> {
+    return useAuthStateOf(useTypedAuthClient());
+  }
+
+  /**
+   * The typed auth state and bound methods.
+   *
+   * @returns The auth state and the bound client methods.
+   */
+  function useTypedAuth(): UseAuthResult<TUser> {
+    return useAuthOf(useTypedAuthClient(), caches);
+  }
+
+  /**
+   * The sign-in flow against the typed client.
+   *
+   * @param options - The flow options.
+   * @returns The flow's state and callbacks.
+   */
+  function useTypedSignInFlow(options?: SignInFlowOptions<TUser>): SignInFlow {
+    return useSignInFlowFor(useTypedAuthClient(), options);
+  }
+
+  return {
+    AuthProvider: TypedAuthProvider,
+    useAuthClient: useTypedAuthClient,
+    useAuthState: useTypedAuthState,
+    useAuth: useTypedAuth,
+    useSignInFlow: useTypedSignInFlow,
+  };
 }
 
 /** What {@link useOAuthCallback} is told, once, when the page was a callback landing. */
@@ -1460,9 +1838,8 @@ export function useStepUp(
  * @returns The flow's state and callbacks.
  * @throws Error when called outside an `AuthProvider`.
  */
-export function useSignInFlow<TUser = unknown>(
-  options?: SignInFlowOptions<TUser>
+export function useSignInFlow(
+  options?: SignInFlowOptions<unknown>
 ): SignInFlow {
-  const client = useAuthClient<TUser>();
-  return useSignInFlowFor(client, options);
+  return useSignInFlowFor(useAuthClient(), options);
 }

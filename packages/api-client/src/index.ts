@@ -5,8 +5,17 @@ export {
   type ApiClientOptions,
   type AuthTokenProvider,
   type ApiResponse,
+  type ParsedRequestOptions,
   type RequestOptions,
 } from './client.js';
+export {
+  nullableParser,
+  parseResponse,
+  type ResponseParseContext,
+  type ResponseParseFunction,
+  type ResponseParser,
+  type ResponseSchema,
+} from './parse.js';
 export {
   clearSharedReads,
   DEFAULT_PASS_THROUGH_CODES,
@@ -24,6 +33,7 @@ export {
 export {
   ApiError,
   ApiNetworkError,
+  ApiResponseValidationError,
   ApiTimeoutError,
   GatewayDenialError,
   STEP_UP_REQUIRED_ERROR_CODE,
@@ -35,6 +45,7 @@ export {
   getWebbPulseError,
   isGatewayDenial,
   isGatewayDenialBody,
+  isResponseValidationError,
   isStepUpRequired,
   isWebbPulseErrorBody,
   parseRetryAfter,

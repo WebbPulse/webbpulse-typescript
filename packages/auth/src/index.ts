@@ -34,6 +34,8 @@ export {
   type MfaChallenge,
   type PasswordCredentials,
   type SignUpOutcome,
+  type TimerHandle,
+  type TypedAuthClientOptions,
   type WebAuthnAdapter,
 } from './auth-client.js';
 export {

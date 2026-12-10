@@ -616,3 +616,59 @@ export class ApiNetworkError extends Error {
     Object.setPrototypeOf(this, ApiNetworkError.prototype);
   }
 }
+
+/**
+ * Thrown when a 2xx response body fails the parser the caller supplied. The
+ * message names the request but never carries the body, so it is safe to log
+ * or render; the parser's own error is kept as `cause` for debugging.
+ */
+export class ApiResponseValidationError extends Error {
+  /** Absolute URL that produced the response, when the parse ran on one. */
+  readonly url: string | undefined;
+  /** HTTP method used, upper cased, when the parse ran on a response. */
+  readonly method: string | undefined;
+  /** HTTP status of the response that failed the parser. */
+  readonly status: number | undefined;
+  /** Value of the request id response header, when the API sent one. */
+  readonly requestId: string | undefined;
+
+  /**
+   * Builds the error from what is known about the response.
+   *
+   * @param init - The request the body came from and the parser's failure.
+   */
+  constructor(
+    init: {
+      url?: string | undefined;
+      method?: string | undefined;
+      status?: number | undefined;
+      requestId?: string | undefined;
+      cause?: unknown;
+    } = {}
+  ) {
+    super(
+      init.url === undefined
+        ? 'The response did not match the expected shape.'
+        : `Response from ${init.method ?? 'GET'} ${init.url} did not match the expected shape.`,
+      { cause: init.cause }
+    );
+    this.name = 'ApiResponseValidationError';
+    this.url = init.url;
+    this.method = init.method;
+    this.status = init.status;
+    this.requestId = init.requestId;
+    Object.setPrototypeOf(this, ApiResponseValidationError.prototype);
+  }
+}
+
+/**
+ * Narrows a thrown value to {@link ApiResponseValidationError}.
+ *
+ * @param error - The thrown value.
+ * @returns True when the value is a response validation failure.
+ */
+export function isResponseValidationError(
+  error: unknown
+): error is ApiResponseValidationError {
+  return error instanceof ApiResponseValidationError;
+}

@@ -12,8 +12,37 @@ import { createApiClient, ApiError } from '@webbpulse/api-client';
 const client = createApiClient({ baseUrl: config.apiBaseUrl });
 const buildLists = client.createDomainClient('/build-lists');
 
-const { data, requestId } = await buildLists.get<BuildList[]>('/');
+const { data, requestId } = await buildLists.get('/', {
+  parse: BuildListsSchema,
+});
 ```
+
+## Validating responses
+
+The client never asserts a response's type. Every request method takes an
+optional `parse`, either a function `(value: unknown) => T` or any object with a
+`parse` method, so a zod or valibot schema fits as is and the package depends on
+neither:
+
+```ts
+const { data } = await client.get('/projects/', { parse: ProjectsSchema }); // Project[]
+const { data } = await client.get('/projects/'); // unknown
+```
+
+- **With a parser** the result is typed by it. A value it rejects throws
+  `ApiResponseValidationError`, which carries `url`, `method`, `status`,
+  `requestId` and the parser's own error as `cause`. Its message never contains
+  the response body. `isResponseValidationError(error)` narrows to it.
+- **Without one** `data` is `unknown`, to be narrowed at the call site.
+- **A 304 is not parsed**: its `data` is undefined and the held value stands.
+- **`nullableParser(parser)`** passes `null` and `undefined` through as `null`,
+  for an endpoint that answers 204 or `null` when nothing is there.
+- **`parseResponse(parser, value, context)`** runs a parser outside a request
+  with the same error.
+
+The envelope client and `usePolledQuery` take the same `parse`. Migrating from
+`get<T>(...)`: pass `{ parse: TSchema }` in place of the type argument, or drop
+the type argument and narrow the `unknown`.
 
 ## Behaviour
 
@@ -140,7 +169,7 @@ client is untouched underneath.
 import { toEnvelope } from '@webbpulse/api-client';
 
 const { data, error } = await toEnvelope(() =>
-  client.get<Project[]>('/projects/')
+  client.get('/projects/', { parse: ProjectsSchema })
 );
 ```
 
@@ -157,8 +186,9 @@ const api = createEnvelopeClient(
   }
 );
 
-const { data, error, status, requestId } =
-  await api.get<Project[]>('/projects/');
+const { data, error, status, requestId } = await api.get('/projects/', {
+  parse: ProjectsSchema,
+});
 const posts = api.createDomainClient('/posts'); // envelope client, same prefix rules
 api.client; // the throwing client, for a call site that has already moved
 ```
@@ -355,10 +385,15 @@ import {
 
 const { data, error, isStale, lastUpdatedAt, refetch } = usePolledQuery(
   ({ signal }) =>
-    jobs.get<Job[]>('/', { query: { page }, signal }).then((r) => r.data),
-  { intervalMs: 10_000, queryKey: ['jobs', page], auth }
+    jobs.get('/', { query: { page }, signal }).then((r) => r.data),
+  { intervalMs: 10_000, queryKey: ['jobs', page], auth, parse: JobsSchema }
 );
 ```
+
+With `parse`, `data` is typed by the parser and every value written to it,
+including one read from the shared cache, is parsed first; a rejected value
+lands in `error` as an `ApiResponseValidationError` and the held `data` stays.
+Without it `data` is `unknown`.
 
 - **The timer is a chained `setTimeout`**, measured from the end of one fetch to
   the start of the next rather than on a fixed `setInterval`, so a fetch slower
@@ -405,8 +440,8 @@ const { data, error, isStale, lastUpdatedAt, refetch } = usePolledQuery(
   ```ts
   usePolledQuery(
     ({ signal, headers }) =>
-      jobs.get<Job[]>('/', { signal, headers }).then(polledResponse),
-    { queryKey: ['jobs'], auth }
+      jobs.get('/', { signal, headers }).then(polledResponse),
+    { queryKey: ['jobs'], auth, parse: JobsSchema }
   );
   ```
 
@@ -443,7 +478,7 @@ const { data, error, isStale, lastUpdatedAt, refetch } = usePolledQuery(
   ```ts
   onMouseEnter={() =>
     void prefetchPolledQuery(['issue', id], ({ signal, headers }) =>
-      issues.get<Issue>(`/${id}`, { signal, headers }).then(polledResponse)
+      issues.get(`/${id}`, { signal, headers }).then(polledResponse)
     )
   }
   ```

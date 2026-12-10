@@ -1,4 +1,10 @@
-import { ApiError, type ApiClient } from '@webbpulse/api-client';
+import {
+  ApiError,
+  nullableParser,
+  parseResponse,
+  type ApiClient,
+  type ResponseParser,
+} from '@webbpulse/api-client';
 
 /**
  * Session state. `status` is one field rather than separate booleans, so an
@@ -56,6 +62,11 @@ export interface SessionManagerOptions<TUser, TCredentials> {
   mode: SessionMode;
   /** Path returning the signed in user. Defaults to `/users/me`. */
   currentUserPath?: string;
+  /**
+   * Narrows the signed in user, a zod or valibot schema or any function from
+   * `unknown` to the user. Pass `(value) => value` to keep the user untyped.
+   */
+  parseUser: ResponseParser<TUser>;
   /** Path accepting credentials. Defaults to `/auth/token`. */
   loginPath?: string;
   /** Path ending the session. Defaults to `/auth/logout`. */
@@ -107,20 +118,24 @@ function warnDeprecated(): void {
   );
 }
 
-/** A login response body, as a backend that embeds the user writes it. */
-type LoginResponseBody<TUser> = { user?: TUser | null } | null | undefined;
-
 /**
  * Reads `user` off a response body, the default for a backend that embeds the
  * user.
  *
  * @param response - The response body.
+ * @param parseUser - Narrows the embedded user.
  * @returns The user, or null when the body carries none.
+ * @throws ApiResponseValidationError when the embedded user does not parse.
  */
 function defaultExtractUser<TUser>(
-  response: LoginResponseBody<TUser>
+  response: unknown,
+  parseUser: ResponseParser<TUser>
 ): TUser | null {
-  return response?.user ?? null;
+  const user =
+    typeof response === 'object' && response !== null && 'user' in response
+      ? response.user
+      : null;
+  return parseResponse(nullableParser(parseUser), user);
 }
 
 /**
@@ -134,7 +149,7 @@ function defaultExtractUser<TUser>(
  */
 export class SessionManager<TUser = unknown, TCredentials = unknown> {
   private readonly options: SessionManagerOptions<TUser, TCredentials>;
-  private readonly listeners = new Set<(state: SessionState<TUser>) => void>();
+  private readonly listeners = new Set<() => void>();
   private state: SessionState<TUser> = {
     status: 'unknown',
     user: null,
@@ -166,9 +181,12 @@ export class SessionManager<TUser = unknown, TCredentials = unknown> {
    * @returns A function that removes the listener.
    */
   subscribe(listener: (state: SessionState<TUser>) => void): () => void {
-    this.listeners.add(listener);
+    const notify = (): void => {
+      listener(this.state);
+    };
+    this.listeners.add(notify);
     return () => {
-      this.listeners.delete(listener);
+      this.listeners.delete(notify);
     };
   }
 
@@ -191,8 +209,8 @@ export class SessionManager<TUser = unknown, TCredentials = unknown> {
       next.hadUser = next.user !== null;
     }
     this.state = next;
-    for (const listener of this.listeners) {
-      listener(this.state);
+    for (const notify of this.listeners) {
+      notify();
     }
   }
 
@@ -210,8 +228,9 @@ export class SessionManager<TUser = unknown, TCredentials = unknown> {
 
     const run = async (): Promise<TUser | null> => {
       try {
-        const response = await this.options.client.get<TUser>(
-          this.options.currentUserPath ?? '/users/me'
+        const response = await this.options.client.get(
+          this.options.currentUserPath ?? '/users/me',
+          { parse: this.options.parseUser }
         );
         this.setState({
           status: 'authenticated',
@@ -252,7 +271,7 @@ export class SessionManager<TUser = unknown, TCredentials = unknown> {
     try {
       const encode =
         this.options.encodeCredentials ?? ((value: TCredentials) => value);
-      const response = await this.options.client.post<LoginResponseBody<TUser>>(
+      const response = await this.options.client.post(
         this.options.loginPath ?? '/auth/token',
         encode(credentials)
       );
@@ -262,7 +281,7 @@ export class SessionManager<TUser = unknown, TCredentials = unknown> {
 
       let user =
         this.options.extractUser === undefined
-          ? defaultExtractUser(response.data)
+          ? defaultExtractUser(response.data, this.options.parseUser)
           : this.options.extractUser(response.data);
       if (user === null && complete) {
         user = await this.refresh();

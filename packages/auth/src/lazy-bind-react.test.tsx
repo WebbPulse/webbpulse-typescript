@@ -1,13 +1,15 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi, type Mock } from 'vitest';
 
-import type { AuthState } from './auth-client.js';
-import { AuthProvider, useAuth, type AnyAuthClient } from './react.js';
+import type { AuthClient, AuthState } from './auth-client.js';
+import { createAuthContext } from './react.js';
 
 interface User {
   id: string;
   email: string;
 }
+
+const typed = createAuthContext<User>();
 
 const ALICE: User = { id: 'u_1', email: 'alice@example.test' };
 
@@ -17,7 +19,7 @@ const ALICE: User = { id: 'u_1', email: 'alice@example.test' };
  * flow the component under test exercises.
  */
 function minimalStub(overrides: Record<string, unknown> = {}): {
-  client: AnyAuthClient;
+  client: AuthClient<User>;
   setState: (next: Partial<AuthState<User>>) => void;
   logout: Mock;
 } {
@@ -56,7 +58,7 @@ function minimalStub(overrides: Record<string, unknown> = {}): {
   };
 
   return {
-    client: stub as unknown as AnyAuthClient,
+    client: stub as unknown as AuthClient<User>,
     setState: (next) => {
       state = { ...state, ...next };
       for (const listener of listeners) {
@@ -70,7 +72,7 @@ function minimalStub(overrides: Record<string, unknown> = {}): {
 describe('useAuth lazy method binding', () => {
   it('renders against a stub with only initialize, getState, subscribe and logout', async () => {
     function SignOut(): React.ReactNode {
-      const { status, logout } = useAuth<User>();
+      const { status, logout } = typed.useAuth();
       return (
         <div>
           <span data-testid="status">{status}</span>
@@ -89,9 +91,9 @@ describe('useAuth lazy method binding', () => {
     const { client, logout } = minimalStub();
 
     render(
-      <AuthProvider client={client}>
+      <typed.AuthProvider client={client}>
         <SignOut />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
 
     expect(screen.getByTestId('status').textContent).toBe('authenticated');
@@ -110,15 +112,15 @@ describe('useAuth lazy method binding', () => {
   it('exposes every method on the result without reading the missing ones', () => {
     let keys: string[] = [];
     function Inspect(): React.ReactNode {
-      keys = Object.keys(useAuth<User>());
+      keys = Object.keys(typed.useAuth());
       return null;
     }
     const { client } = minimalStub();
 
     render(
-      <AuthProvider client={client}>
+      <typed.AuthProvider client={client}>
         <Inspect />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
 
     expect(keys).toContain('logout');
@@ -131,7 +133,7 @@ describe('useAuth lazy method binding', () => {
     const logouts: unknown[] = [];
     const setUsers: unknown[] = [];
     function Capture(): React.ReactNode {
-      const { logout, setUser, status } = useAuth<User>();
+      const { logout, setUser, status } = typed.useAuth();
       logouts.push(logout);
       setUsers.push(setUser);
       return <span data-testid="status">{status}</span>;
@@ -139,15 +141,15 @@ describe('useAuth lazy method binding', () => {
     const { client, setState } = minimalStub({ setUser: vi.fn() });
 
     const { rerender } = render(
-      <AuthProvider client={client}>
+      <typed.AuthProvider client={client}>
         <Capture />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
 
     rerender(
-      <AuthProvider client={client}>
+      <typed.AuthProvider client={client}>
         <Capture />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
 
     act(() => {
@@ -166,7 +168,7 @@ describe('useAuth lazy method binding', () => {
   it('throws naming the method when a missing one is read', () => {
     let read: (() => void) | null = null;
     function ReadMissing(): React.ReactNode {
-      const auth = useAuth<User>();
+      const auth = typed.useAuth();
       read = () => {
         void auth.renamePasskey('c_1', 'Laptop');
       };
@@ -175,9 +177,9 @@ describe('useAuth lazy method binding', () => {
     const { client } = minimalStub();
 
     render(
-      <AuthProvider client={client}>
+      <typed.AuthProvider client={client}>
         <ReadMissing />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
 
     expect(read).not.toBeNull();
@@ -190,21 +192,21 @@ describe('useAuth lazy method binding', () => {
   it('does not leak a wrapper between two clients', () => {
     const seen: unknown[] = [];
     function Capture(): React.ReactNode {
-      seen.push(useAuth<User>().logout);
+      seen.push(typed.useAuth().logout);
       return null;
     }
     const first = minimalStub();
     const second = minimalStub();
 
     const { rerender } = render(
-      <AuthProvider client={first.client}>
+      <typed.AuthProvider client={first.client}>
         <Capture />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
     rerender(
-      <AuthProvider client={second.client}>
+      <typed.AuthProvider client={second.client}>
         <Capture />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
 
     expect(new Set(seen).size).toBe(2);
@@ -213,7 +215,7 @@ describe('useAuth lazy method binding', () => {
   it('calls a bound method with the client as the receiver', async () => {
     const stub = minimalStub();
     function CallLogout(): React.ReactNode {
-      const { logout } = useAuth<User>();
+      const { logout } = typed.useAuth();
       return (
         <button
           type="button"
@@ -227,9 +229,9 @@ describe('useAuth lazy method binding', () => {
     }
 
     render(
-      <AuthProvider client={stub.client}>
+      <typed.AuthProvider client={stub.client}>
         <CallLogout />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
 
     await act(async () => {
@@ -257,7 +259,7 @@ describe('useAuth lazy method binding', () => {
       pendingMfa: { ticket: 'tkt', factors: ['totp', 'passkey'] },
     });
     function UsePasskey(): React.ReactNode {
-      const { pendingMfa, completeMfaWithPasskey: complete } = useAuth<User>();
+      const { pendingMfa, completeMfaWithPasskey: complete } = typed.useAuth();
       return (
         <button
           type="button"
@@ -273,9 +275,9 @@ describe('useAuth lazy method binding', () => {
     }
 
     render(
-      <AuthProvider client={stub.client}>
+      <typed.AuthProvider client={stub.client}>
         <UsePasskey />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
 
     await act(async () => {

@@ -3,18 +3,35 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SessionManager } from './session.js';
-import {
-  SessionProvider,
-  useSession,
-  useSessionManager,
-  useSessionState,
-  type AnySessionManager,
-} from './react.js';
+import { useSessionManager, createSessionContext } from './react.js';
 
 interface User {
   id: number;
   username: string;
 }
+
+/**
+ * Narrows a test user.
+ *
+ * @param value - The untyped user.
+ * @returns The user.
+ * @throws Error when the value is not a user.
+ */
+function parseUser(value: unknown): User {
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    'id' in value &&
+    typeof value.id === 'number' &&
+    'username' in value &&
+    typeof value.username === 'string'
+  ) {
+    return { id: value.id, username: value.username };
+  }
+  throw new Error('not a user');
+}
+
+const typed = createSessionContext<User, { username: string }>();
 
 const ALICE: User = { id: 1, username: 'alice' };
 
@@ -40,6 +57,7 @@ function managerWith(
       : Promise.resolve(result.clone());
   });
   return new SessionManager<User, { username: string }>({
+    parseUser,
     client: createApiClient({
       baseUrl: 'https://api.example.test',
       fetch: fetchMock,
@@ -52,7 +70,7 @@ function managerWith(
 /** Renders the session as text, so assertions read off the DOM. */
 function SessionProbe(): React.ReactNode {
   const { status, user, isAuthenticated, isLoading, isBusy } =
-    useSession<User>();
+    typed.useSession();
   return (
     <div>
       <span data-testid="status">{status}</span>
@@ -73,9 +91,9 @@ describe('SessionProvider', () => {
     const manager = managerWith([jsonResponse(ALICE)]);
 
     render(
-      <SessionProvider manager={manager as unknown as AnySessionManager}>
+      <typed.SessionProvider manager={manager}>
         <SessionProbe />
-      </SessionProvider>
+      </typed.SessionProvider>
     );
 
     await waitFor(() => {
@@ -90,9 +108,9 @@ describe('SessionProvider', () => {
     const manager = managerWith([jsonResponse({ detail: 'nope' }, 401)]);
 
     render(
-      <SessionProvider manager={manager as unknown as AnySessionManager}>
+      <typed.SessionProvider manager={manager}>
         <SessionProbe />
-      </SessionProvider>
+      </typed.SessionProvider>
     );
 
     await waitFor(() => {
@@ -105,9 +123,9 @@ describe('SessionProvider', () => {
     const manager = managerWith([jsonResponse(ALICE)]);
 
     render(
-      <SessionProvider manager={manager as unknown as AnySessionManager}>
+      <typed.SessionProvider manager={manager}>
         <SessionProbe />
-      </SessionProvider>
+      </typed.SessionProvider>
     );
 
     expect(screen.getByTestId('loading').textContent).toBe('true');
@@ -119,12 +137,9 @@ describe('SessionProvider', () => {
     const refresh = vi.spyOn(manager, 'refresh');
 
     render(
-      <SessionProvider
-        manager={manager as unknown as AnySessionManager}
-        refreshOnMount={false}
-      >
+      <typed.SessionProvider manager={manager} refreshOnMount={false}>
         <SessionProbe />
-      </SessionProvider>
+      </typed.SessionProvider>
     );
 
     expect(refresh).not.toHaveBeenCalled();
@@ -134,6 +149,7 @@ describe('SessionProvider', () => {
   it('makes one request under StrictMode double mounting', async () => {
     const fetchMock = vi.fn(() => Promise.resolve(jsonResponse(ALICE)));
     const manager = new SessionManager<User>({
+      parseUser,
       client: createApiClient({
         baseUrl: 'https://api.example.test',
         fetch: fetchMock,
@@ -144,9 +160,9 @@ describe('SessionProvider', () => {
 
     render(
       <StrictMode>
-        <SessionProvider manager={manager as unknown as AnySessionManager}>
+        <typed.SessionProvider manager={manager}>
           <SessionProbe />
-        </SessionProvider>
+        </typed.SessionProvider>
       </StrictMode>
     );
 
@@ -178,17 +194,14 @@ describe('useSessionManager', () => {
     let seen: unknown;
 
     function Consumer(): React.ReactNode {
-      seen = useSessionManager<User>();
+      seen = typed.useSessionManager();
       return null;
     }
 
     render(
-      <SessionProvider
-        manager={manager as unknown as AnySessionManager}
-        refreshOnMount={false}
-      >
+      <typed.SessionProvider manager={manager} refreshOnMount={false}>
         <Consumer />
-      </SessionProvider>
+      </typed.SessionProvider>
     );
 
     expect(seen).toBe(manager);
@@ -200,17 +213,14 @@ describe('useSessionState', () => {
     const manager = managerWith([jsonResponse(ALICE)]);
 
     function StateProbe(): React.ReactNode {
-      const state = useSessionState<User>();
+      const state = typed.useSessionState();
       return <span data-testid="status">{state.status}</span>;
     }
 
     render(
-      <SessionProvider
-        manager={manager as unknown as AnySessionManager}
-        refreshOnMount={false}
-      >
+      <typed.SessionProvider manager={manager} refreshOnMount={false}>
         <StateProbe />
-      </SessionProvider>
+      </typed.SessionProvider>
     );
 
     expect(screen.getByTestId('status').textContent).toBe('unknown');
@@ -231,18 +241,15 @@ describe('useSession actions', () => {
     let login: (credentials: { username: string }) => Promise<User | null>;
 
     function LoginProbe(): React.ReactNode {
-      const session = useSession<User, { username: string }>();
+      const session = typed.useSession();
       login = session.login;
       return <span data-testid="user">{session.user?.username ?? 'none'}</span>;
     }
 
     render(
-      <SessionProvider
-        manager={manager as unknown as AnySessionManager}
-        refreshOnMount={false}
-      >
+      <typed.SessionProvider manager={manager} refreshOnMount={false}>
         <LoginProbe />
-      </SessionProvider>
+      </typed.SessionProvider>
     );
 
     await act(async () => {
@@ -257,18 +264,15 @@ describe('useSession actions', () => {
     let logout: () => Promise<void>;
 
     function LogoutProbe(): React.ReactNode {
-      const session = useSession<User>();
+      const session = typed.useSession();
       logout = session.logout;
       return <span data-testid="status">{session.status}</span>;
     }
 
     render(
-      <SessionProvider
-        manager={manager as unknown as AnySessionManager}
-        refreshOnMount={false}
-      >
+      <typed.SessionProvider manager={manager} refreshOnMount={false}>
         <LogoutProbe />
-      </SessionProvider>
+      </typed.SessionProvider>
     );
 
     act(() => {
@@ -294,6 +298,7 @@ describe('useSession isLoading and isBusy', () => {
         })
     );
     const manager = new SessionManager<User, { username: string }>({
+      parseUser,
       client: createApiClient({
         baseUrl: 'https://api.example.test',
         fetch: fetchMock,
@@ -303,9 +308,9 @@ describe('useSession isLoading and isBusy', () => {
     });
 
     render(
-      <SessionProvider manager={manager as unknown as AnySessionManager}>
+      <typed.SessionProvider manager={manager}>
         <SessionProbe />
-      </SessionProvider>
+      </typed.SessionProvider>
     );
 
     expect(screen.getByTestId('loading').textContent).toBe('true');
@@ -345,6 +350,7 @@ describe('useSession isLoading and isBusy', () => {
         })
     );
     const manager = new SessionManager<User>({
+      parseUser,
       client: createApiClient({
         baseUrl: 'https://api.example.test',
         fetch: fetchMock,
@@ -354,12 +360,9 @@ describe('useSession isLoading and isBusy', () => {
     });
 
     render(
-      <SessionProvider
-        manager={manager as unknown as AnySessionManager}
-        refreshOnMount={false}
-      >
+      <typed.SessionProvider manager={manager} refreshOnMount={false}>
         <SessionProbe />
-      </SessionProvider>
+      </typed.SessionProvider>
     );
 
     act(() => {
@@ -388,12 +391,9 @@ describe('useSession isLoading and isBusy', () => {
     const manager = managerWith([new Response(null, { status: 204 })]);
 
     render(
-      <SessionProvider
-        manager={manager as unknown as AnySessionManager}
-        refreshOnMount={false}
-      >
+      <typed.SessionProvider manager={manager} refreshOnMount={false}>
         <SessionProbe />
-      </SessionProvider>
+      </typed.SessionProvider>
     );
 
     act(() => {

@@ -149,7 +149,7 @@ export async function fetchMyOrgs(
   client: ApiClient,
   options: { path?: string; signal?: AbortSignal } = {}
 ): Promise<OrgSummary[]> {
-  const response = await client.get<unknown>(
+  const response = await client.get(
     options.path ?? MY_ORGS_PATH,
     options.signal === undefined ? {} : { signal: options.signal }
   );
