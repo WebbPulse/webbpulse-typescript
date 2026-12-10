@@ -13,6 +13,20 @@ export {
 } from './button';
 export { cn, type ClassValue } from './cn';
 export {
+  ConfirmDialog,
+  type ConfirmDialogProps,
+  type ConfirmDialogVariant,
+  type TypedConfirmation,
+} from './confirm-dialog';
+export {
+  Dialog,
+  DialogClose,
+  dialogVariants,
+  type DialogCloseProps,
+  type DialogProps,
+  type DialogSize,
+} from './dialog';
+export {
   Spinner,
   spinnerVariants,
   type SpinnerProps,

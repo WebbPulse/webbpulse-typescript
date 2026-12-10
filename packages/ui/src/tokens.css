@@ -26,7 +26,13 @@
   --wp-color-warning-soft: hsl(48 96% 91%);
   --wp-color-info: hsl(217 91% 45%);
   --wp-color-info-soft: hsl(214 95% 94%);
+  --wp-color-overlay: hsl(222 47% 11% / 0.4);
+  --wp-color-surface: hsl(0 0% 100%);
+  --wp-shadow-overlay:
+    0 10px 15px -3px hsl(222 47% 11% / 0.1),
+    0 4px 6px -4px hsl(222 47% 11% / 0.1);
   --wp-radius-sm: 0.25rem;
+  --wp-radius-lg: 0.5rem;
   --wp-radius-md: 0.375rem;
   --wp-radius-full: 9999px;
   --wp-font-sans:
@@ -35,11 +41,14 @@
   --wp-font-size-sm: 0.875rem;
   --wp-font-size-md: 1rem;
   --wp-font-weight-medium: 500;
+  --wp-font-weight-semibold: 600;
+  --wp-line-height-normal: 1.5;
   --wp-space-1: 0.25rem;
   --wp-space-2: 0.5rem;
   --wp-space-3: 0.75rem;
   --wp-space-4: 1rem;
   --wp-space-6: 1.5rem;
+  --wp-space-8: 2rem;
   --wp-control-height-sm: 2rem;
   --wp-control-height-md: 2.5rem;
   --wp-control-height-lg: 2.75rem;
@@ -49,6 +58,11 @@
   --wp-disabled-opacity: 0.5;
   --wp-transition-duration: 120ms;
   --wp-spinner-duration: 700ms;
+  --wp-z-overlay: 50;
+  --wp-dialog-width-sm: 24rem;
+  --wp-dialog-width-md: 32rem;
+  --wp-dialog-width-lg: 42rem;
+  --wp-dialog-width-xl: 64rem;
 }
 
 [data-theme='dark'],
@@ -79,4 +93,8 @@
   --wp-color-warning-soft: hsl(38 92% 50% / 0.15);
   --wp-color-info: hsl(217 91% 60%);
   --wp-color-info-soft: hsl(217 91% 60% / 0.15);
+  --wp-color-overlay: hsl(0 0% 0% / 0.6);
+  --wp-color-surface: hsl(222 47% 9%);
+  --wp-shadow-overlay:
+    0 10px 15px -3px hsl(0 0% 0% / 0.4), 0 4px 6px -4px hsl(0 0% 0% / 0.4);
 }

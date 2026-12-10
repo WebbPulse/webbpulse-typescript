@@ -1,7 +1,8 @@
 # @webbpulse/ui
 
-Accessible React primitives for WebbPulse applications: `Button`, `Spinner` and
-`Badge`, a `cn` class name helper, and a theme of CSS variables. The components
+Accessible React primitives for WebbPulse applications: `Button`, `Spinner`,
+`Badge`, `Dialog` and `ConfirmDialog`, a `cn` class name helper, and a theme of
+CSS variables. The components
 emit plain `wp-*` class names that `styles.css` styles from the variables alone,
 so an application needs no Tailwind to use them. React and React DOM are peer
 dependencies.
@@ -52,6 +53,60 @@ visually hidden unless `showLabel` is set. `size` is `sm`, `md` (the default) or
 
 A tinted pill. `variant` is `neutral` (the default), `primary`, `success`,
 `warning`, `destructive`, `info` or `outline`.
+
+## Dialog
+
+A modal on Radix Dialog. It traps focus, closes on Escape, an outside click or
+the corner close button, and returns focus on close to whatever held it when the
+dialog opened. Control it with `open` and `onOpenChange`, or leave it
+uncontrolled with a `trigger` element (and `defaultOpen`). `title` names the
+dialog and `description` describes it; `hideTitle` keeps the name but hides it
+visually. `size` is `sm`, `md` (the default), `lg` or `xl`. `footer` holds the
+actions, and `DialogClose` wraps one so it closes the dialog. `hideClose` drops
+the corner button and `closeLabel` renames it.
+
+```tsx
+<Dialog
+  trigger={<Button>Rename</Button>}
+  title="Rename project"
+  footer={
+    <>
+      <DialogClose>
+        <Button variant="outline">Cancel</Button>
+      </DialogClose>
+      <Button type="submit" form="rename">
+        Save
+      </Button>
+    </>
+  }
+>
+  <form id="rename">...</form>
+</Dialog>
+```
+
+## ConfirmDialog
+
+A yes-or-no question in a small Dialog. `children` says what confirming does,
+`variant="destructive"` makes the confirm button red, and `confirmLabel` and
+`cancelLabel` name the buttons. `onConfirm` may return a promise: both buttons
+disable until it settles, the dialog closes when it resolves and stays open when
+it rejects, so the caller can show its error. `onCancel` runs on Cancel, Escape
+or an outside click. `confirmation` asks the user to type a phrase first; the
+confirm button stays disabled until it matches, ignoring surrounding space and,
+with `ignoreCase`, case.
+
+```tsx
+<ConfirmDialog
+  trigger={<Button variant="destructive">Delete workspace</Button>}
+  title="Delete workspace?"
+  variant="destructive"
+  confirmLabel="Delete"
+  confirmation={{ expected: workspace.slug, label: `Type ${workspace.slug}` }}
+  onConfirm={() => deleteWorkspace(workspace.id)}
+>
+  Every project and issue in it is deleted after 30 days.
+</ConfirmDialog>
+```
 
 ## cn
 
@@ -119,11 +174,13 @@ Omnissiah's self-installable core cannot install from CodeArtifact, so it copies
 - The theme is the two stylesheets in `src/`; no Tailwind preset or build step
   is needed.
 
-`src/contract.test.ts` enforces the first two points, so a change that breaks
+`src/contract.test.ts` enforces the first two points, and checks that every
+`wp-*` class the source names has a rule in `styles.css`, so a change that breaks
 vendoring fails CI here rather than in the copy.
 
 ## Radix
 
 `@radix-ui/react-dialog`, `-select`, `-tabs`, `-toast`, `-dropdown-menu`,
 `-switch`, `-checkbox` and `-tooltip` are already dependencies, for the
-primitives that follow. Only `@radix-ui/react-slot` is used so far.
+primitives that follow. `@radix-ui/react-slot` and `@radix-ui/react-dialog` are
+used so far.
