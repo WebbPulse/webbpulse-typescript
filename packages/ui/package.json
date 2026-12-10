@@ -1,6 +1,6 @@
 {
   "name": "@webbpulse/ui",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Accessible React primitives for WebbPulse applications, themed by CSS variables so they work with or without Tailwind.",
   "license": "UNLICENSED",
   "type": "module",
