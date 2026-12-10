@@ -90,10 +90,15 @@ repository's [`.npmrc`](.npmrc) reads both values from the environment:
 ```bash
 export CODEARTIFACT_DOMAIN_OWNER=432410731887
 export CODEARTIFACT_REGISTRY_HOST="webbpulse-${CODEARTIFACT_DOMAIN_OWNER}.d.codeartifact.us-west-2.amazonaws.com/npm/npm/"
-export CODEARTIFACT_AUTH_TOKEN=$(aws codeartifact get-authorization-token \
+CODEARTIFACT_AUTH_TOKEN="$(aws codeartifact get-authorization-token \
   --domain webbpulse --domain-owner "$CODEARTIFACT_DOMAIN_OWNER" \
-  --region us-west-2 --query authorizationToken --output text)
+  --region us-west-2 --query authorizationToken --output text)" npm ci
 ```
+
+The token is scoped to the one `npm` command that needs it. Never `export` it or
+echo it: a token in your shell environment ends up in logs, transcripts and
+child processes. Prefer `aws codeartifact login` above when you do not need the
+checked-in `.npmrc`.
 
 In CI the token comes from OIDC. There are no personal tokens anywhere. Domain
 `webbpulse`, repository `npm`, region `us-west-2`, account `432410731887`.
