@@ -53,6 +53,36 @@ describe('LegalPage', () => {
     expect(screen.getByText('What we collect.')).toBeTruthy();
   });
 
+  it('renders a node title inside the level one heading with its markup', () => {
+    render(
+      <LegalPage
+        title={
+          <>
+            Privacy <span className="accent">Policy</span>
+          </>
+        }
+        effectiveDate="October 14, 2026"
+        contactEmail="legal@example.com"
+        classNames={{ title: 'title-class' }}
+      >
+        <p>Body</p>
+      </LegalPage>
+    );
+    const heading = screen.getByRole('heading', { level: 1 });
+    expect(heading.textContent).toBe('Privacy Policy');
+    expect(heading.className).toBe('title-class');
+    expect(heading.innerHTML).toBe(
+      'Privacy <span class="accent">Policy</span>'
+    );
+  });
+
+  it('renders a string title as plain text in the heading', () => {
+    render(privacyPage());
+    const heading = screen.getByRole('heading', { level: 1 });
+    expect(heading.innerHTML).toBe('Privacy Policy');
+    expect(heading.children).toHaveLength(0);
+  });
+
   it('shows the effective date with a default label and machine date', () => {
     render(privacyPage());
     const time = screen.getByText('October 14, 2026');
