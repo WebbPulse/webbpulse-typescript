@@ -9,6 +9,12 @@
  */
 
 import {
+  nullableParser,
+  type ApiClient,
+  type ResponseParser,
+} from '@webbpulse/api-client';
+
+import {
   createAuthClient,
   type AuthClient,
   type AuthClientOptions,
@@ -87,8 +93,15 @@ export interface IdentityClientSingletonOptions<TUser> {
    */
   relativeAs?: RelativeOriginMode;
   /**
-   * Reads the current user. Defaults to a `GET` of `currentUserPath` returning
-   * `response.data ?? null`, which is what every product does.
+   * Narrows the signed in user, a zod or valibot schema or any function from
+   * `unknown` to the user. It checks both the user a token response embeds and
+   * the default `loadUser`'s read of `currentUserPath`, where a body it rejects
+   * lands in the client's `state.error` with a null user.
+   */
+  parseUser?: ResponseParser<TUser>;
+  /**
+   * Reads the current user. Defaults to a `GET` of `currentUserPath` narrowed
+   * by `parseUser`, which is what every product does.
    */
   loadUser?: AuthClientOptions<TUser>['loadUser'];
   /** `credentials` for every call. Defaults to `'include'`. */
@@ -97,19 +110,40 @@ export interface IdentityClientSingletonOptions<TUser> {
   timeoutMs?: number;
   /**
    * Extra options folded into `createAuthClient`, for anything this factory
-   * does not model, such as `onSessionEnded` or `paths`. `baseUrl`, `loadUser`
-   * and the WebAuthn seam are this factory's own.
+   * does not model, such as `onSessionEnded` or `paths`. `baseUrl`,
+   * `loadUser`, `parseUser` and the WebAuthn seam are this factory's own.
    */
   authClientOptions?: Omit<
     AuthClientOptions<TUser>,
-    'baseUrl' | 'loadUser' | 'webAuthn'
+    'baseUrl' | 'loadUser' | 'parseUser' | 'webAuthn'
   >;
   /**
    * Constructs the client from the resolved options. Defaults to
    * `createAuthClient`, and exists so a test can assert what was built without
    * mocking the module.
    */
-  createClient?: (options: AuthClientOptions<TUser>) => AuthClient<TUser>;
+  createClient?(options: AuthClientOptions<TUser>): AuthClient<TUser>;
+}
+
+/**
+ * Options for a singleton typed to a user, which must say how the user is
+ * narrowed: a `parseUser`, a `loadUser`, or both.
+ */
+export type TypedIdentityClientSingletonOptions<TUser> =
+  IdentityClientSingletonOptions<TUser> &
+    (
+      | { parseUser: ResponseParser<TUser> }
+      | { loadUser: (client: ApiClient) => Promise<TUser | null> }
+    );
+
+/**
+ * Passes a value through untouched, the user parser of an untyped singleton.
+ *
+ * @param value - The user as the server sent it.
+ * @returns The same value.
+ */
+function passThroughUser(value: unknown): unknown {
+  return value;
 }
 
 /** Where the signed in profile is read from, unless a product says otherwise. */
@@ -173,11 +207,30 @@ export interface IdentityClientSingleton<TUser> {
  * @returns The singleton accessors.
  */
 export function createIdentityClientSingleton<TUser>(
-  options: IdentityClientSingletonOptions<TUser>
-): IdentityClientSingleton<TUser> {
+  options: TypedIdentityClientSingletonOptions<TUser>
+): IdentityClientSingleton<TUser>;
+/**
+ * Builds the lazy identity client singleton for an untyped user: with neither
+ * `parseUser` nor `loadUser`, the user is whatever the server sent.
+ *
+ * @param options - The client options and the lazy factory configuration.
+ * @returns The singleton accessors.
+ */
+export function createIdentityClientSingleton(
+  options: IdentityClientSingletonOptions<unknown>
+): IdentityClientSingleton<unknown>;
+/**
+ * Builds the lazy identity client singleton.
+ *
+ * @param options - The client options and the lazy factory configuration.
+ * @returns The singleton accessors.
+ */
+export function createIdentityClientSingleton(
+  options: IdentityClientSingletonOptions<unknown>
+): IdentityClientSingleton<unknown> {
   const currentUserPath = options.currentUserPath ?? DEFAULT_CURRENT_USER_PATH;
 
-  let client: AuthClient<TUser> | null = null;
+  let client: AuthClient<unknown> | null = null;
   let built = false;
   let webAuthnAdapter: WebAuthnAdapter | null = null;
 
@@ -187,30 +240,36 @@ export function createIdentityClientSingleton<TUser>(
       options.relativeAs === undefined ? {} : { relativeAs: options.relativeAs }
     );
 
-  const loadUser: NonNullable<AuthClientOptions<TUser>['loadUser']> =
+  const parseUser = options.parseUser ?? passThroughUser;
+  const parseCurrentUser = nullableParser(parseUser);
+  const loadUser: NonNullable<AuthClientOptions<unknown>['loadUser']> =
     options.loadUser ??
     ((apiClient) =>
       apiClient
-        .get<TUser>(currentUserPath)
+        .get(currentUserPath, { parse: parseCurrentUser })
         .then((response) => response.data ?? null));
 
   return {
-    getClient: (): AuthClient<TUser> | null => {
+    getClient: (): AuthClient<unknown> | null => {
       if (built) return client;
       built = true;
       const origin = identityOrigin();
-      const build = options.createClient ?? createAuthClient<TUser>;
-      client = build({
+      const resolved: AuthClientOptions<unknown> = {
         ...options.authClientOptions,
         baseUrl: origin === '' ? globalThis.location.origin : origin,
         loadUser,
+        parseUser,
         clientOptions: {
           credentials: options.credentials ?? 'include',
           timeoutMs: options.timeoutMs ?? 30000,
           ...options.authClientOptions?.clientOptions,
         },
         ...(webAuthnAdapter === null ? {} : { webAuthn: webAuthnAdapter }),
-      });
+      };
+      client =
+        options.createClient === undefined
+          ? createAuthClient(resolved)
+          : options.createClient(resolved);
       return client;
     },
     identityOrigin,

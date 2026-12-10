@@ -8,9 +8,11 @@ application importing only the core never pulls React into its bundle.
 import { createAuthClient } from '@webbpulse/auth';
 import { createApiClient } from '@webbpulse/api-client';
 
-const auth = createAuthClient<UserRead>({
+const auth = createAuthClient({
   baseUrl: config.apiBaseUrl,
-  loadUser: (client) => client.get<UserRead>('/users/me').then((r) => r.data),
+  parseUser: UserReadSchema,
+  loadUser: (client) =>
+    client.get('/users/me', { parse: UserReadSchema }).then((r) => r.data),
   onSessionEnded: () => router.navigate('/login'),
 });
 
@@ -18,14 +20,42 @@ const client = createApiClient({ baseUrl: config.apiBaseUrl, auth });
 ```
 
 ```tsx
-import { AuthProvider, useAuth } from '@webbpulse/auth/react';
+import { createAuthContext } from '@webbpulse/auth/react';
+
+export const { AuthProvider, useAuth, useAuthClient } =
+  createAuthContext<UserRead>();
 
 <AuthProvider client={auth} onSessionEnded={() => navigate('/login')}>
   <App />
 </AuthProvider>;
 
-const { status, user, isAuthenticated, login, logout } = useAuth<UserRead>();
+const { status, user, isAuthenticated, login, logout } = useAuth(); // user: UserRead | null
 ```
+
+## Typed users are parsed, not asserted
+
+The user is typed only where it is validated: at the client, never in a hook.
+
+- **`createAuthClient<User>` needs `parseUser` or `loadUser`.** `parseUser`
+  takes a function `(value: unknown) => User` or any object with a `parse`
+  method (a zod or valibot schema fits) and checks the user a token response
+  embeds. `loadUser` reads the user itself, typically through
+  `client.get(path, { parse })`. An embedded user the parser rejects is
+  dropped, `loadUser` is tried, and when nothing recovers a user the
+  `ApiResponseValidationError` lands in `state.error`; its message carries no
+  response body. With `loadUser` and no `parseUser` the embedded user is
+  ignored and `loadUser` supplies it.
+- **`createAuthClient(options)` with neither** stays untyped: the user is
+  `unknown`, taken as the API sent it.
+- **`createAuthContext<User>()`** returns a provider and hooks bound to a typed
+  context. Its provider takes an `AuthClient<User>` and renders the untyped
+  `AuthProvider` too, so every untyped hook (`useAuth`, `useQueryAuth`,
+  `useStepUp`, ...) keeps working beneath it. A typed hook outside its own
+  provider throws.
+- **The package-level `useAuth`, `useAuthClient`, `useAuthState` and
+  `useSignInFlow` are untyped** and take no type argument. Migrating from
+  `useAuth<User>()`: create the context once with `createAuthContext<User>()`
+  and use its hooks and provider.
 
 ## How the session is held
 
@@ -91,7 +121,7 @@ mid-request loses the MFA challenge about to arrive. Gate on these instead. From
 | `isAuthenticated` | A session is held, including during a call on a live session.     | A redirect.               |
 
 ```tsx
-const { isAuthenticated, isLoading } = useAuth<UserRead>();
+const { isAuthenticated, isLoading } = useAuth();
 
 if (isLoading) return <Spinner />;
 if (!isAuthenticated) return <Navigate to="/login" replace />;
@@ -825,8 +855,9 @@ configuration call plus its own re-exports rather than eighty copied lines.
 ```ts
 import { createIdentityClientSingleton } from '@webbpulse/auth/browser';
 
-const identity = createIdentityClientSingleton<UserRead>({
+const identity = createIdentityClientSingleton({
   apiBaseUrl: () => appConfig.apiBaseUrl,
+  parseUser: UserReadSchema,
 });
 
 export const getIdentityClient = identity.getClient;
@@ -837,6 +868,10 @@ export const setWebAuthnAdapterForTests = identity.setWebAuthnAdapterForTests;
 export const resetIdentityClientForTests = identity.resetForTests;
 ```
 
+- **`parseUser` types the client.** The default `loadUser` reads
+  `currentUserPath` through it, a 204 or `null` meaning no user, and the
+  embedded user is checked with it too. Without `parseUser` or a `loadUser` of
+  its own the singleton is untyped.
 - **The client is built on the first `getClient()`**, not at import time, so a
   module importing it does not construct a network capable object to be
   imported. The result is cached, a null included.
@@ -1053,12 +1088,17 @@ today, and it is cookie only. Constructing one warns. New code should use
 `AuthClient`, which models the same session plus passkeys, OAuth, TOTP and the
 email flows, and reports refusals as outcomes rather than throwing.
 
+`parseUser` is required: pass a parser for a typed user, or `(value) => value`
+to keep it `unknown`. The typed React bindings come from
+`createSessionContext<User, Credentials>()`; the package-level
+`SessionProvider` and hooks are untyped.
+
 ## Exports
 
 `@webbpulse/auth`
 
-- Client: `AuthClient`, `createAuthClient`, and the deprecated
-  `SessionManager`.
+- Client: `AuthClient`, `createAuthClient`, `TypedAuthClientOptions`,
+  `TimerHandle`, and the deprecated `SessionManager`.
 - Return destinations: `safeReturnPath`, `isSafeReturnPath`,
   `identityReturnUrl`.
 - Errors: `AUTH_ERROR_CODES`, `AuthSessionEndedError`, `StepUpCancelledError`, `getAuthErrorCode`,
@@ -1097,7 +1137,7 @@ Types accompany each group, including `AuthClientOptions`, `AuthState`,
 
 `@webbpulse/auth/react`
 
-`AuthProvider`, `useAuth`, `useAuthClient`, `useAuthState`, `useSessionEnded`,
+`AuthProvider`, `createAuthContext`, `useAuth`, `useAuthClient`, `useAuthState`, `useSessionEnded`,
 `useOAuthCallback`, `usePasskeySignInSupport`, `usePasskeySignInButton`,
 `useOAuthProviderLinks`, `useEmailVerificationLink`,
 `useEmailVerificationWatch`, `useEmailVerificationResend`, `useQueryAuth`,
@@ -1105,8 +1145,9 @@ Types accompany each group, including `AuthClientOptions`, `AuthState`,
 `DISMISSAL_STORAGE_PREFIX`,
 `EMAIL_VERIFICATION_WATCH_INTERVAL_MS`,
 `EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS`, and the
-deprecated `SessionProvider`, `useSession`, `useSessionState`,
-`useSessionManager`, with `AuthProviderProps`, `UseAuthResult`, `AnyAuthClient`,
+deprecated `SessionProvider`, `createSessionContext`, `useSession`,
+`useSessionState`, `useSessionManager`, with `AuthProviderProps`,
+`UseAuthResult`, `TypedAuth`, `TypedSession`, `AnyAuthClient`,
 `PasskeySignInSupport`, `PasskeySignInSupportOptions`, `PasskeySignInButton`,
 `PasskeySignInButtonOptions`, `OAuthProviderLink`, `OAuthProviderLinksOptions`,
 `EmailVerificationLinkState`, `EmailVerificationLinkOptions`,
@@ -1123,7 +1164,8 @@ deprecated `SessionProvider`, `useSession`, `useSessionState`,
 
 `createIdentityClientSingleton`, `identityOriginFrom`, `identityUrl` and
 `DEFAULT_CURRENT_USER_PATH`, with `IdentityClientSingleton`,
-`IdentityClientSingletonOptions`, `RelativeOriginMode` and `ConfigValue`.
+`IdentityClientSingletonOptions`, `TypedIdentityClientSingletonOptions`,
+`RelativeOriginMode` and `ConfigValue`.
 
 `@webbpulse/auth/panels`
 

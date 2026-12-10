@@ -24,6 +24,7 @@ import {
   reportNetworkSuccess,
   type ReachabilityProbe,
 } from './online.js';
+import { parseResponse, type ResponseParser } from './parse.js';
 import { joinUrl, serializeQuery, type QueryParams } from './query.js';
 
 /** Header the API returns carrying the per request uuid7 correlation id. */
@@ -93,6 +94,22 @@ export interface RequestOptions {
    */
   skipUnauthorizedHandling?: boolean;
 }
+
+/**
+ * Per request options carrying the parser that types the response body. The
+ * parser runs on every 2xx body except a conditional 304, whose `data` stays
+ * undefined as documented on {@link ApiResponse}; a body it rejects fails the
+ * call with an `ApiResponseValidationError`.
+ */
+export interface ParsedRequestOptions<T> extends RequestOptions {
+  /** Parses the response body, or the `Response` itself when `raw` is set. */
+  parse: ResponseParser<T>;
+}
+
+/** Per request options with an optional parser, as the implementations read them. */
+type MaybeParsedRequestOptions<T> = RequestOptions & {
+  parse?: ResponseParser<T>;
+};
 
 /**
  * A response, plus the metadata a caller needs for logging and auth. A request
@@ -419,24 +436,36 @@ export class ApiClient {
 
   /**
    * Sends a request, refreshing and replaying once on a 401, and reports the
-   * final unauthorized outcome, if any, to `onUnauthorized` exactly once.
+   * final unauthorized outcome, if any, to `onUnauthorized` exactly once. With
+   * a `parse` option the body is run through it and the result is typed by it;
+   * without one the body is `unknown`.
    *
    * @param method - The HTTP method.
    * @param path - The path, resolved against the base URL.
-   * @param options - Per-call options.
+   * @param options - Per-call options, and the parser that types the body.
    * @returns The response.
    * @throws {@link ApiError} for a failed response, after any refresh and
-   * replay; a network or timeout error when the transport gives up.
+   * replay; a network or timeout error when the transport gives up; an
+   * `ApiResponseValidationError` when the parser rejects the body.
    */
-  async request<T = unknown>(
+  request<T>(
     method: string,
     path: string,
-    options: RequestOptions = {}
-  ): Promise<ApiResponse<T>> {
+    options: ParsedRequestOptions<T>
+  ): Promise<ApiResponse<T>>;
+  request(
+    method: string,
+    path: string,
+    options?: RequestOptions
+  ): Promise<ApiResponse<unknown>>;
+  async request<T>(
+    method: string,
+    path: string,
+    options: MaybeParsedRequestOptions<T> = {}
+  ): Promise<ApiResponse<unknown>> {
+    let response: ApiResponse<unknown>;
     try {
-      const response = await this.requestWithAuthRetry(method, path, options);
-      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-      return response as ApiResponse<T>;
+      response = await this.requestWithAuthRetry(method, path, options);
     } catch (error) {
       if (
         error instanceof ApiError &&
@@ -447,6 +476,16 @@ export class ApiClient {
       }
       throw error;
     }
+    if (options.parse === undefined || response.status === 304) {
+      return response;
+    }
+    const data = parseResponse(options.parse, response.data, {
+      url: joinUrl(this.baseUrl, path),
+      method: method.toUpperCase(),
+      status: response.status,
+      requestId: response.requestId,
+    });
+    return { ...response, data };
   }
 
   /**
@@ -915,79 +954,127 @@ export class ApiClient {
   }
 
   /**
-   * Sends a GET request.
+   * Sends a GET request. With a `parse` option the body is typed by it;
+   * without one it is `unknown`.
    *
    * @param path - The path relative to the base URL.
-   * @param options - Per-request options.
+   * @param options - Per-request options, and the parser that types the body.
    * @returns The parsed response.
    */
-  get<T = unknown>(
+  get<T>(
+    path: string,
+    options: Omit<ParsedRequestOptions<T>, 'body'>
+  ): Promise<ApiResponse<T>>;
+  get(
     path: string,
     options?: Omit<RequestOptions, 'body'>
-  ): Promise<ApiResponse<T>> {
-    return this.request<T>('GET', path, options);
+  ): Promise<ApiResponse<unknown>>;
+  get<T>(
+    path: string,
+    options: Omit<MaybeParsedRequestOptions<T>, 'body'> = {}
+  ): Promise<ApiResponse<unknown>> {
+    return this.request('GET', path, options);
   }
 
   /**
-   * Sends a POST request.
+   * Sends a POST request. With a `parse` option the body is typed by it;
+   * without one it is `unknown`.
    *
    * @param path - The path relative to the base URL.
    * @param body - The request body.
-   * @param options - Per-request options.
+   * @param options - Per-request options, and the parser that types the body.
    * @returns The parsed response.
    */
-  post<T = unknown>(
+  post<T>(
+    path: string,
+    body: unknown,
+    options: ParsedRequestOptions<T>
+  ): Promise<ApiResponse<T>>;
+  post(
     path: string,
     body?: unknown,
     options?: RequestOptions
-  ): Promise<ApiResponse<T>> {
-    return this.request<T>('POST', path, { ...options, body });
+  ): Promise<ApiResponse<unknown>>;
+  post<T>(
+    path: string,
+    body?: unknown,
+    options: MaybeParsedRequestOptions<T> = {}
+  ): Promise<ApiResponse<unknown>> {
+    return this.request('POST', path, { ...options, body });
   }
 
   /**
-   * Sends a PUT request.
+   * Sends a PUT request. With a `parse` option the body is typed by it;
+   * without one it is `unknown`.
    *
    * @param path - The path relative to the base URL.
    * @param body - The request body.
-   * @param options - Per-request options.
+   * @param options - Per-request options, and the parser that types the body.
    * @returns The parsed response.
    */
-  put<T = unknown>(
+  put<T>(
+    path: string,
+    body: unknown,
+    options: ParsedRequestOptions<T>
+  ): Promise<ApiResponse<T>>;
+  put(
     path: string,
     body?: unknown,
     options?: RequestOptions
-  ): Promise<ApiResponse<T>> {
-    return this.request<T>('PUT', path, { ...options, body });
+  ): Promise<ApiResponse<unknown>>;
+  put<T>(
+    path: string,
+    body?: unknown,
+    options: MaybeParsedRequestOptions<T> = {}
+  ): Promise<ApiResponse<unknown>> {
+    return this.request('PUT', path, { ...options, body });
   }
 
   /**
-   * Sends a PATCH request.
+   * Sends a PATCH request. With a `parse` option the body is typed by it;
+   * without one it is `unknown`.
    *
    * @param path - The path relative to the base URL.
    * @param body - The request body.
-   * @param options - Per-request options.
+   * @param options - Per-request options, and the parser that types the body.
    * @returns The parsed response.
    */
-  patch<T = unknown>(
+  patch<T>(
+    path: string,
+    body: unknown,
+    options: ParsedRequestOptions<T>
+  ): Promise<ApiResponse<T>>;
+  patch(
     path: string,
     body?: unknown,
     options?: RequestOptions
-  ): Promise<ApiResponse<T>> {
-    return this.request<T>('PATCH', path, { ...options, body });
+  ): Promise<ApiResponse<unknown>>;
+  patch<T>(
+    path: string,
+    body?: unknown,
+    options: MaybeParsedRequestOptions<T> = {}
+  ): Promise<ApiResponse<unknown>> {
+    return this.request('PATCH', path, { ...options, body });
   }
 
   /**
-   * Sends a DELETE request.
+   * Sends a DELETE request. With a `parse` option the body is typed by it;
+   * without one it is `unknown`.
    *
    * @param path - The path relative to the base URL.
-   * @param options - Per-request options.
+   * @param options - Per-request options, and the parser that types the body.
    * @returns The parsed response.
    */
-  delete<T = unknown>(
+  delete<T>(
     path: string,
-    options?: RequestOptions
-  ): Promise<ApiResponse<T>> {
-    return this.request<T>('DELETE', path, options);
+    options: ParsedRequestOptions<T>
+  ): Promise<ApiResponse<T>>;
+  delete(path: string, options?: RequestOptions): Promise<ApiResponse<unknown>>;
+  delete<T>(
+    path: string,
+    options: MaybeParsedRequestOptions<T> = {}
+  ): Promise<ApiResponse<unknown>> {
+    return this.request('DELETE', path, options);
   }
 }
 

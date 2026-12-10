@@ -3,16 +3,34 @@ import type { ReactNode } from 'react';
 import { describe, expect, it, vi, type Mock } from 'vitest';
 
 import { createAuthClient } from './auth-client.js';
-import {
-  AuthProvider,
-  useSignInFlow,
-  type AnyAuthClient,
-  type SignInFlowOptions,
-} from './react.js';
+import { type SignInFlowOptions, createAuthContext } from './react.js';
 
 interface User {
   id: string;
   email: string;
+}
+
+const typed = createAuthContext<User>();
+
+/**
+ * Narrows a test user.
+ *
+ * @param value - The untyped user.
+ * @returns The user.
+ * @throws Error when the value is not a user.
+ */
+function parseUser(value: unknown): User {
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    'id' in value &&
+    typeof value.id === 'string' &&
+    'email' in value &&
+    typeof value.email === 'string'
+  ) {
+    return { id: value.id, email: value.email };
+  }
+  throw new Error('not a user');
 }
 
 const ALICE: User = { id: 'u_1', email: 'alice@example.test' };
@@ -119,6 +137,7 @@ function renderFlow(
 ) {
   const fetchMock = routedFetch(routes);
   const client = createAuthClient<User>({
+    parseUser,
     baseUrl: 'https://api.example.test',
     disableProactiveRefresh: true,
     clientOptions: { fetch: fetchMock, retries: 0 },
@@ -126,15 +145,12 @@ function renderFlow(
   });
   function Wrapper({ children }: { children: ReactNode }): ReactNode {
     return (
-      <AuthProvider
-        client={client as unknown as AnyAuthClient}
-        initializeOnMount={false}
-      >
+      <typed.AuthProvider client={client} initializeOnMount={false}>
         {children}
-      </AuthProvider>
+      </typed.AuthProvider>
     );
   }
-  const view = renderHook(() => useSignInFlow<User>(options), {
+  const view = renderHook(() => typed.useSignInFlow(options), {
     wrapper: Wrapper,
   });
   return { ...view, client, fetchMock, webAuthn };

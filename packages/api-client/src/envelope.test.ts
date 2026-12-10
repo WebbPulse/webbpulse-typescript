@@ -193,7 +193,7 @@ describe('createEnvelopeClient', () => {
       .mockResolvedValue(jsonResponse([{ id: 1, title: 'One' }]));
     const api = createEnvelopeClient(clientWith(fetchMock as never));
 
-    const result = await api.get<{ id: number; title: string }[]>('/projects/');
+    const result = await api.get('/projects/');
 
     expect(result.error).toBeUndefined();
     expect(result.data).toEqual([{ id: 1, title: 'One' }]);

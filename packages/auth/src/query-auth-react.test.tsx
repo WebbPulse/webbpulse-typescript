@@ -100,7 +100,11 @@ describe('useQueryAuth', () => {
     function Probe(): React.ReactNode {
       const auth = useQueryAuth();
       const { data } = usePolledQuery(fetcher, { auth });
-      return <span data-testid="data">{data ?? 'none'}</span>;
+      return (
+        <span data-testid="data">
+          {typeof data === 'string' ? data : 'none'}
+        </span>
+      );
     }
 
     render(

@@ -8,6 +8,27 @@ interface User {
   email: string;
 }
 
+/**
+ * Narrows a test user.
+ *
+ * @param value - The untyped user.
+ * @returns The user.
+ * @throws Error when the value is not a user.
+ */
+function parseUser(value: unknown): User {
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    'id' in value &&
+    typeof value.id === 'string' &&
+    'email' in value &&
+    typeof value.email === 'string'
+  ) {
+    return { id: value.id, email: value.email };
+  }
+  throw new Error('not a user');
+}
+
 const ALICE: User = { id: 'u_1', email: 'alice@example.test' };
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -66,6 +87,7 @@ async function signedIn(routes: {
     ...routes,
   });
   const auth = createAuthClient<User>({
+    parseUser,
     baseUrl: 'https://api.example.test',
     disableProactiveRefresh: true,
     clientOptions: { fetch: fetchMock, retries: 0 },
@@ -263,6 +285,7 @@ describe('AuthClient.revokeOtherSessions', () => {
       '/identity/sessions/others': () => jsonResponse({ revoked: 1 }),
     });
     const auth = createAuthClient<User>({
+      parseUser,
       baseUrl: 'https://api.example.test',
       disableProactiveRefresh: true,
       paths: { sessionsRevokeOthers: '/identity/sessions/others' },
@@ -341,6 +364,7 @@ describe('AuthClient.confirmEmailChange', () => {
       '/api/auth/email/change/confirm': () => jsonResponse({ changed: true }),
     });
     const auth = createAuthClient<User>({
+      parseUser,
       baseUrl: 'https://api.example.test',
       disableProactiveRefresh: true,
       clientOptions: { fetch: fetchMock, retries: 0 },

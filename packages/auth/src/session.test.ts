@@ -1,10 +1,35 @@
-import { createApiClient, type ApiClient } from '@webbpulse/api-client';
+import {
+  ApiResponseValidationError,
+  createApiClient,
+  type ApiClient,
+} from '@webbpulse/api-client';
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import { SessionManager, type SessionState } from './session.js';
 
 interface User {
   id: number;
   username: string;
+}
+
+/**
+ * Narrows a test user.
+ *
+ * @param value - The untyped user.
+ * @returns The user.
+ * @throws Error when the value is not a user.
+ */
+function parseUser(value: unknown): User {
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    'id' in value &&
+    typeof value.id === 'number' &&
+    'username' in value &&
+    typeof value.username === 'string'
+  ) {
+    return { id: value.id, username: value.username };
+  }
+  throw new Error('not a user');
 }
 
 const ALICE: User = { id: 1, username: 'alice' };
@@ -43,6 +68,7 @@ function clientWith(results: (Response | Error)[]): {
 describe('SessionManager construction', () => {
   it('starts in the unknown state', () => {
     const manager = new SessionManager({
+      parseUser: (value) => value,
       client: clientWith([]).client,
       mode: 'cookie',
     });
@@ -57,9 +83,45 @@ describe('SessionManager construction', () => {
 });
 
 describe('SessionManager.refresh', () => {
+  it('records a current user the parser rejects as an error', async () => {
+    const { client } = clientWith([
+      jsonResponse({ id: 'one', username: 'leaked-name' }),
+    ]);
+    const manager = new SessionManager<User>({
+      parseUser,
+      client,
+      mode: 'cookie',
+    });
+
+    await expect(manager.refresh()).resolves.toBeNull();
+    const state = manager.getState();
+    expect(state.status).toBe('anonymous');
+    expect(state.error).toBeInstanceOf(ApiResponseValidationError);
+    expect(state.error?.message).not.toContain('leaked-name');
+  });
+
+  it('parses a user embedded in the login response', async () => {
+    const { client } = clientWith([
+      jsonResponse({ user: { ...ALICE, extra: true } }),
+    ]);
+    const manager = new SessionManager<User, { username: string }>({
+      parseUser,
+      client,
+      mode: 'cookie',
+    });
+
+    const result = await manager.login({ username: 'alice' });
+    expect(result.user).toEqual(ALICE);
+    expect(manager.getState().user).toEqual(ALICE);
+  });
+
   it('authenticates from the current user endpoint', async () => {
     const { client, fetchMock } = clientWith([jsonResponse(ALICE)]);
-    const manager = new SessionManager<User>({ client, mode: 'cookie' });
+    const manager = new SessionManager<User>({
+      parseUser,
+      client,
+      mode: 'cookie',
+    });
 
     await expect(manager.refresh()).resolves.toEqual(ALICE);
     expect(manager.getState()).toEqual({
@@ -77,6 +139,7 @@ describe('SessionManager.refresh', () => {
   it('honours a custom current user path', async () => {
     const { client, fetchMock } = clientWith([jsonResponse(ALICE)]);
     const manager = new SessionManager<User>({
+      parseUser,
       client,
       mode: 'cookie',
       currentUserPath: '/api/v1/admin/me',
@@ -92,7 +155,11 @@ describe('SessionManager.refresh', () => {
     const { client } = clientWith([
       jsonResponse({ detail: 'Not authenticated' }, 401),
     ]);
-    const manager = new SessionManager<User>({ client, mode: 'cookie' });
+    const manager = new SessionManager<User>({
+      parseUser,
+      client,
+      mode: 'cookie',
+    });
 
     await expect(manager.refresh()).resolves.toBeNull();
     expect(manager.getState()).toEqual({
@@ -106,7 +173,11 @@ describe('SessionManager.refresh', () => {
 
   it('records a non 401 failure as an error', async () => {
     const { client } = clientWith([jsonResponse({ detail: 'boom' }, 500)]);
-    const manager = new SessionManager<User>({ client, mode: 'cookie' });
+    const manager = new SessionManager<User>({
+      parseUser,
+      client,
+      mode: 'cookie',
+    });
 
     await expect(manager.refresh()).resolves.toBeNull();
     const state = manager.getState();
@@ -116,7 +187,11 @@ describe('SessionManager.refresh', () => {
 
   it('de-duplicates concurrent refreshes into one request', async () => {
     const { client, fetchMock } = clientWith([jsonResponse(ALICE)]);
-    const manager = new SessionManager<User>({ client, mode: 'cookie' });
+    const manager = new SessionManager<User>({
+      parseUser,
+      client,
+      mode: 'cookie',
+    });
 
     const [a, b, c] = await Promise.all([
       manager.refresh(),
@@ -130,7 +205,11 @@ describe('SessionManager.refresh', () => {
 
   it('allows a later refresh after the first settles', async () => {
     const { client, fetchMock } = clientWith([jsonResponse(ALICE)]);
-    const manager = new SessionManager<User>({ client, mode: 'cookie' });
+    const manager = new SessionManager<User>({
+      parseUser,
+      client,
+      mode: 'cookie',
+    });
 
     await manager.refresh();
     await manager.refresh();
@@ -144,6 +223,7 @@ describe('SessionManager.login', () => {
       jsonResponse({ access_token: 'tok', user: ALICE }),
     ]);
     const manager = new SessionManager<User, { username: string }>({
+      parseUser,
       client,
       mode: 'cookie',
     });
@@ -157,6 +237,7 @@ describe('SessionManager.login', () => {
       jsonResponse({ access_token: 'tok', user: ALICE }),
     ]);
     const manager = new SessionManager<User, { username: string }>({
+      parseUser,
       client,
       mode: 'cookie',
       encodeCredentials: (credentials) =>
@@ -173,6 +254,7 @@ describe('SessionManager.login', () => {
       jsonResponse({ access_token: 'tok', user: ALICE }),
     ]);
     const manager = new SessionManager<User, { username: string }>({
+      parseUser,
       client,
       mode: 'cookie',
       loginPath: '/admin/login',
@@ -187,6 +269,7 @@ describe('SessionManager.login', () => {
   it('stays anonymous when the login is not complete', async () => {
     const { client } = clientWith([jsonResponse({ requires_2fa: true })]);
     const manager = new SessionManager<User, { username: string }>({
+      parseUser,
       client,
       mode: 'cookie',
       isLoginComplete: (response) =>
@@ -204,6 +287,7 @@ describe('SessionManager.login', () => {
       jsonResponse({ detail: 'Incorrect password' }, 401),
     ]);
     const manager = new SessionManager<User, { username: string }>({
+      parseUser,
       client,
       mode: 'cookie',
     });
@@ -221,6 +305,7 @@ describe('SessionManager.logout', () => {
   it('clears the state', async () => {
     const { client } = clientWith([new Response(null, { status: 204 })]);
     manager = new SessionManager<User, unknown>({
+      parseUser,
       client,
       mode: 'cookie',
     });
@@ -240,6 +325,7 @@ describe('SessionManager.logout', () => {
   it('ends the local session even when the server call fails', async () => {
     const { client } = clientWith([jsonResponse({ detail: 'boom' }, 500)]);
     manager = new SessionManager<User, unknown>({
+      parseUser,
       client,
       mode: 'cookie',
     });
@@ -253,7 +339,11 @@ describe('SessionManager.logout', () => {
 describe('SessionManager subscriptions', () => {
   it('notifies subscribers on every transition', async () => {
     const { client } = clientWith([jsonResponse(ALICE)]);
-    const manager = new SessionManager<User>({ client, mode: 'cookie' });
+    const manager = new SessionManager<User>({
+      parseUser,
+      client,
+      mode: 'cookie',
+    });
     const seen: SessionState<User>[] = [];
     manager.subscribe((state) => seen.push(state));
 
@@ -267,7 +357,11 @@ describe('SessionManager subscriptions', () => {
 
   it('stops notifying after unsubscribe', async () => {
     const { client } = clientWith([jsonResponse(ALICE)]);
-    const manager = new SessionManager<User>({ client, mode: 'cookie' });
+    const manager = new SessionManager<User>({
+      parseUser,
+      client,
+      mode: 'cookie',
+    });
     const listener = vi.fn();
     const unsubscribe = manager.subscribe(listener);
 
@@ -279,7 +373,11 @@ describe('SessionManager subscriptions', () => {
 
   it('hands out a new state object per transition', async () => {
     const { client } = clientWith([jsonResponse(ALICE)]);
-    const manager = new SessionManager<User>({ client, mode: 'cookie' });
+    const manager = new SessionManager<User>({
+      parseUser,
+      client,
+      mode: 'cookie',
+    });
     const before = manager.getState();
 
     await manager.refresh();
@@ -291,6 +389,7 @@ describe('SessionManager subscriptions', () => {
 describe('SessionManager setUser', () => {
   it('setUser(null) returns the session to anonymous', () => {
     const manager = new SessionManager<User>({
+      parseUser,
       client: clientWith([]).client,
       mode: 'cookie',
     });

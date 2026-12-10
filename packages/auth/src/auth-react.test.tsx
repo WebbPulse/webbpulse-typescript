@@ -1,19 +1,21 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
-import { describe, expect, it, vi, type Mock } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi, type Mock } from 'vitest';
 
 import { createAuthClient, type AuthClient } from './auth-client.js';
 import {
   AuthProvider,
+  createAuthContext,
   useAuth,
   useAuthClient,
-  type AnyAuthClient,
 } from './react.js';
 
 interface User {
   id: string;
   email: string;
 }
+
+const typed = createAuthContext<User>();
 
 const ALICE: User = { id: 'u_1', email: 'alice@example.test' };
 
@@ -52,7 +54,7 @@ function clientWith(
 /** Renders the auth state as text, so assertions read off the DOM. */
 function AuthProbe(): React.ReactNode {
   const { status, user, isAuthenticated, isLoading, isBusy, pendingMfa } =
-    useAuth<User>();
+    typed.useAuth();
   return (
     <div>
       <span data-testid="status">{status}</span>
@@ -72,9 +74,9 @@ describe('AuthProvider', () => {
     );
 
     render(
-      <AuthProvider client={client as unknown as AnyAuthClient}>
+      <typed.AuthProvider client={client}>
         <AuthProbe />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
 
     await waitFor(() => {
@@ -99,9 +101,9 @@ describe('AuthProvider', () => {
     );
 
     render(
-      <AuthProvider client={client as unknown as AnyAuthClient}>
+      <typed.AuthProvider client={client}>
         <AuthProbe />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
 
     await waitFor(() => {
@@ -117,9 +119,9 @@ describe('AuthProvider', () => {
 
     render(
       <StrictMode>
-        <AuthProvider client={client as unknown as AnyAuthClient}>
+        <typed.AuthProvider client={client}>
           <AuthProbe />
-        </AuthProvider>
+        </typed.AuthProvider>
       </StrictMode>
     );
 
@@ -135,12 +137,9 @@ describe('AuthProvider', () => {
     );
 
     render(
-      <AuthProvider
-        client={client as unknown as AnyAuthClient}
-        initializeOnMount={false}
-      >
+      <typed.AuthProvider client={client} initializeOnMount={false}>
         <AuthProbe />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
 
     expect(screen.getByTestId('status').textContent).toBe('unknown');
@@ -171,9 +170,9 @@ describe('useAuth', () => {
     );
 
     render(
-      <AuthProvider client={client as unknown as AnyAuthClient}>
+      <typed.AuthProvider client={client}>
         <AuthProbe />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
     await waitFor(() => {
       expect(screen.getByTestId('status').textContent).toBe('authenticated');
@@ -190,7 +189,7 @@ describe('useAuth', () => {
   it('exposes setUser, which re-renders with no request', async () => {
     const BOB: User = { id: 'u_1', email: 'bob@example.test' };
     function Renamer(): React.ReactNode {
-      const { user, setUser } = useAuth<User>();
+      const { user, setUser } = typed.useAuth();
       return (
         <div>
           <span data-testid="email">{user?.email ?? 'none'}</span>
@@ -210,9 +209,9 @@ describe('useAuth', () => {
     );
 
     render(
-      <AuthProvider client={client as unknown as AnyAuthClient}>
+      <typed.AuthProvider client={client}>
         <Renamer />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
     await waitFor(() => {
       expect(screen.getByTestId('email').textContent).toBe(ALICE.email);
@@ -239,7 +238,7 @@ describe('useAuth', () => {
     );
 
     function Reloader(): React.ReactNode {
-      const { user, reloadUser } = useAuth<User>();
+      const { user, reloadUser } = typed.useAuth();
       return (
         <div>
           <span data-testid="email">{user?.email ?? 'none'}</span>
@@ -256,9 +255,9 @@ describe('useAuth', () => {
     }
 
     render(
-      <AuthProvider client={client as unknown as AnyAuthClient}>
+      <typed.AuthProvider client={client}>
         <Reloader />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
     await waitFor(() => {
       expect(screen.getByTestId('email').textContent).toBe(ALICE.email);
@@ -288,7 +287,7 @@ describe('useAuth', () => {
     );
 
     function Refresher(): React.ReactNode {
-      const { user, refreshSession } = useAuth<User>();
+      const { user, refreshSession } = typed.useAuth();
       return (
         <div>
           <span data-testid="email">{user?.email ?? 'none'}</span>
@@ -305,9 +304,9 @@ describe('useAuth', () => {
     }
 
     render(
-      <AuthProvider client={client as unknown as AnyAuthClient}>
+      <typed.AuthProvider client={client}>
         <Refresher />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
     await waitFor(() => {
       expect(screen.getByTestId('email').textContent).toBe(ALICE.email);
@@ -329,7 +328,7 @@ describe('useAuth', () => {
   it('keeps its methods stable across state changes', async () => {
     const seen: (() => unknown)[] = [];
     function Capture(): React.ReactNode {
-      const { logout } = useAuth<User>();
+      const { logout } = typed.useAuth();
       seen.push(logout);
       return null;
     }
@@ -338,9 +337,9 @@ describe('useAuth', () => {
     );
 
     render(
-      <AuthProvider client={client as unknown as AnyAuthClient}>
+      <typed.AuthProvider client={client}>
         <Capture />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
     await waitFor(() => {
       expect(seen.length).toBeGreaterThan(1);
@@ -390,9 +389,9 @@ describe('useAuth isLoading and isBusy', () => {
     );
 
     render(
-      <AuthProvider client={client as unknown as AnyAuthClient}>
+      <typed.AuthProvider client={client}>
         <AuthProbe />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
 
     expect(screen.getByTestId('loading').textContent).toBe('true');
@@ -405,12 +404,9 @@ describe('useAuth isLoading and isBusy', () => {
     );
 
     render(
-      <AuthProvider
-        client={client as unknown as AnyAuthClient}
-        initializeOnMount={false}
-      >
+      <typed.AuthProvider client={client} initializeOnMount={false}>
         <AuthProbe />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
 
     expect(screen.getByTestId('status').textContent).toBe('unknown');
@@ -422,9 +418,9 @@ describe('useAuth isLoading and isBusy', () => {
     const { client, resolveNext } = deferrableClient();
 
     render(
-      <AuthProvider client={client as unknown as AnyAuthClient}>
+      <typed.AuthProvider client={client}>
         <AuthProbe />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
 
     await act(async () => {
@@ -485,9 +481,9 @@ describe('useAuth isLoading and isBusy', () => {
     );
 
     render(
-      <AuthProvider client={client as unknown as AnyAuthClient}>
+      <typed.AuthProvider client={client}>
         <AuthProbe />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
     await waitFor(() => {
       expect(screen.getByTestId('status').textContent).toBe('anonymous');
@@ -506,9 +502,9 @@ describe('useAuth isLoading and isBusy', () => {
     const { client, resolveNext } = deferrableClient();
 
     render(
-      <AuthProvider client={client as unknown as AnyAuthClient}>
+      <typed.AuthProvider client={client}>
         <AuthProbe />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
 
     await act(async () => {
@@ -538,9 +534,9 @@ describe('useAuth isLoading and isBusy', () => {
     const { client, resolveNext } = deferrableClient();
 
     render(
-      <AuthProvider client={client as unknown as AnyAuthClient}>
+      <typed.AuthProvider client={client}>
         <AuthProbe />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
 
     await act(async () => {
@@ -583,9 +579,9 @@ describe('useAuth isLoading and isBusy', () => {
     );
 
     render(
-      <AuthProvider client={client as unknown as AnyAuthClient}>
+      <typed.AuthProvider client={client}>
         <AuthProbe />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
     await waitFor(() => {
       expect(screen.getByTestId('status').textContent).toBe('authenticated');
@@ -598,5 +594,122 @@ describe('useAuth isLoading and isBusy', () => {
     expect(screen.getByTestId('status').textContent).toBe('anonymous');
     expect(screen.getByTestId('loading').textContent).toBe('false');
     expect(screen.getByTestId('busy').textContent).toBe('false');
+  });
+});
+
+describe('createAuthContext', () => {
+  it('serves the typed user and the untyped hooks from one provider', async () => {
+    const { client } = clientWith(() =>
+      jsonResponse({ access_token: 'a1', expires_in: 600 })
+    );
+    let typedUser: User | null = null;
+    let untypedUser: unknown = null;
+    function Probe(): React.ReactNode {
+      const auth = typed.useAuth();
+      expectTypeOf(auth.user).toEqualTypeOf<User | null>();
+      typedUser = auth.user;
+      untypedUser = useAuth().user;
+      return <span data-testid="email">{auth.user?.email ?? 'none'}</span>;
+    }
+
+    render(
+      <typed.AuthProvider client={client}>
+        <Probe />
+      </typed.AuthProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('email').textContent).toBe(ALICE.email);
+    });
+    expect(typedUser).toEqual(ALICE);
+    expect(untypedUser).toEqual(ALICE);
+  });
+
+  it('throws from a typed hook under only the untyped provider', () => {
+    const { client } = clientWith(() =>
+      jsonResponse({ access_token: 'a1', expires_in: 600 })
+    );
+    function Probe(): React.ReactNode {
+      typed.useAuthClient();
+      return null;
+    }
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+
+    try {
+      expect(() =>
+        render(
+          <AuthProvider client={client}>
+            <Probe />
+          </AuthProvider>
+        )
+      ).toThrow('useAuthClient must be used within an AuthProvider.');
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it('binds every re-exposed method to the client', async () => {
+    const { client } = clientWith(() =>
+      jsonResponse({ access_token: 'a1', expires_in: 600 })
+    );
+    const names = [
+      'login',
+      'completeTotp',
+      'completeMfaWithPasskey',
+      'signInWithPasskey',
+      'registerPasskey',
+      'listPasskeys',
+      'renamePasskey',
+      'deletePasskey',
+      'listSessions',
+      'revokeSession',
+      'revokeOtherSessions',
+      'requestEmailChange',
+      'confirmEmailChange',
+      'stepUp',
+      'stepUpWithPasskey',
+      'authTime',
+      'isRecentlyAuthenticated',
+      'startOAuth',
+      'logout',
+      'setUser',
+      'reloadUser',
+      'refreshSession',
+      'getAccessToken',
+    ] as const;
+    const first: Record<string, unknown> = {};
+    const second: Record<string, unknown> = {};
+    let token: string | null = null;
+    function Probe(): React.ReactNode {
+      const auth = typed.useAuth();
+      for (const name of names) {
+        const target = name in first ? second : first;
+        target[name] = auth[name];
+      }
+      token = auth.getAccessToken();
+      return <span data-testid="status">{auth.status}</span>;
+    }
+
+    const view = render(
+      <typed.AuthProvider client={client}>
+        <Probe />
+      </typed.AuthProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId('status').textContent).toBe('authenticated');
+    });
+    view.rerender(
+      <typed.AuthProvider client={client}>
+        <Probe />
+      </typed.AuthProvider>
+    );
+
+    for (const name of names) {
+      expect(typeof first[name]).toBe('function');
+      expect(second[name]).toBe(first[name]);
+    }
+    expect(token).toBe(client.getAccessToken());
   });
 });

@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 
-import { createAuthClient, type AuthClient } from './auth-client.js';
+import {
+  createAuthClient,
+  type AuthClient,
+  type AuthClientOptions,
+} from './auth-client.js';
 import { AuthSessionEndedError } from './errors.js';
 import {
   base64UrlToBuffer,
@@ -21,6 +25,27 @@ import {
 interface User {
   id: string;
   email: string;
+}
+
+/**
+ * Narrows a test user.
+ *
+ * @param value - The untyped user.
+ * @returns The user.
+ * @throws Error when the value is not a user.
+ */
+function parseUser(value: unknown): User {
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    'id' in value &&
+    typeof value.id === 'string' &&
+    'email' in value &&
+    typeof value.email === 'string'
+  ) {
+    return { id: value.id, email: value.email };
+  }
+  throw new Error('not a user');
 }
 
 const ALICE: User = { id: 'u_1', email: 'alice@example.test' };
@@ -84,9 +109,10 @@ function routedFetch(routes: {
 
 function authWith(
   fetchMock: Mock,
-  options: Partial<Parameters<typeof createAuthClient<User>>[0]> = {}
+  options: Partial<AuthClientOptions<User>> = {}
 ): AuthClient<User> {
   return createAuthClient<User>({
+    parseUser,
     baseUrl: 'https://api.example.test',
     disableProactiveRefresh: true,
     clientOptions: { fetch: fetchMock, retries: 0 },
@@ -127,7 +153,7 @@ function passkeyRoutes(overrides: {
 /** A client already holding an access token, for the authorized routes. */
 async function signedIn(
   fetchMock: Mock,
-  options: Partial<Parameters<typeof createAuthClient<User>>[0]> = {}
+  options: Partial<AuthClientOptions<User>> = {}
 ): Promise<AuthClient<User>> {
   const auth = authWith(fetchMock, options);
   await auth.login({ email: ALICE.email, password: 'pw' });
@@ -1573,7 +1599,7 @@ describe('AuthClient.completeMfaWithPasskey', () => {
   /** A client holding a pending MFA challenge from a password login. */
   async function challenged(
     fetchMock: Mock,
-    options: Partial<Parameters<typeof createAuthClient<User>>[0]> = {}
+    options: Partial<AuthClientOptions<User>> = {}
   ): Promise<AuthClient<User>> {
     const auth = authWith(fetchMock, options);
     await auth.login({ email: ALICE.email, password: 'pw' });

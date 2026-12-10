@@ -17,6 +17,25 @@ import {
   readDesktopHandoffRequest,
 } from './desktop-handoff.js';
 
+/**
+ * Narrows a test user.
+ *
+ * @param value - The untyped user.
+ * @returns The user.
+ * @throws Error when the value is not a user.
+ */
+function parseUser(value: unknown): { id: string } {
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    'id' in value &&
+    typeof value.id === 'string'
+  ) {
+    return { id: value.id };
+  }
+  throw new Error('not a user');
+}
+
 const ALLOWED = ['exampleapp', 'exampleapp-staging'] as const;
 const ORIGIN = 'https://app.example.test';
 const CHALLENGE = 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM';
@@ -61,6 +80,7 @@ function authWith(
   schemes: readonly string[] = ALLOWED
 ): AuthClient<{ id: string }> {
   return createAuthClient<{ id: string }>({
+    parseUser,
     baseUrl: 'https://api.example.test',
     disableProactiveRefresh: true,
     desktopHandoffSchemes: schemes,

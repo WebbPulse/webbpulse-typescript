@@ -10,9 +10,11 @@ import {
   ApiError,
   ApiNetworkError,
   createApiClient,
+  parseResponse,
   subscribeToNetworkRecovery,
   type ApiClient,
   type ApiClientOptions,
+  type ResponseParser,
 } from '@webbpulse/api-client';
 
 import {
@@ -299,6 +301,14 @@ export interface AuthClientOptions<TUser = unknown> {
    */
   loadUser?: (client: ApiClient) => Promise<TUser | null>;
   /**
+   * Narrows the user a token response embeds, a zod or valibot schema or any
+   * function from `unknown` to the user. Without it the embedded user is not
+   * trusted and `loadUser` supplies the user instead. A body the parser rejects
+   * reads as no embedded user, so `loadUser` still runs; when nothing recovers
+   * the user, the rejection lands in `state.error`.
+   */
+  parseUser?: ResponseParser<TUser>;
+  /**
    * Called once each time the session ends, whether by a failed refresh or a
    * logout. It does not fire on a startup refresh that found no cookie; read
    * `status === 'anonymous'` for that. React code reaches the same ending
@@ -333,9 +343,9 @@ export interface AuthClientOptions<TUser = unknown> {
    */
   clientOptions?: Omit<ApiClientOptions, 'baseUrl' | 'getAuthToken'>;
   /** Injected for tests. Defaults to `globalThis.setTimeout`. */
-  setTimeoutImpl?: (handler: () => void, ms: number) => unknown;
+  setTimeoutImpl?: (handler: () => void, ms: number) => TimerHandle;
   /** Injected for tests. Defaults to `globalThis.clearTimeout`. */
-  clearTimeoutImpl?: (handle: unknown) => void;
+  clearTimeoutImpl?: (handle: TimerHandle) => void;
   /** Full page navigation for the OAuth redirect. Defaults to `location.assign`. */
   navigate?: (url: string) => void;
   /**
@@ -353,29 +363,75 @@ export interface AuthClientOptions<TUser = unknown> {
 }
 
 /**
- * Clears a timer through the global `clearTimeout`. The handle is opaque here,
- * since an injected `setTimeoutImpl` may hand back any value and the platform
- * types the global handle differently in browsers and Node, so it is passed
- * through untouched; the global ignores a handle it did not issue.
- *
- * @param handle - The handle the timer was armed with.
+ * The handle a timer is armed with. The platform's own `setTimeout` handle, so
+ * an injected `setTimeoutImpl` hands back a value the global `clearTimeout`
+ * accepts.
  */
-function clearGlobalTimeout(handle: unknown): void {
-  Reflect.apply(globalThis.clearTimeout, globalThis, [handle]);
+export type TimerHandle = ReturnType<typeof setTimeout>;
+
+/**
+ * Arms a timer through the global `setTimeout`.
+ *
+ * @param handler - Runs when the timer fires.
+ * @param ms - The delay in milliseconds.
+ * @returns The timer's handle.
+ */
+function setGlobalTimeout(handler: () => void, ms: number): TimerHandle {
+  return setTimeout(handler, ms);
 }
 
 /**
- * Shape of a token response, as the identity service writes it. `user` is the
- * caller's user type, read through the API client's declared response type
- * the same way the current-user route is.
+ * Clears a timer through the global `clearTimeout`.
+ *
+ * @param handle - The handle the timer was armed with.
  */
-interface TokenResponseBody<TUser = unknown> {
-  access_token?: unknown;
-  expires_in?: unknown;
-  mfa_required?: unknown;
-  mfa_ticket?: unknown;
-  factors?: unknown;
-  user?: TUser | null;
+function clearGlobalTimeout(handle: TimerHandle): void {
+  clearTimeout(handle);
+}
+
+/**
+ * Fields of a token response, as the identity service writes it. Every field
+ * stays `unknown` until the code that uses it narrows it; `user` is narrowed
+ * by the caller's `parseUser`.
+ */
+interface TokenResponseBody {
+  access_token: unknown;
+  expires_in: unknown;
+  mfa_required: unknown;
+  mfa_ticket: unknown;
+  factors: unknown;
+  user: unknown;
+}
+
+/**
+ * Reads the token response fields off an untyped body. Never throws: a body
+ * that is not an object reads as every field absent, which each caller already
+ * treats as a malformed answer.
+ *
+ * @param value - The parsed response body.
+ * @returns The fields, each still unknown.
+ */
+function parseTokenResponse(value: unknown): TokenResponseBody {
+  return {
+    access_token: readField(value, 'access_token'),
+    expires_in: readField(value, 'expires_in'),
+    mfa_required: readField(value, 'mfa_required'),
+    mfa_ticket: readField(value, 'mfa_ticket'),
+    factors: readField(value, 'factors'),
+    user: readField(value, 'user'),
+  };
+}
+
+/**
+ * Reads a string field off an untyped body.
+ *
+ * @param value - The parsed response body.
+ * @param key - The field to read.
+ * @returns The field when it is a string, otherwise an empty string.
+ */
+function stringField(value: unknown, key: string): string {
+  const field = readField(value, key);
+  return typeof field === 'string' ? field : '';
 }
 
 /**
@@ -615,11 +671,6 @@ function parseRequestOptions(json: Record<string, unknown>): unknown {
   return toRequestOptions(json);
 }
 
-/** The body the two routes that issue recovery codes answer with. */
-interface RecoveryCodesBody {
-  recovery_codes?: unknown;
-}
-
 /**
  * The auth client.
  *
@@ -646,17 +697,17 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
   private readonly paths: Required<AuthPaths>;
   private readonly handoffSchemes: readonly string[];
   private readonly extensionIds: readonly string[];
-  private readonly listeners = new Set<(state: AuthState<TUser>) => void>();
+  private readonly listeners = new Set<() => void>();
 
   /** The single in-flight refresh. Null when no refresh is running. */
   private refreshInFlight: Promise<string | null> | null = null;
   /** The single in-flight startup refresh, so `initialize` is idempotent. */
   private initializePromise: Promise<TUser | null> | null = null;
-  private proactiveTimer: unknown = null;
+  private proactiveTimer: TimerHandle | null = null;
   /** When the held access token expires, in epoch milliseconds, or null. */
   private tokenExpiresAt: number | null = null;
   /** Drops the held token at its expiry while a refresh waits out an outage. */
-  private expiryTimer: unknown = null;
+  private expiryTimer: TimerHandle | null = null;
   /** Stops waiting for the connection to return before retrying a refresh. */
   private stopReconnectWait: (() => void) | null = null;
   /** Network retries since the last refresh that reached the server. */
@@ -754,9 +805,12 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * @returns A function that removes the listener.
    */
   subscribe(listener: (state: AuthState<TUser>) => void): () => void {
-    this.listeners.add(listener);
+    const notify = (): void => {
+      listener(this.state);
+    };
+    this.listeners.add(notify);
     return () => {
-      this.listeners.delete(listener);
+      this.listeners.delete(notify);
     };
   }
 
@@ -777,8 +831,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
       next.settled = true;
     }
     this.state = next;
-    for (const listener of [...this.listeners]) {
-      listener(this.state);
+    for (const notify of [...this.listeners]) {
+      notify();
     }
   }
 
@@ -853,9 +907,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
       drop();
       return;
     }
-    const setTimeoutImpl =
-      this.options.setTimeoutImpl ??
-      ((handler: () => void, ms: number) => globalThis.setTimeout(handler, ms));
+    const setTimeoutImpl = this.options.setTimeoutImpl ?? setGlobalTimeout;
     this.expiryTimer = setTimeoutImpl(drop, remaining);
   }
 
@@ -873,12 +925,10 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     const max = this.options.refreshRetryMaxMs ?? 30_000;
     const delayMs = Math.min(max, base * 2 ** this.reconnectAttempts);
     this.reconnectAttempts += 1;
-    const setTimeoutImpl =
-      this.options.setTimeoutImpl ??
-      ((handler: () => void, ms: number) => globalThis.setTimeout(handler, ms));
+    const setTimeoutImpl = this.options.setTimeoutImpl ?? setGlobalTimeout;
     const clearTimeoutImpl =
       this.options.clearTimeoutImpl ?? clearGlobalTimeout;
-    let timer: unknown = null;
+    let timer: TimerHandle | null = null;
     let unsubscribe: () => void = () => undefined;
     const stop = (): void => {
       unsubscribe();
@@ -931,9 +981,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     }
     const ratio = this.options.proactiveRefreshRatio ?? 0.8;
     const delayMs = Math.max(1, Math.floor(expiresIn * ratio * 1000));
-    const setTimeoutImpl =
-      this.options.setTimeoutImpl ??
-      ((handler: () => void, ms: number) => globalThis.setTimeout(handler, ms));
+    const setTimeoutImpl = this.options.setTimeoutImpl ?? setGlobalTimeout;
     this.proactiveTimer = setTimeoutImpl(() => {
       this.proactiveTimer = null;
       void this.refresh().catch(() => undefined);
@@ -1048,11 +1096,10 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     startup: boolean;
   }): Promise<string | null> {
     try {
-      const response = await this.client.post<TokenResponseBody>(
-        this.paths.refresh,
-        undefined,
-        { retries: 0 }
-      );
+      const response = await this.client.post(this.paths.refresh, undefined, {
+        parse: parseTokenResponse,
+        retries: 0,
+      });
       const token = response.data.access_token;
       if (typeof token !== 'string' || token === '') {
         throw new AuthSessionEndedError({
@@ -1147,7 +1194,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * @returns The register route's answer.
    */
   async register(body: Record<string, unknown>): Promise<unknown> {
-    const response = await this.client.post<unknown>(this.paths.register, body);
+    const response = await this.client.post(this.paths.register, body);
     return response.data;
   }
 
@@ -1161,11 +1208,10 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * @returns The sign-up outcome.
    */
   async signUp(body: Record<string, unknown>): Promise<SignUpOutcome<TUser>> {
-    const response = await this.client.post<TokenResponseBody<TUser>>(
-      this.paths.register,
-      body,
-      { retries: 0 }
-    );
+    const response = await this.client.post(this.paths.register, body, {
+      parse: parseTokenResponse,
+      retries: 0,
+    });
     const data = response.data;
     const token = data.access_token;
     if (typeof token !== 'string' || token === '') {
@@ -1174,7 +1220,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     const expiresIn =
       typeof data.expires_in === 'number' ? data.expires_in : undefined;
     this.adoptToken(token, expiresIn);
-    const user = await this.settleAuthenticated(data.user ?? undefined);
+    const user = await this.settleAuthenticated(data.user);
     return { signedIn: true, user, expiresIn };
   }
 
@@ -1236,7 +1282,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
       if (input.name !== undefined) {
         body['name'] = input.name;
       }
-      const response = await this.client.post<unknown>(
+      const response = await this.client.post(
         this.paths.passkeyRegisterVerify,
         body,
         { retries: 0, headers: this.authorizationHeader() }
@@ -1406,7 +1452,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    */
   async listPasskeys(): Promise<PasskeyListOutcome> {
     try {
-      const response = await this.client.get<unknown>(this.paths.passkeys, {
+      const response = await this.client.get(this.paths.passkeys, {
         headers: this.authorizationHeader(),
       });
       return { ok: true, passkeys: parsePasskeys(response.data) };
@@ -1429,7 +1475,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     name: string
   ): Promise<PasskeyRenameOutcome> {
     try {
-      const response = await this.client.patch<unknown>(
+      const response = await this.client.patch(
         this.passkeyItemPath(credentialId),
         { name },
         { retries: 0, headers: this.authorizationHeader() }
@@ -1489,7 +1535,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
       skipUnauthorizedHandling?: boolean;
     } = {}
   ): Promise<PasskeyChallenge> {
-    const response = await this.client.post<unknown>(path, body, {
+    const response = await this.client.post(path, body, {
       retries: 0,
       ...init,
     });
@@ -1618,12 +1664,12 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
       body['redirect_uri'] = options.redirectUri;
     }
     try {
-      const response = await this.client.post<{ authorization_url?: unknown }>(
+      const response = await this.client.post(
         this.oauthLinkPath(provider),
         body,
         { retries: 0, headers: this.authorizationHeader() }
       );
-      const url = response.data.authorization_url;
+      const url = readField(response.data, 'authorization_url');
       return {
         ok: true,
         authorizationUrl: typeof url === 'string' ? url : '',
@@ -1642,7 +1688,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    */
   async listOAuthLinks(): Promise<OAuthLinksOutcome> {
     try {
-      const response = await this.client.get<unknown>(this.paths.oauthLinks, {
+      const response = await this.client.get(this.paths.oauthLinks, {
         headers: this.authorizationHeader(),
       });
       return { ok: true, links: parseOAuthLinks(response.data) };
@@ -1766,12 +1812,12 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     token: string;
   }): Promise<EmailVerificationOutcome> {
     try {
-      const response = await this.client.post<{ user_id?: unknown }>(
+      const response = await this.client.post(
         this.paths.verifyEmailConfirm,
         { token: input.token },
         { retries: 0 }
       );
-      const userId = response.data.user_id;
+      const userId = readField(response.data, 'user_id');
       return { ok: true, userId: typeof userId === 'string' ? userId : null };
     } catch (error) {
       const refused = classifyLinkError(error, CONFIRM_LINK_REASONS);
@@ -1851,12 +1897,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     email: string
   ): Promise<EmailRequestOutcome> {
     try {
-      const response = await this.client.post<{ detail?: unknown }>(
-        path,
-        { email },
-        { retries: 0 }
-      );
-      const detail = response.data.detail;
+      const response = await this.client.post(path, { email }, { retries: 0 });
+      const detail = readField(response.data, 'detail');
       return {
         ok: true,
         detail: typeof detail === 'string' ? detail : undefined,
@@ -1877,7 +1919,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * @returns The session list outcome.
    */
   async listSessions(): Promise<SessionListOutcome> {
-    const response = await this.client.get<unknown>(this.paths.sessions, {
+    const response = await this.client.get(this.paths.sessions, {
       headers: this.authorizationHeader(),
     });
     return { ok: true, sessions: parseAccountSessions(response.data) };
@@ -1913,7 +1955,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * @returns The revoke outcome.
    */
   async revokeOtherSessions(): Promise<SessionRevokeOthersOutcome> {
-    const response = await this.client.post<unknown>(
+    const response = await this.client.post(
       this.paths.sessionsRevokeOthers,
       undefined,
       { retries: 0, headers: this.authorizationHeader() }
@@ -1993,13 +2035,10 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
       this.paths.totpEnrol,
       {},
       ENROL_REASONS,
-      (data: { secret?: unknown; provisioning_uri?: unknown }) => ({
+      (data: unknown) => ({
         ok: true as const,
-        secret: typeof data.secret === 'string' ? data.secret : '',
-        provisioningUri:
-          typeof data.provisioning_uri === 'string'
-            ? data.provisioning_uri
-            : '',
+        secret: stringField(data, 'secret'),
+        provisioningUri: stringField(data, 'provisioning_uri'),
       })
     );
   }
@@ -2017,9 +2056,9 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
       this.paths.totpActivate,
       { code: input.code },
       ACTIVATE_REASONS,
-      (data: RecoveryCodesBody) => ({
+      (data: unknown) => ({
         ok: true as const,
-        recoveryCodes: asStringArray(data.recovery_codes),
+        recoveryCodes: asStringArray(readField(data, 'recovery_codes')),
       })
     );
   }
@@ -2056,9 +2095,9 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
       this.paths.recoveryCodes,
       { code: input.code },
       CODE_REASONS,
-      (data: RecoveryCodesBody) => ({
+      (data: unknown) => ({
         ok: true as const,
-        recoveryCodes: asStringArray(data.recovery_codes),
+        recoveryCodes: asStringArray(readField(data, 'recovery_codes')),
       })
     );
   }
@@ -2199,15 +2238,12 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
   private async runStepUp(
     body: Record<string, unknown>
   ): Promise<{ ok: true; expiresIn: number | undefined }> {
-    const response = await this.client.post<TokenResponseBody>(
-      this.paths.stepUp,
-      body,
-      {
-        retries: 0,
-        headers: this.authorizationHeader(),
-        skipUnauthorizedHandling: true,
-      }
-    );
+    const response = await this.client.post(this.paths.stepUp, body, {
+      parse: parseTokenResponse,
+      retries: 0,
+      headers: this.authorizationHeader(),
+      skipUnauthorizedHandling: true,
+    });
     const token = response.data.access_token;
     if (typeof token !== 'string' || token === '') {
       throw new AuthSessionEndedError({
@@ -2240,17 +2276,16 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * @returns The outcome.
    */
   private async runMfaCall<
-    TBody,
     TOk extends { ok: true },
     TReason extends MfaRefusal['reason'],
   >(
     path: string,
     body: Record<string, unknown>,
     reasons: ReadonlySet<TReason>,
-    toOutcome: (data: TBody) => TOk
+    toOutcome: (data: unknown) => TOk
   ): Promise<TOk | Extract<MfaRefusal, { reason: TReason }>> {
     try {
-      const response = await this.client.post<TBody>(path, body, {
+      const response = await this.client.post(path, body, {
         retries: 0,
         headers: this.authorizationHeader(),
       });
@@ -2369,11 +2404,12 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     | Exclude<DesktopHandoffMintOutcome, { ok: true }>
   > {
     try {
-      const response = await this.client.post<{
-        code?: unknown;
-        expires_in?: unknown;
-      }>(path, body, { retries: 0, headers: this.authorizationHeader() });
-      const { code, expires_in: expiresIn } = response.data;
+      const response = await this.client.post(path, body, {
+        retries: 0,
+        headers: this.authorizationHeader(),
+      });
+      const code = readField(response.data, 'code');
+      const expiresIn = readField(response.data, 'expires_in');
       if (typeof code !== 'string' || code === '') {
         throw new Error('The handoff response carried no code.');
       }
@@ -2459,14 +2495,11 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
   ): Promise<DesktopHandoffExchangeOutcome<TUser>> {
     this.setState({ status: 'loading', error: null, pendingMfa: null });
     try {
-      const response = await this.client.post<TokenResponseBody<TUser>>(
-        path,
-        body,
-        {
-          retries: 0,
-          skipUnauthorizedHandling: true,
-        }
-      );
+      const response = await this.client.post(path, body, {
+        parse: parseTokenResponse,
+        retries: 0,
+        skipUnauthorizedHandling: true,
+      });
       const data = response.data;
       const token = data.access_token;
       if (typeof token !== 'string' || token === '') {
@@ -2475,7 +2508,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
       const expiresIn =
         typeof data.expires_in === 'number' ? data.expires_in : undefined;
       this.adoptToken(token, expiresIn);
-      const user = await this.settleAuthenticated(data.user ?? undefined);
+      const user = await this.settleAuthenticated(data.user);
       return { ok: true, user, expiresIn };
     } catch (error) {
       return this.settleRefusal(
@@ -2713,14 +2746,11 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
   ): Promise<LoginOutcome<TUser>> {
     this.setState({ status: 'loading', error: null, pendingMfa: null });
     try {
-      const response = await this.client.post<TokenResponseBody<TUser>>(
-        path,
-        body,
-        {
-          retries: 0,
-          ...init,
-        }
-      );
+      const response = await this.client.post(path, body, {
+        parse: parseTokenResponse,
+        retries: 0,
+        ...init,
+      });
       const data = response.data;
 
       if (data.mfa_required === true) {
@@ -2749,7 +2779,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
       const expiresIn =
         typeof data.expires_in === 'number' ? data.expires_in : undefined;
       this.adoptToken(token, expiresIn);
-      const user = await this.settleAuthenticated(data.user ?? undefined);
+      const user = await this.settleAuthenticated(data.user);
       return { mfaRequired: false, user, expiresIn };
     } catch (error) {
       const asError = error instanceof Error ? error : new Error(String(error));
@@ -2844,18 +2874,30 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * `loadUser` that throws does not undo the session: the token is valid, and a
    * null user is a better outcome than signing someone out.
    *
-   * @param embeddedUser - The user the response embedded, if any.
+   * @param embeddedUser - The user the response embedded, if any, unparsed.
    * @returns The user, or null.
    */
   private async settleAuthenticated(
-    embeddedUser: TUser | undefined
+    embeddedUser: unknown
   ): Promise<TUser | null> {
-    let user: TUser | null =
-      embeddedUser === undefined || embeddedUser === null ? null : embeddedUser;
+    let user: TUser | null = null;
     let loadError: Error | null = null;
+    const parseUser = this.options.parseUser;
+    if (
+      parseUser !== undefined &&
+      embeddedUser !== undefined &&
+      embeddedUser !== null
+    ) {
+      try {
+        user = parseResponse(parseUser, embeddedUser);
+      } catch (error) {
+        loadError = error instanceof Error ? error : new Error(String(error));
+      }
+    }
     if (user === null && this.options.loadUser !== undefined) {
       try {
         user = await this.options.loadUser(this.client);
+        loadError = null;
       } catch (error) {
         loadError = error instanceof Error ? error : new Error(String(error));
       }
@@ -2873,13 +2915,58 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
 }
 
 /**
+ * Options for a client typed to a user, which must say how the user is
+ * narrowed: a `parseUser` for the user a token response embeds, a `loadUser`
+ * that reads it, or both.
+ */
+export type TypedAuthClientOptions<TUser> = AuthClientOptions<TUser> &
+  (
+    | { parseUser: ResponseParser<TUser> }
+    | { loadUser: (client: ApiClient) => Promise<TUser | null> }
+  );
+
+/**
+ * Passes a value through untouched, the user parser of an untyped client.
+ *
+ * @param value - The embedded user.
+ * @returns The same value.
+ */
+function passThroughUser(value: unknown): unknown {
+  return value;
+}
+
+/**
+ * Constructs an {@link AuthClient} typed to the user `parseUser` or `loadUser`
+ * produces.
+ *
+ * @param options - The client configuration.
+ * @returns The new client.
+ */
+export function createAuthClient<TUser>(
+  options: TypedAuthClientOptions<TUser>
+): AuthClient<TUser>;
+/**
+ * Constructs an untyped {@link AuthClient}, whose user is whatever the server
+ * sent. With neither `parseUser` nor `loadUser` the embedded user is taken as
+ * it is, as before.
+ *
+ * @param options - The client configuration.
+ * @returns The new client.
+ */
+export function createAuthClient(
+  options: AuthClientOptions<unknown>
+): AuthClient<unknown>;
+/**
  * Constructs an {@link AuthClient}.
  *
  * @param options - The client configuration.
  * @returns The new client.
  */
-export function createAuthClient<TUser = unknown>(
-  options: AuthClientOptions<TUser>
-): AuthClient<TUser> {
-  return new AuthClient<TUser>(options);
+export function createAuthClient(
+  options: AuthClientOptions<unknown>
+): AuthClient<unknown> {
+  if (options.parseUser === undefined && options.loadUser === undefined) {
+    return new AuthClient({ ...options, parseUser: passThroughUser });
+  }
+  return new AuthClient(options);
 }

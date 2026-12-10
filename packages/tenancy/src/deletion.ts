@@ -101,6 +101,6 @@ export async function deleteOrg(
   client: ApiClient,
   orgId: OrgId
 ): Promise<OrgDeletionReceipt> {
-  const response = await client.delete<unknown>(orgPath(orgId));
+  const response = await client.delete(orgPath(orgId));
   return parseOrgDeletionReceipt(response.data);
 }

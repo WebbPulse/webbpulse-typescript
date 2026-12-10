@@ -1,6 +1,7 @@
 import {
   ApiError,
   ApiNetworkError,
+  ApiResponseValidationError,
   configureReachability,
   createApiClient,
   reportNetworkSuccess,
@@ -10,12 +11,19 @@ import {
   beforeEach,
   describe,
   expect,
+  expectTypeOf,
   it,
   vi,
   type Mock,
 } from 'vitest';
 
-import { AuthClient, createAuthClient, type AuthState } from './auth-client.js';
+import {
+  AuthClient,
+  createAuthClient,
+  type AuthClientOptions,
+  type AuthState,
+  type TimerHandle,
+} from './auth-client.js';
 import { AuthSessionEndedError } from './errors.js';
 
 interface User {
@@ -23,7 +31,40 @@ interface User {
   email: string;
 }
 
+/**
+ * Narrows a test user.
+ *
+ * @param value - The untyped user.
+ * @returns The user.
+ * @throws Error when the value is not a user.
+ */
+function parseUser(value: unknown): User {
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    'id' in value &&
+    typeof value.id === 'string' &&
+    'email' in value &&
+    typeof value.email === 'string'
+  ) {
+    return { id: value.id, email: value.email };
+  }
+  throw new Error('not a user');
+}
+
 const ALICE: User = { id: 'u_1', email: 'alice@example.test' };
+
+/**
+ * A real timer handle whose timer never fires, for an injected `setTimeoutImpl`
+ * that records the handler instead of arming it.
+ *
+ * @returns The handle.
+ */
+function inertHandle(): TimerHandle {
+  const handle = setTimeout(() => undefined, 0);
+  clearTimeout(handle);
+  return handle;
+}
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -79,9 +120,10 @@ function routedFetch(routes: {
 /** An auth client over a stubbed fetch, with timers off unless asked for. */
 function authWith(
   fetchMock: Mock,
-  options: Partial<Parameters<typeof createAuthClient<User>>[0]> = {}
+  options: Partial<AuthClientOptions<User>> = {}
 ): AuthClient<User> {
   return createAuthClient<User>({
+    parseUser,
     baseUrl: 'https://api.example.test',
     disableProactiveRefresh: true,
     clientOptions: { fetch: fetchMock, retries: 0 },
@@ -439,7 +481,7 @@ describe('AuthClient.login', () => {
     });
     const auth = authWith(fetchMock, {
       loadUser: (client) =>
-        client.get<User>('/api/users/me').then((r) => r.data),
+        client.get('/api/users/me', { parse: parseUser }).then((r) => r.data),
     });
 
     await auth.login({ email: 'a@b.test', password: 'pw' });
@@ -455,7 +497,7 @@ describe('AuthClient.login', () => {
     });
     const auth = authWith(fetchMock, {
       loadUser: (client) =>
-        client.get<User>('/api/users/me').then((r) => r.data),
+        client.get('/api/users/me', { parse: parseUser }).then((r) => r.data),
     });
 
     await auth.initialize();
@@ -883,7 +925,9 @@ describe('AuthClient.reloadUser', () => {
         if (loads === 1) {
           return Promise.resolve(ALICE);
         }
-        return client.get<User>('/users/me').then((r) => r.data);
+        return client
+          .get('/users/me', { parse: parseUser })
+          .then((r) => r.data);
       },
     });
 
@@ -1066,7 +1110,7 @@ describe('AuthClient proactive refresh', () => {
       disableProactiveRefresh: false,
       setTimeoutImpl: (handler, ms) => {
         scheduled.push({ handler, ms });
-        return scheduled.length;
+        return inertHandle();
       },
       clearTimeoutImpl: () => undefined,
     });
@@ -1092,7 +1136,7 @@ describe('AuthClient proactive refresh', () => {
       proactiveRefreshRatio: 0.5,
       setTimeoutImpl: (_handler, ms) => {
         scheduled.push(ms);
-        return scheduled.length;
+        return inertHandle();
       },
       clearTimeoutImpl: () => undefined,
     });
@@ -1110,7 +1154,7 @@ describe('AuthClient proactive refresh', () => {
       disableProactiveRefresh: false,
       setTimeoutImpl: (_handler, ms) => {
         scheduled.push(ms);
-        return scheduled.length;
+        return inertHandle();
       },
       clearTimeoutImpl: () => undefined,
     });
@@ -1120,7 +1164,8 @@ describe('AuthClient proactive refresh', () => {
   });
 
   it('cancels the timer on logout and on dispose', async () => {
-    const cleared: unknown[] = [];
+    const armed: TimerHandle[] = [];
+    const cleared: TimerHandle[] = [];
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
         jsonResponse({ access_token: 'a1', expires_in: 600 }),
@@ -1128,16 +1173,108 @@ describe('AuthClient proactive refresh', () => {
     });
     const auth = authWith(fetchMock, {
       disableProactiveRefresh: false,
-      setTimeoutImpl: () => 'handle',
+      setTimeoutImpl: () => {
+        const handle = inertHandle();
+        armed.push(handle);
+        return handle;
+      },
       clearTimeoutImpl: (handle) => cleared.push(handle),
     });
 
     await auth.login({ email: 'a@b.test', password: 'pw' });
     await auth.logout();
-    expect(cleared).toContain('handle');
+    expect(armed).toHaveLength(1);
+    expect(cleared).toContain(armed[0]);
 
     auth.dispose();
     expect(auth.getState().status).toBe('anonymous');
+  });
+
+  it('clears the global timer it armed when none is injected', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchMock = routedFetch({
+        '/api/auth/login': () =>
+          jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        '/api/auth/logout': () => new Response(null, { status: 204 }),
+      });
+      const auth = authWith(fetchMock, { disableProactiveRefresh: false });
+
+      await auth.login({ email: 'a@b.test', password: 'pw' });
+      expect(vi.getTimerCount()).toBe(1);
+
+      await auth.logout();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('AuthClient parseUser', () => {
+  it('takes the embedded user the parser accepts', async () => {
+    const fetchMock = routedFetch({
+      '/api/auth/login': () =>
+        jsonResponse({ access_token: 'a1', expires_in: 600, user: ALICE }),
+    });
+    const auth = authWith(fetchMock);
+
+    const outcome = await auth.login({ email: 'a@b.test', password: 'pw' });
+
+    expect(outcome).toMatchObject({ mfaRequired: false, user: ALICE });
+    expect(auth.getState().user).toEqual(ALICE);
+  });
+
+  it('records a rejected embedded user without ending the session', async () => {
+    const fetchMock = routedFetch({
+      '/api/auth/login': () =>
+        jsonResponse({
+          access_token: 'a1',
+          expires_in: 600,
+          user: { id: 7, secret: 'embedded-secret' },
+        }),
+    });
+    const auth = authWith(fetchMock);
+
+    await auth.login({ email: 'a@b.test', password: 'pw' });
+
+    const state = auth.getState();
+    expect(state.status).toBe('authenticated');
+    expect(state.user).toBeNull();
+    expect(state.error).toBeInstanceOf(ApiResponseValidationError);
+    expect(state.error?.message).not.toContain('embedded-secret');
+  });
+
+  it('falls back to loadUser when the embedded user is rejected', async () => {
+    const fetchMock = routedFetch({
+      '/api/auth/login': () =>
+        jsonResponse({ access_token: 'a1', expires_in: 600, user: 'bogus' }),
+    });
+    const auth = authWith(fetchMock, {
+      loadUser: () => Promise.resolve(ALICE),
+    });
+
+    await auth.login({ email: 'a@b.test', password: 'pw' });
+
+    expect(auth.getState().user).toEqual(ALICE);
+    expect(auth.getState().error).toBeNull();
+  });
+
+  it('keeps the embedded user as sent on an untyped client', async () => {
+    const fetchMock = routedFetch({
+      '/api/auth/login': () =>
+        jsonResponse({ access_token: 'a1', expires_in: 600, user: ALICE }),
+    });
+    const auth = createAuthClient({
+      baseUrl: 'https://api.example.test',
+      disableProactiveRefresh: true,
+      clientOptions: { fetch: fetchMock, retries: 0 },
+    });
+
+    await auth.login({ email: 'a@b.test', password: 'pw' });
+
+    expectTypeOf(auth.getState().user).toEqualTypeOf<unknown>();
+    expect(auth.getState().user).toEqual(ALICE);
   });
 });
 
@@ -1559,7 +1696,7 @@ describe('AuthClient offline refresh', () => {
   /** A signed in client whose refresh fails at the network layer first. */
   async function signedInWithOfflineRefresh(
     afterOutage: (call: number) => Response | Error,
-    options: Partial<Parameters<typeof createAuthClient<User>>[0]> = {}
+    options: Partial<AuthClientOptions<User>> = {}
   ): Promise<{ auth: AuthClient<User>; fetchMock: Mock }> {
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
@@ -1640,7 +1777,7 @@ describe('AuthClient offline refresh', () => {
       {
         setTimeoutImpl: (handler, ms) => {
           scheduled.push({ handler, ms });
-          return scheduled.length;
+          return inertHandle();
         },
         clearTimeoutImpl: () => undefined,
       }

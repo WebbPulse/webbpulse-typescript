@@ -37,7 +37,7 @@ export async function fetchBillingSummary(
   orgId: OrgId,
   options: { signal?: AbortSignal } = {}
 ): Promise<BillingSummary> {
-  const response = await client.get<unknown>(
+  const response = await client.get(
     billingPath(orgId),
     options.signal === undefined ? {} : { signal: options.signal }
   );
@@ -67,10 +67,10 @@ export async function createCheckoutSession(
   orgId: OrgId,
   request: CheckoutRequest
 ): Promise<string> {
-  const response = await client.post<unknown>(
-    `${billingPath(orgId)}/checkout-session`,
-    { lookup_key: request.lookupKey, quantity: request.quantity ?? 1 }
-  );
+  const response = await client.post(`${billingPath(orgId)}/checkout-session`, {
+    lookup_key: request.lookupKey,
+    quantity: request.quantity ?? 1,
+  });
   return parseSessionUrl(response.data);
 }
 
@@ -87,8 +87,6 @@ export async function createPortalSession(
   client: ApiClient,
   orgId: OrgId
 ): Promise<string> {
-  const response = await client.post<unknown>(
-    `${billingPath(orgId)}/portal-session`
-  );
+  const response = await client.post(`${billingPath(orgId)}/portal-session`);
   return parseSessionUrl(response.data);
 }

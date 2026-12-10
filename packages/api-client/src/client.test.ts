@@ -55,9 +55,7 @@ function client(
 describe('ApiClient requests', () => {
   it('performs a GET and parses JSON', async () => {
     const fetchImpl = stubFetch([jsonResponse({ id: 1, name: 'Tyler' })]);
-    const result = await client(fetchImpl).get<{ id: number; name: string }>(
-      '/users/1'
-    );
+    const result = await client(fetchImpl).get('/users/1');
     expect(result.data).toEqual({ id: 1, name: 'Tyler' });
     expect(result.status).toBe(200);
     const [url] = vi.mocked(fetchImpl).mock.calls[0]!;
@@ -118,13 +116,13 @@ describe('ApiClient requests', () => {
         headers: { 'content-type': 'text/plain' },
       }),
     ]);
-    const result = await client(fetchImpl).get<string>('/health');
+    const result = await client(fetchImpl).get('/health');
     expect(result.data).toBe('plain words');
   });
 
   it('resolves the raw Response when raw is set', async () => {
     const fetchImpl = stubFetch([jsonResponse({ a: 1 })]);
-    const result = await client(fetchImpl).get<Response>('/x', { raw: true });
+    const result = await client(fetchImpl).get('/x', { raw: true });
     expect(result.data).toBeInstanceOf(Response);
   });
 });
@@ -273,9 +271,7 @@ describe('retry', () => {
       jsonResponse({ detail: 'down' }, { status: 503 }),
       jsonResponse({ ok: true }),
     ]);
-    const result = await client(fetchImpl, { retries: 2 }).get<{
-      ok: boolean;
-    }>('/x');
+    const result = await client(fetchImpl, { retries: 2 }).get('/x');
     expect(result.data).toEqual({ ok: true });
     expect(vi.mocked(fetchImpl)).toHaveBeenCalledTimes(2);
   });
@@ -304,9 +300,7 @@ describe('retry', () => {
         jsonResponse({}, { status: 429, headers: { 'retry-after': '2' } }),
         jsonResponse({ ok: true }),
       ]);
-      const pending = client(fetchImpl, { retries: 2 }).get<{ ok: boolean }>(
-        '/x'
-      );
+      const pending = client(fetchImpl, { retries: 2 }).get('/x');
       await vi.advanceTimersByTimeAsync(1000);
       expect(vi.mocked(fetchImpl)).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(1000);
@@ -505,9 +499,7 @@ describe('timeout and abort', () => {
 
   it('does not time out when timeoutMs is 0', async () => {
     const fetchImpl = stubFetch([jsonResponse({ ok: true })]);
-    const result = await client(fetchImpl, { timeoutMs: 0 }).get<{
-      ok: boolean;
-    }>('/x');
+    const result = await client(fetchImpl, { timeoutMs: 0 }).get('/x');
     expect(result.data).toEqual({ ok: true });
   });
 });

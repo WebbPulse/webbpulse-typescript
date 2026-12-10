@@ -8,7 +8,44 @@ import {
 } from './browser.js';
 import type { AuthClient, AuthClientOptions } from './auth-client.js';
 import type { WebAuthnAdapter } from './passkeys.js';
-import type { ApiClient } from '@webbpulse/api-client';
+import {
+  ApiResponseValidationError,
+  createApiClient,
+  type ApiClient,
+} from '@webbpulse/api-client';
+
+/**
+ * Narrows a test user carrying a numeric id.
+ *
+ * @param value - The untyped user.
+ * @returns The user.
+ * @throws Error when the value has no numeric id.
+ */
+function parseIdUser(value: unknown): { id: number } {
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    'id' in value &&
+    typeof value.id === 'number'
+  ) {
+    return { id: value.id };
+  }
+  throw new Error('not a user');
+}
+
+/**
+ * An API client over a stubbed fetch with retries off.
+ *
+ * @param fetchMock - The fetch the client sends through.
+ * @returns The client.
+ */
+function apiOver(fetchMock: typeof fetch): ApiClient {
+  return createApiClient({
+    baseUrl: 'https://api.example.com',
+    fetch: fetchMock,
+    retries: 0,
+  });
+}
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -136,10 +173,11 @@ describe('createIdentityClientSingleton', () => {
     expect(identity.identityOrigin()).toBe('/api/v1');
   });
 
-  it('reads the signed in user through the default loadUser', async () => {
+  it('reads and parses the signed in user through the default loadUser', async () => {
     let captured: AuthClientOptions<{ id: number }>['loadUser'];
     const identity = createIdentityClientSingleton<{ id: number }>({
       apiBaseUrl: 'https://api.example.com/api',
+      parseUser: parseIdUser,
       createClient: (options) => {
         captured = options.loadUser;
         return { dispose: () => undefined } as unknown as AuthClient<{
@@ -149,17 +187,45 @@ describe('createIdentityClientSingleton', () => {
     });
     identity.getClient();
 
-    const get = vi.fn().mockResolvedValue({ data: { id: 1 } });
-    const user = await captured?.({ get } as unknown as ApiClient);
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(Response.json({ id: 1, extra: 'dropped' }))
+    );
+    const user = await captured?.(apiOver(fetchMock));
 
-    expect(get).toHaveBeenCalledWith('/api/users/me');
+    expect(String(fetchMock.mock.calls.at(0)?.at(0))).toBe(
+      'https://api.example.com/api/users/me'
+    );
     expect(user).toEqual({ id: 1 });
+  });
+
+  it('rejects a signed in user the parser refuses', async () => {
+    let captured: AuthClientOptions<{ id: number }>['loadUser'];
+    const identity = createIdentityClientSingleton<{ id: number }>({
+      apiBaseUrl: 'https://api.example.com/api',
+      parseUser: parseIdUser,
+      createClient: (options) => {
+        captured = options.loadUser;
+        return { dispose: () => undefined } as unknown as AuthClient<{
+          id: number;
+        }>;
+      },
+    });
+    identity.getClient();
+
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(Response.json({ id: 'not-a-number' }))
+    );
+
+    await expect(captured?.(apiOver(fetchMock))).rejects.toBeInstanceOf(
+      ApiResponseValidationError
+    );
   });
 
   it('resolves a missing user record to null rather than undefined', async () => {
     let captured: AuthClientOptions<{ id: number }>['loadUser'];
     const identity = createIdentityClientSingleton<{ id: number }>({
       apiBaseUrl: 'https://api.example.com/api',
+      parseUser: parseIdUser,
       createClient: (options) => {
         captured = options.loadUser;
         return { dispose: () => undefined } as unknown as AuthClient<{
@@ -169,10 +235,10 @@ describe('createIdentityClientSingleton', () => {
     });
     identity.getClient();
 
-    const get = vi.fn().mockResolvedValue({ data: undefined });
-    await expect(
-      captured?.({ get } as unknown as ApiClient)
-    ).resolves.toBeNull();
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(new Response(null, { status: 204 }))
+    );
+    await expect(captured?.(apiOver(fetchMock))).resolves.toBeNull();
   });
 
   it('builds with credentials include and a thirty second timeout', () => {

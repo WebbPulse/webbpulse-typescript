@@ -4,17 +4,14 @@ import { describe, expect, it, vi, type Mock } from 'vitest';
 
 import { createAuthClient, type AuthClient } from './auth-client.js';
 import { AuthSessionEndedError } from './errors.js';
-import {
-  AuthProvider,
-  useAuthState,
-  useSessionEnded,
-  type AnyAuthClient,
-} from './react.js';
+import { useSessionEnded, createAuthContext } from './react.js';
 
 interface User {
   id: string;
   email: string;
 }
+
+const typed = createAuthContext<User>();
 
 const ALICE: User = { id: 'u_1', email: 'alice@example.test' };
 
@@ -74,7 +71,7 @@ function clientWith(responses: (call: number) => Response): {
 
 /** Renders the fields under test as text, so assertions read off the DOM. */
 function Probe(): React.ReactNode {
-  const { status, error } = useAuthState<User>();
+  const { status, error } = typed.useAuthState();
   const sessionEnded = useSessionEnded();
   return (
     <div>
@@ -95,12 +92,9 @@ describe('sessionEnded on AuthState', () => {
     const onSessionEnded = vi.fn();
 
     render(
-      <AuthProvider
-        client={client as unknown as AnyAuthClient}
-        onSessionEnded={onSessionEnded}
-      >
+      <typed.AuthProvider client={client} onSessionEnded={onSessionEnded}>
         <Probe />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
     await waitFor(() => {
       expect(screen.getByTestId('status').textContent).toBe('authenticated');
@@ -126,12 +120,9 @@ describe('sessionEnded on AuthState', () => {
     const onSessionEnded = vi.fn();
 
     render(
-      <AuthProvider
-        client={client as unknown as AnyAuthClient}
-        onSessionEnded={onSessionEnded}
-      >
+      <typed.AuthProvider client={client} onSessionEnded={onSessionEnded}>
         <Probe />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
     await waitFor(() => {
       expect(screen.getByTestId('status').textContent).toBe('authenticated');
@@ -160,9 +151,9 @@ describe('sessionEnded on AuthState', () => {
     });
 
     render(
-      <AuthProvider client={client as unknown as AnyAuthClient}>
+      <typed.AuthProvider client={client}>
         <Probe />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
     await waitFor(() => {
       expect(screen.getByTestId('status').textContent).toBe('authenticated');
@@ -190,12 +181,9 @@ describe('sessionEnded on AuthState', () => {
     );
 
     render(
-      <AuthProvider
-        client={client as unknown as AnyAuthClient}
-        initializeOnMount={false}
-      >
+      <typed.AuthProvider client={client} initializeOnMount={false}>
         <Probe />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
 
     await act(async () => {
@@ -216,12 +204,9 @@ describe('sessionEnded on AuthState', () => {
     const onSessionEnded = vi.fn();
 
     render(
-      <AuthProvider
-        client={client as unknown as AnyAuthClient}
-        onSessionEnded={onSessionEnded}
-      >
+      <typed.AuthProvider client={client} onSessionEnded={onSessionEnded}>
         <Probe />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
 
     await waitFor(() => {
@@ -239,12 +224,9 @@ describe('sessionEnded on AuthState', () => {
 
     render(
       <StrictMode>
-        <AuthProvider
-          client={client as unknown as AnyAuthClient}
-          onSessionEnded={onSessionEnded}
-        >
+        <typed.AuthProvider client={client} onSessionEnded={onSessionEnded}>
           <Probe />
-        </AuthProvider>
+        </typed.AuthProvider>
       </StrictMode>
     );
     await waitFor(() => {
@@ -279,13 +261,13 @@ describe('sessionEnded on AuthState', () => {
 
     render(
       <StrictMode>
-        <AuthProvider
-          client={client as unknown as AnyAuthClient}
+        <typed.AuthProvider
+          client={client}
           initializeOnMount={false}
           onSessionEnded={onSessionEnded}
         >
           <Probe />
-        </AuthProvider>
+        </typed.AuthProvider>
       </StrictMode>
     );
 
@@ -305,12 +287,9 @@ describe('sessionEnded on AuthState', () => {
     const onSessionEnded = vi.fn();
 
     render(
-      <AuthProvider
-        client={client as unknown as AnyAuthClient}
-        onSessionEnded={onSessionEnded}
-      >
+      <typed.AuthProvider client={client} onSessionEnded={onSessionEnded}>
         <Probe />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
     await waitFor(() => {
       expect(screen.getByTestId('status').textContent).toBe('authenticated');
@@ -351,12 +330,9 @@ describe('sessionEnded on AuthState', () => {
     const fromProp = vi.fn();
 
     render(
-      <AuthProvider
-        client={client as unknown as AnyAuthClient}
-        onSessionEnded={fromProp}
-      >
+      <typed.AuthProvider client={client} onSessionEnded={fromProp}>
         <Probe />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
     await waitFor(() => {
       expect(screen.getByTestId('status').textContent).toBe('authenticated');
@@ -376,9 +352,9 @@ describe('sessionEnded on AuthState', () => {
     );
 
     render(
-      <AuthProvider client={client as unknown as AnyAuthClient}>
+      <typed.AuthProvider client={client}>
         <Probe />
-      </AuthProvider>
+      </typed.AuthProvider>
     );
     await waitFor(() => {
       expect(screen.getByTestId('status').textContent).toBe('authenticated');

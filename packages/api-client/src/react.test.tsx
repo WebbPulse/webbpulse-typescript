@@ -1089,7 +1089,7 @@ function renderRecorded<T, P>(
   toOptions: (props: P) => PolledQueryOptions,
   initialProps: P
 ) {
-  const renders: { isLoading: boolean; data: T | null }[] = [];
+  const renders: { isLoading: boolean; data: unknown }[] = [];
   const hook = renderHook(
     (props: P) => {
       const result = usePolledQuery(fetcher, toOptions(props));
@@ -1415,7 +1415,7 @@ describe('usePolledQuery conditional polling', () => {
       response(200, first, 'W/"v1"'),
       response(304, undefined, 'W/"v1"'),
     ]);
-    const seen: (Rows | null)[] = [];
+    const seen: unknown[] = [];
     renderHook(() => {
       const query = usePolledQuery(fetcher, {
         intervalMs: 1000,
@@ -1573,12 +1573,12 @@ describe('usePolledQuery conditional polling', () => {
     const { result } = renderHook(() =>
       usePolledQuery(
         ({ signal, headers }) =>
-          client.get<Rows>('/rows', { signal, headers }).then(polledResponse),
+          client.get('/rows', { signal, headers }).then(polledResponse),
         { intervalMs: 1000, idleAfterMs: 0 }
       )
     );
     await settle();
-    const first: Rows | null = result.current.data;
+    const first: unknown = result.current.data;
     expect(first).toEqual({ rows: [1] });
 
     await advance(1000);

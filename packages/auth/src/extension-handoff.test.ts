@@ -14,6 +14,25 @@ import {
   type ChromeExtensionHandoffTarget,
 } from './extension-handoff.js';
 
+/**
+ * Narrows a test user.
+ *
+ * @param value - The untyped user.
+ * @returns The user.
+ * @throws Error when the value is not a user.
+ */
+function parseUser(value: unknown): { id: string } {
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    'id' in value &&
+    typeof value.id === 'string'
+  ) {
+    return { id: value.id };
+  }
+  throw new Error('not a user');
+}
+
 const EXTENSION_ID = 'abcdefghijklmnopabcdefghijklmnop';
 const OTHER_ID = 'ponmlkjihgfedcbaponmlkjihgfedcba';
 const ALLOWED = [EXTENSION_ID] as const;
@@ -63,6 +82,7 @@ function authWith(
   ids: readonly string[] = ALLOWED
 ): AuthClient<{ id: string }> {
   return createAuthClient<{ id: string }>({
+    parseUser,
     baseUrl: 'https://api.example.test',
     disableProactiveRefresh: true,
     extensionHandoffIds: ids,
@@ -454,6 +474,7 @@ describe('AuthClient.mintExtensionHandoff', () => {
       '/custom/handoff': () => jsonResponse({ code: 'minted', expires_in: 60 }),
     });
     const auth = createAuthClient<{ id: string }>({
+      parseUser,
       baseUrl: 'https://api.example.test',
       disableProactiveRefresh: true,
       extensionHandoffIds: ALLOWED,

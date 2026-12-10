@@ -16,6 +16,7 @@ import {
 import { idleForMs, subscribeToActivity } from './activity.js';
 import type { AuthTokenProvider } from './client.js';
 import { isOnline, subscribeToOnline } from './online.js';
+import { parseResponse, type ResponseParser } from './parse.js';
 import {
   createIndexedDbQueryStore,
   type PersistedQuery,
@@ -157,7 +158,7 @@ export class PolledResponse<T> {
  * @example
  * ```ts
  * usePolledQuery(({ signal, headers }) =>
- *   client.get<Job[]>('/jobs/', { signal, headers }).then(polledResponse)
+ *   client.get('/jobs/', { parse: parseJobs, signal, headers }).then(polledResponse)
  * );
  * ```
  * @returns The response with its ETag and 304 flag exposed.
@@ -277,6 +278,24 @@ export interface PolledQueryOptions {
   cacheTimeMs?: number;
 }
 
+/**
+ * Options for a typed {@link usePolledQuery}: the parser runs over every value
+ * the hook takes in, whether its own read, a read another query on the key
+ * shared, or an entry restored from persistence, so `data` is typed by it.
+ */
+export interface ParsedPolledQueryOptions<T> extends PolledQueryOptions {
+  /**
+   * Parses the fetcher's value. A value it rejects is reported as an
+   * `ApiResponseValidationError` in `error`, and the held `data` is kept.
+   */
+  parse: ResponseParser<T>;
+}
+
+/** Hook options with an optional parser, as the implementation reads them. */
+type MaybeParsedPolledQueryOptions = PolledQueryOptions & {
+  parse?: ResponseParser<unknown>;
+};
+
 /** Options for {@link prefetchPolledQuery}. */
 export interface PrefetchPolledQueryOptions {
   /**
@@ -377,24 +396,28 @@ interface CacheEntry {
 
 const cache = new Map<string, CacheEntry>();
 
-/**
- * Reads data held by a shared entry or outcome as the type the reading hook
- * declares. Every query on one key is expected to fetch the same shape, and a
- * persisted entry is restored from storage, so the cache holds `unknown` and
- * this is the single place that expectation is taken on trust.
- *
- * @param data - The data a shared entry or request outcome holds.
- * @returns The same value, typed as the hook's data.
- */
-function asQueryData<T>(data: unknown): T {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-  return data as T;
-}
-
 let stopObserving: (() => void) | undefined;
 
 /** Hears every successful read that lands in a keyed entry, for persistence. */
 let settledObserver: ((entry: CacheEntry) => void) | undefined;
+
+/**
+ * Writes a cached value through a hook's writer, reporting whether it fitted
+ * the hook's parser, so a cached value that does not is refetched instead of
+ * shown.
+ *
+ * @param write - The hook's writer, which throws when its parser rejects.
+ * @param raw - The cached value.
+ * @returns True when the value was written.
+ */
+function tryWrite(write: (raw: unknown) => void, raw: unknown): boolean {
+  try {
+    write(raw);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Builds an empty entry.
@@ -796,7 +819,7 @@ export function clearPolledQueryCache(): void {
  * ```ts
  * onMouseEnter={() =>
  *   void prefetchPolledQuery(['issue', id], ({ signal, headers }) =>
- *     client.get<Issue>(`/issues/${id}`, { signal, headers }).then(polledResponse)
+ *     client.get(`/issues/${id}`, { parse: parseIssue, signal, headers }).then(polledResponse)
  *   )
  * }
  * ```
@@ -1506,23 +1529,33 @@ function documentVisible(): boolean {
  * one's list under a page two heading would be wrong rather than merely stale.
  *
  * @param fetcher - Reads the data.
- * @param options - Key, interval, freshness and auth options.
+ * @param options - Key, interval, freshness and auth options, and the parser
+ * that types `data`; without one `data` is `unknown`.
  * @example
  * ```ts
  * const { data, isStale, refetch } = usePolledQuery(
  *   ({ signal }) =>
  *     client
- *       .get<Job[]>('/jobs/', { query: { page }, signal })
+ *       .get('/jobs/', { query: { page }, signal })
  *       .then((r) => r.data),
- *   { intervalMs: 10_000, queryKey: ['jobs', page], auth }
+ *   { intervalMs: 10_000, queryKey: ['jobs', page], auth, parse: parseJobs }
  * );
  * ```
  * @returns The query state and its controls.
  */
 export function usePolledQuery<T>(
-  fetcher: PolledQueryFetcher<T>,
-  options: PolledQueryOptions = {}
-): PolledQueryResult<T> {
+  fetcher: PolledQueryFetcher<unknown>,
+  options: ParsedPolledQueryOptions<T>
+): PolledQueryResult<T>;
+export function usePolledQuery(
+  fetcher: PolledQueryFetcher<unknown>,
+  options?: PolledQueryOptions
+): PolledQueryResult<unknown>;
+export function usePolledQuery(
+  fetcher: PolledQueryFetcher<unknown>,
+  options: MaybeParsedPolledQueryOptions = {}
+): PolledQueryResult<unknown> {
+  const parse = options.parse;
   const {
     intervalMs = DEFAULT_POLL_INTERVAL_MS,
     enabled = true,
@@ -1555,8 +1588,16 @@ export function usePolledQuery<T>(
     if (entry === undefined || !entry.hasData || entry.fetchedAt === null) {
       return undefined;
     }
+    let value: unknown;
+    try {
+      value =
+        parse === undefined ? entry.data : parseResponse(parse, entry.data);
+    } catch {
+      return undefined;
+    }
     return {
-      data: asQueryData<T>(entry.data),
+      raw: entry.data,
+      data: value,
       fetchedAt: entry.fetchedAt,
       staleAt: entry.invalidated
         ? entry.fetchedAt
@@ -1564,7 +1605,7 @@ export function usePolledQuery<T>(
     };
   });
 
-  const [data, setData] = useState<T | null>(
+  const [data, setData] = useState<unknown>(
     initial === undefined ? null : initial.data
   );
   const [error, setError] = useState<unknown>(null);
@@ -1583,7 +1624,10 @@ export function usePolledQuery<T>(
   fetcherRef.current = fetcher;
   const authRef = useRef(auth);
   authRef.current = auth;
-  const dataRef = useRef<T | null>(data);
+  const dataRef = useRef<unknown>(data);
+  const rawRef = useRef<unknown>(initial === undefined ? null : initial.raw);
+  const parseRef = useRef(parse);
+  parseRef.current = parse;
 
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const controller = useRef<AbortController | undefined>(undefined);
@@ -1601,8 +1645,28 @@ export function usePolledQuery<T>(
   const reconnected = useRef(false);
   const runRef = useRef<() => Promise<void>>(() => Promise.resolve());
 
-  /** Sets `data`, keeping the ref the 304 path compares against in step. */
-  const writeData = useCallback((value: T | null): void => {
+  /**
+   * Sets `data` from a raw value, parsing it when the hook was given a parser,
+   * and keeps the refs the 304 and cache paths compare against in step. A raw
+   * value the data was already parsed from is not parsed again, so `data`
+   * keeps its identity.
+   *
+   * @throws ApiResponseValidationError when the parser rejects the value, in
+   * which case nothing is written.
+   */
+  const writeData = useCallback((raw: unknown): void => {
+    if (raw === null) {
+      rawRef.current = null;
+      dataRef.current = null;
+      setData(null);
+      return;
+    }
+    if (raw === rawRef.current) {
+      return;
+    }
+    const parser = parseRef.current;
+    const value = parser === undefined ? raw : parseResponse(parser, raw);
+    rawRef.current = raw;
     dataRef.current = value;
     setData(value);
   }, []);
@@ -1670,18 +1734,30 @@ export function usePolledQuery<T>(
 
   const schedule = useRef<(delayMs?: number) => void>(() => undefined);
 
-  /** Writes a successful read into state; a 304 keeps the held data. */
+  /**
+   * Writes a successful read into state; a 304 keeps the held data. A value
+   * the parser rejects is recorded as the error instead, keeping the data.
+   *
+   * @returns False when the parser rejected the value.
+   */
   const applySuccess = useCallback(
-    (outcome: Extract<RequestOutcome, { ok: true }>): void => {
-      if (!outcome.notModified) {
-        writeData(asQueryData<T>(outcome.data));
-      } else if (dataRef.current === null && outcome.data !== undefined) {
-        writeData(asQueryData<T>(outcome.data));
+    (outcome: Extract<RequestOutcome, { ok: true }>): boolean => {
+      try {
+        if (!outcome.notModified) {
+          writeData(outcome.data);
+        } else if (dataRef.current === null && outcome.data !== undefined) {
+          writeData(outcome.data);
+        }
+      } catch (thrown) {
+        failures.current += 1;
+        setError(thrown);
+        return false;
       }
       failures.current = 0;
       setError(null);
       setLastUpdatedAt(outcome.fetchedAt);
       setStaleAt(outcome.fetchedAt + settings.current.staleTimeMs);
+      return true;
     },
     [writeData]
   );
@@ -1759,7 +1835,7 @@ export function usePolledQuery<T>(
 
     const attempt = (async (): Promise<void> => {
       let owned: boolean;
-      let failed = false;
+      let failed: boolean;
       try {
         const outcome = await Promise.race([pending, cutoff]);
         if (superseded()) {
@@ -1768,7 +1844,7 @@ export function usePolledQuery<T>(
         if (!outcome.ok) {
           throw outcome.error;
         }
-        applySuccess(outcome);
+        failed = !applySuccess(outcome);
       } catch (thrown) {
         if (superseded()) {
           return;
@@ -1947,8 +2023,11 @@ export function usePolledQuery<T>(
     setError(null);
     setIsFetching(false);
     const entry = entryRef.current;
-    if (entry?.hasData === true && entry.fetchedAt !== null) {
-      writeData(asQueryData<T>(entry.data));
+    if (
+      entry?.hasData === true &&
+      entry.fetchedAt !== null &&
+      tryWrite(writeData, entry.data)
+    ) {
       setLastUpdatedAt(entry.fetchedAt);
       setStaleAt(
         entry.invalidated
@@ -1978,11 +2057,9 @@ export function usePolledQuery<T>(
     if (
       entry !== undefined &&
       entry.fetchedAt !== null &&
-      isFresh(entry, settings.current.staleTimeMs, now)
+      isFresh(entry, settings.current.staleTimeMs, now) &&
+      tryWrite(writeData, entry.data)
     ) {
-      if (dataRef.current !== entry.data) {
-        writeData(asQueryData<T>(entry.data));
-      }
       setLastUpdatedAt(entry.fetchedAt);
       setStaleAt(entry.fetchedAt + settings.current.staleTimeMs);
       setSettled(true);
