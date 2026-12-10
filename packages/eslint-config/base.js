@@ -3,6 +3,7 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 import prettier from 'eslint-config-prettier';
 import jsdoc from 'eslint-plugin-jsdoc';
+import prettierPlugin from 'eslint-plugin-prettier';
 import eslintComments from '@eslint-community/eslint-plugin-eslint-comments';
 
 /**
@@ -104,6 +105,10 @@ const TEST_FILE_RULES = {
  * @param {string[]} [options.project] tsconfig paths for the typed rules.
  * @param {string} [options.tsconfigRootDir] directory those paths resolve from.
  * @param {string[]} [options.files] override the files this block applies to.
+ * @param {boolean} [options.prettier] report Prettier formatting differences
+ *   as the `prettier/prettier` lint error.
+ * @param {boolean} [options.webExtension] add the WebExtension globals, such
+ *   as `chrome`, for a browser extension.
  * @returns {import('typescript-eslint').ConfigArray}
  */
 export function baseConfig(options = {}) {
@@ -111,6 +116,8 @@ export function baseConfig(options = {}) {
     project = ['./tsconfig.json'],
     tsconfigRootDir = process.cwd(),
     files = ['**/*.ts', '**/*.tsx'],
+    prettier: prettierRule = false,
+    webExtension = false,
   } = options;
 
   return tseslint.config(
@@ -139,6 +146,7 @@ export function baseConfig(options = {}) {
         globals: {
           ...globals.browser,
           ...globals.es2021,
+          ...(webExtension ? globals.webextensions : {}),
         },
         parserOptions: {
           project,
@@ -199,7 +207,16 @@ export function baseConfig(options = {}) {
         globals: { ...globals.node },
       },
     },
-    prettier
+    prettier,
+    ...(prettierRule
+      ? [
+          {
+            files,
+            plugins: { prettier: prettierPlugin },
+            rules: { 'prettier/prettier': 'error' },
+          },
+        ]
+      : [])
   );
 }
 

@@ -5,10 +5,31 @@ import { ESLint } from 'eslint';
 
 const FIXTURES = fileURLToPath(new URL('../fixtures/', import.meta.url));
 
-const eslint = new ESLint({
-  cwd: FIXTURES,
-  overrideConfigFile: `${FIXTURES}eslint.config.js`,
-});
+/**
+ * Builds an ESLint instance over the fixtures with one fixture config file.
+ *
+ * @param configFile the config file name inside the fixtures directory.
+ * @returns the configured ESLint instance.
+ */
+function eslintWith(configFile: string): ESLint {
+  return new ESLint({
+    cwd: FIXTURES,
+    overrideConfigFile: `${FIXTURES}${configFile}`,
+  });
+}
+
+const eslint = eslintWith('eslint.config.js');
+const reactEslint = eslintWith('react.config.js');
+const reactPluginsEslint = eslintWith('react-plugins.config.js');
+const extensionEslint = eslintWith('extension.config.js');
+const basePrettierEslint = eslintWith('base-prettier.config.js');
+
+const COLD_LINT = { timeout: 30_000 };
+
+const CONDITIONAL_HOOK = 'react/conditional-hook.ts';
+const FORMATTED = 'prettier/formatted.ts';
+const MISFORMATTED_SOURCE =
+  'export const settings = {enabled:true,retries:3}\n';
 
 const UNUSED_DIRECTIVE = 'unused-disable-directive';
 
@@ -28,14 +49,29 @@ const EXPECTED_FAILURES: Record<string, string> = {
   'unused-disable.ts': UNUSED_DIRECTIVE,
 };
 
-async function ruleIdsFor(relativePath: string): Promise<string[]> {
-  const [result] = await eslint.lintFiles([relativePath]);
+async function ruleIdsFor(
+  relativePath: string,
+  linter: ESLint = eslint
+): Promise<string[]> {
+  const [result] = await linter.lintFiles([relativePath]);
   return (result?.messages ?? []).map(
     (message) => message.ruleId ?? UNUSED_DIRECTIVE
   );
 }
 
-describe('baseConfig fixtures', () => {
+async function ruleIdsForText(
+  linter: ESLint,
+  source: string
+): Promise<string[]> {
+  const [result] = await linter.lintText(source, {
+    filePath: `${FIXTURES}${FORMATTED}`,
+  });
+  return (result?.messages ?? []).map(
+    (message) => message.ruleId ?? UNUSED_DIRECTIVE
+  );
+}
+
+describe('baseConfig fixtures', COLD_LINT, () => {
   it('has a failing fixture for every expectation and no others', () => {
     expect(readdirSync(`${FIXTURES}fail`).sort()).toEqual(
       Object.keys(EXPECTED_FAILURES).sort()
@@ -52,4 +88,65 @@ describe('baseConfig fixtures', () => {
       expect(await ruleIdsFor(`fail/${file}`)).toContain(ruleId);
     }
   );
+});
+
+describe('reactConfig', COLD_LINT, () => {
+  it('enables the react-hooks rules without plugins being passed', async () => {
+    expect(await ruleIdsFor(CONDITIONAL_HOOK, reactEslint)).toContain(
+      'react-hooks/rules-of-hooks'
+    );
+  });
+
+  it('still accepts the React plugins passed in through plugins', async () => {
+    expect(await ruleIdsFor(CONDITIONAL_HOOK, reactPluginsEslint)).toContain(
+      'react-hooks/rules-of-hooks'
+    );
+  });
+
+  it('turns the react-refresh rule on', async () => {
+    const config: unknown =
+      await reactEslint.calculateConfigForFile(CONDITIONAL_HOOK);
+    expect(config).toHaveProperty([
+      'rules',
+      'react-refresh/only-export-components',
+    ]);
+  });
+});
+
+describe('prettier option', COLD_LINT, () => {
+  it('reports misformatted code from reactConfig', async () => {
+    expect(await ruleIdsForText(reactEslint, MISFORMATTED_SOURCE)).toContain(
+      'prettier/prettier'
+    );
+  });
+
+  it('reports misformatted code from baseConfig', async () => {
+    expect(
+      await ruleIdsForText(basePrettierEslint, MISFORMATTED_SOURCE)
+    ).toContain('prettier/prettier');
+  });
+
+  it('passes formatted code', async () => {
+    expect(await ruleIdsFor(FORMATTED, reactEslint)).toEqual([]);
+  });
+
+  it('is off by default', async () => {
+    expect(
+      await ruleIdsForText(reactPluginsEslint, MISFORMATTED_SOURCE)
+    ).not.toContain('prettier/prettier');
+  });
+});
+
+describe('webExtension option', COLD_LINT, () => {
+  it('adds the chrome global', async () => {
+    const config: unknown =
+      await extensionEslint.calculateConfigForFile(CONDITIONAL_HOOK);
+    expect(config).toHaveProperty(['languageOptions', 'globals', 'chrome']);
+  });
+
+  it('leaves the chrome global out by default', async () => {
+    const config: unknown =
+      await reactEslint.calculateConfigForFile(CONDITIONAL_HOOK);
+    expect(config).not.toHaveProperty(['languageOptions', 'globals', 'chrome']);
+  });
 });
