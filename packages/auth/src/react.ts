@@ -34,6 +34,11 @@ import {
 } from './oauth.js';
 import type { SessionManager, SessionState } from './session.js';
 import {
+  useSignInFlowFor,
+  type SignInFlow,
+  type SignInFlowOptions,
+} from './signin-flow-react.js';
+import {
   useProactiveStepUpGate,
   useStepUpGate,
   type ProactiveStepUp,
@@ -51,6 +56,14 @@ export type {
   StepUpGate,
   StepUpMethod,
 } from './step-up-react.js';
+
+export type {
+  SecondFactor,
+  SecondFactorChallenge,
+  SignInFlow,
+  SignInFlowOptions,
+  SignInStage,
+} from './signin-flow-react.js';
 
 const SessionManagerContext = createContext<SessionManager<
   unknown,
@@ -1415,4 +1428,42 @@ export function useStepUp(
     options.mode === 'proactive' ? options : {}
   );
   return options.mode === 'proactive' ? proactive : gate;
+}
+
+/**
+ * The sign-in form's state machine, headless: a password, then whichever
+ * second factor the account lists, then done. The product keeps its own markup
+ * and maps `error`, an identity error code, to its own copy.
+ *
+ * A TOTP code and a recovery code both go through `submitCode`. An expired or
+ * spent MFA ticket returns the flow to `credentials` with `MFA_TICKET_INVALID`,
+ * whichever factor found it. A dismissed passkey prompt is not an error. A
+ * challenge from another path, such as a passwordless passkey or an OAuth
+ * callback answering `mfa-required`, continues through `beginSecondFactor`.
+ *
+ * @param options - The completion callback.
+ * @example
+ * ```tsx
+ * const flow = useSignInFlow<User>({ onDone: () => navigate('/') });
+ * if (flow.stage.kind === 'second-factor') {
+ *   return (
+ *     <SecondFactorForm
+ *       factors={flow.stage.factors}
+ *       busy={flow.busy}
+ *       error={flow.error === null ? flow.message : copyFor(flow.error)}
+ *       onCode={(code) => void flow.submitCode(code)}
+ *       onPasskey={() => void flow.submitPasskey()}
+ *       onBack={flow.restart}
+ *     />
+ *   );
+ * }
+ * ```
+ * @returns The flow's state and callbacks.
+ * @throws Error when called outside an `AuthProvider`.
+ */
+export function useSignInFlow<TUser = unknown>(
+  options?: SignInFlowOptions<TUser>
+): SignInFlow {
+  const client = useAuthClient<TUser>();
+  return useSignInFlowFor(client, options);
 }
