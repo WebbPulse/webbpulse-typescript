@@ -289,6 +289,65 @@ export function getErrorCode(error: unknown): string | undefined {
     : undefined;
 }
 
+/**
+ * Renders the copy for one `error_code`, given the failed response's parsed
+ * body, so the wording can read fields such as `details` off it.
+ */
+export type ErrorMessageOverride = (body: unknown) => string;
+
+/** Options for {@link errorMessage}. */
+export interface ErrorMessageOptions {
+  /**
+   * The application's own wording, keyed by envelope `error_code`. A matching
+   * override replaces the server's message outright; one that would rather keep
+   * the server's sentence when it sent one can return
+   * `formatApiErrorMessage(body, itsOwnWording)`.
+   */
+  overrides?: Readonly<Partial<Record<string, ErrorMessageOverride>>>;
+}
+
+/**
+ * Turns anything a request rejected with into the sentence a page shows.
+ *
+ * An {@link ApiError} with a structured body yields the server's wording:
+ * the WebbPulse envelope's `message`, a FastAPI `detail` string, or a 422's
+ * validation messages joined. An `error_code` named in `options.overrides`
+ * yields that override's text instead. Everything else yields `fallback`: a
+ * network failure, a timeout, a plain `Error`, a thrown non error, and an
+ * `ApiError` whose body is raw text such as a proxy's HTML page, so runtime
+ * text like "Failed to fetch" never reaches the page.
+ *
+ * @param error - Anything a `catch` bound.
+ * @param fallback - The caller's wording, used when the failure carried none.
+ * @param options - Per `error_code` overrides of the server's wording.
+ * @returns A sentence that is safe to render.
+ */
+export function errorMessage(
+  error: unknown,
+  fallback: string,
+  options: ErrorMessageOptions = {}
+): string {
+  if (!(error instanceof ApiError)) {
+    return fallback;
+  }
+  const code = getErrorCode(error);
+  const overrides = options.overrides;
+  if (
+    code !== undefined &&
+    overrides !== undefined &&
+    Object.hasOwn(overrides, code)
+  ) {
+    const override = overrides[code];
+    if (override !== undefined) {
+      return override(error.body);
+    }
+  }
+  if (typeof error.body !== 'object' || error.body === null) {
+    return fallback;
+  }
+  return formatApiErrorMessage(error.body, fallback);
+}
+
 /** The envelope `error_code` a route answers with when it needs a recent sign-in. */
 export const STEP_UP_REQUIRED_ERROR_CODE = 'STEP_UP_REQUIRED';
 
