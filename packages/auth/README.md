@@ -672,6 +672,54 @@ it on the page, `read` it where the link goes, and `clear` it once the app has i
 sign-in. `read` only answers paths on the handoff page, so the result is safe to
 render as a link. It holds the public challenge, never a code or a verifier.
 
+### Chrome extension handoff
+
+A Chrome extension signs in the same way, with its redirect URI in place of a
+custom scheme. Only `chrome-extension://<id>/...` and
+`https://<id>.chromiumapp.org/...` (what `chrome.identity.getRedirectURL()`
+returns) are accepted, and only for ids on `extensionHandoffIds`, which must match
+the server's allowlist. The code travels in the redirect URI's fragment, never its
+query. The routes default to `/api/auth/extension/handoff` and
+`/api/auth/extension/token`; override them with `paths.extensionHandoff` and
+`paths.extensionHandoffExchange`.
+
+The extension starts the handoff and keeps the verifier and a nonce:
+
+```ts
+const pkce = await createDesktopHandoffPkce();
+const redirectUri = chrome.identity.getRedirectURL();
+const callback = await chrome.identity.launchWebAuthFlow({
+  url: extensionHandoffLaunchUrl({
+    origin: 'https://app.example.com',
+    challenge: pkce.challenge,
+    redirectUri,
+    state,
+    allowedExtensionIds: [chrome.runtime.id],
+  }),
+  interactive: true,
+});
+const result = await auth.completeExtensionHandoff({
+  url: callback,
+  codeVerifier: pkce.verifier,
+  state,
+});
+```
+
+The web app's handoff page, `EXTENSION_HANDOFF_PAGE_PATH`
+(`/auth/extension-handoff`) by default, mints and hands over:
+
+```ts
+const outcome = await auth.handOffToExtension();
+if (outcome.ok) location.replace(outcome.callbackUrl);
+```
+
+Outcomes and refusals are the desktop handoff's; a redirect URI off the allowlist
+answers `scheme-not-allowed` before any request. `readExtensionHandoffTarget`,
+`readExtensionHandoffRequest` and `readExtensionHandoffCallback` are the URL
+readers. `HandoffTarget` covers both kinds, and `isHandoffTargetAllowed` and
+`handoffCallbackUrl` work across them, revalidating the target so a hand-built
+object cannot send a code anywhere off the allowlist.
+
 ## Errors
 
 `getAuthErrorCode(error)` returns one of `AUTH_ERROR_CODES` or `undefined`, so a
@@ -982,6 +1030,11 @@ email flows, and reports refusals as outcomes rather than throwing.
   `isDesktopHandoffChallenge`, `isDesktopHandoffVerifier`,
   `classifyDesktopHandoffError`, `createDesktopHandoffVerifierStore`,
   `createDesktopHandoffReturnStore`, and the `DESKTOP_HANDOFF_*` constants.
+- Extension handoff: `extensionHandoffLaunchUrl`, `readExtensionHandoffTarget`,
+  `readExtensionHandoffRequest`, `readExtensionHandoffCallback`,
+  `normaliseExtensionId`, `normaliseExtensionAllowlist`, `isExtensionIdAllowed`,
+  `isExtensionHandoffState`, `isHandoffTargetAllowed`, `handoffCallbackUrl`, and
+  the `EXTENSION_HANDOFF_*` constants.
 - OAuth: `GOOGLE_PROVIDER`, `GITHUB_PROVIDER`, `APPLE_PROVIDER`, `readOAuthCallback`,
   `stripOAuthParams`, `parseOAuthLinks`, `describeOAuthCallbackError`,
   `classifyOAuthError`, and the `OAUTH_*` parameter constants.
