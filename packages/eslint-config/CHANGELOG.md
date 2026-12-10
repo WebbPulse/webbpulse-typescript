@@ -1,5 +1,12 @@
 # @webbpulse/eslint-config
 
+## 0.13.2
+
+### Patch Changes
+
+- 16cb5dc: Bump the globals dependency to ^17.14.0.
+- 8f7d7fb: Bump the eslint-config-prettier dependency to ^10.1.9.
+
 ## 0.13.1
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
   "name": "@webbpulse/error-reporting",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Opt-in browser error reporting for WebbPulse frontends, sent to a Spanwake DSN through the Sentry browser SDK.",
   "license": "UNLICENSED",
   "type": "module",
