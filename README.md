@@ -7,18 +7,19 @@ problem rather than two.
 
 ## Contents
 
-| Package                                              | What it is                                                   |
-| ---------------------------------------------------- | ------------------------------------------------------------ |
-| [`@webbpulse/api-client`](packages/api-client)       | Typed fetch client, with polling hooks in its own entry.     |
-| [`@webbpulse/app-shell`](packages/app-shell)         | Stale chunk recovery, lazy routes and an error boundary.     |
-| [`@webbpulse/billing`](packages/billing)             | Plan picker, billing status, usage meters, Stripe buttons.   |
-| [`@webbpulse/auth`](packages/auth)                   | Identity client, with React and panel hooks in own entries.  |
-| [`@webbpulse/config`](packages/config)               | Validated accessors over `import.meta.env`.                  |
-| [`@webbpulse/discovery`](packages/discovery)         | What a deployment of the identity service can do.            |
-| [`@webbpulse/qrcode`](packages/qrcode)               | Dependency free byte mode QR encoder.                        |
-| [`@webbpulse/tenancy`](packages/tenancy)             | Org context, org switching and permission gated rendering.   |
-| [`@webbpulse/eslint-config`](packages/eslint-config) | Shared flat ESLint configurations, and the Prettier options. |
-| [`@webbpulse/tsconfig`](packages/tsconfig)           | Shared compiler configurations.                              |
+| Package                                                  | What it is                                                   |
+| -------------------------------------------------------- | ------------------------------------------------------------ |
+| [`@webbpulse/api-client`](packages/api-client)           | Typed fetch client, with polling hooks in its own entry.     |
+| [`@webbpulse/app-shell`](packages/app-shell)             | Stale chunk recovery, lazy routes and an error boundary.     |
+| [`@webbpulse/billing`](packages/billing)                 | Plan picker, billing status, usage meters, Stripe buttons.   |
+| [`@webbpulse/auth`](packages/auth)                       | Identity client, with React and panel hooks in own entries.  |
+| [`@webbpulse/config`](packages/config)                   | Validated accessors over `import.meta.env`.                  |
+| [`@webbpulse/discovery`](packages/discovery)             | What a deployment of the identity service can do.            |
+| [`@webbpulse/error-reporting`](packages/error-reporting) | Opt-in browser error reporting to a Spanwake DSN.            |
+| [`@webbpulse/qrcode`](packages/qrcode)                   | Dependency free byte mode QR encoder.                        |
+| [`@webbpulse/tenancy`](packages/tenancy)                 | Org context, org switching and permission gated rendering.   |
+| [`@webbpulse/eslint-config`](packages/eslint-config)     | Shared flat ESLint configurations, and the Prettier options. |
+| [`@webbpulse/tsconfig`](packages/tsconfig)               | Shared compiler configurations.                              |
 
 Each package README is the reference for its own API. There is no
 `@webbpulse/ui`: the two applications are on different Tailwind majors with

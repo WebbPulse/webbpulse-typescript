@@ -1,0 +1,43 @@
+{
+  "name": "@webbpulse/error-reporting",
+  "version": "0.0.0",
+  "description": "Opt-in browser error reporting for WebbPulse frontends, sent to a Spanwake DSN through the Sentry browser SDK.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/WebbPulse/webbpulse-typescript.git",
+    "directory": "packages/error-reporting"
+  },
+  "publishConfig": {
+    "access": "restricted"
+  },
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.test.ts",
+    "!src/**/*.test.tsx",
+    "README.md"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "@webbpulse/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsup && tsc -p tsconfig.json --emitDeclarationOnly",
+    "type-check": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@webbpulse/tsconfig": "0.13.0"
+  },
+  "dependencies": {
+    "@sentry/browser": "11.25.0"
+  }
+}
