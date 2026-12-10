@@ -2,7 +2,8 @@
 
 Accessible React primitives for WebbPulse applications: `Button`, `Spinner`,
 `Badge`, `Dialog`, `ConfirmDialog`, `Table`, `Switch`, `Checkbox`, `Field`,
-`Input` and `Select`, a `cn` class name helper, and a theme of CSS variables. The components
+`Input`, `Select`, `Tabs`, `ToastProvider` with `useToast`, `Tooltip` and
+`Menu`, a `cn` class name helper, and a theme of CSS variables. The components
 emit plain `wp-*` class names that `styles.css` styles from the variables alone,
 so an application needs no Tailwind to use them. React and React DOM are peer
 dependencies.
@@ -170,6 +171,77 @@ wire them together through a render function:
 `checked` or `defaultChecked`, `onCheckedChange`, `disabled`, `name` and `id`.
 Each works controlled or uncontrolled.
 
+## Tabs
+
+`Tabs` is generic over its tab values and takes the tabs as data: `{ value,
+label, content, count, disabled }`, plus a required `label` for the tablist. It
+works controlled (`value`, `onValueChange`) or uncontrolled (`defaultValue`,
+which defaults to the first tab). The arrow keys, Home and End move between
+tabs and select as they go, skipping disabled ones.
+
+```tsx
+<Tabs
+  label="Issue views"
+  tabs={[
+    { value: 'open', label: 'Open', count: 4, content: <OpenIssues /> },
+    { value: 'closed', label: 'Closed', content: <ClosedIssues /> },
+  ]}
+/>
+```
+
+## Toast
+
+Mount one `ToastProvider` near the root, then raise toasts from anywhere
+beneath it with `useToast()`, which returns `show(message, options)`,
+`error(message, options)`, `dismiss(id)` and `dismissAll()`. The options are
+`tone` (`info` or `error`), `description`, `action` (`{ label, onClick }`) and
+`duration`. Info toasts are announced politely and error toasts assertively.
+F8 moves focus to the toast region, and a toast pauses its timer while hovered
+or focused. The provider takes `duration` (default 5000), `limit` (default 3)
+and `label` for the region (default `Notifications`).
+
+```tsx
+const toast = useToast();
+toast.show('Issue archived', { action: { label: 'Undo', onClick: restore } });
+toast.error('Save failed');
+```
+
+## Tooltip
+
+`Tooltip` wraps one focusable element and opens when it is hovered or gains
+keyboard focus, closing on Escape, blur or pointer leave. It takes `text`,
+`side`, `delayDuration` (default 300) and an optional controlled `open` with
+`onOpenChange`. It carries its own provider. A tooltip describes its control,
+so an icon-only button still needs its own `aria-label`.
+
+```tsx
+<Tooltip text="Copy link">
+  <Button size="icon" aria-label="Copy link">
+    <CopyIcon />
+  </Button>
+</Tooltip>
+```
+
+## Menu
+
+`Menu` is a dropdown menu on Radix DropdownMenu. It takes a `trigger` element,
+a required `label`, `align` (`start` or `end`) and an optional controlled
+`open` with `onOpenChange`. Its children are `MenuItem` (`onSelect`,
+`disabled`, `destructive`, `textValue`), `MenuLabel` and `MenuSeparator`. The
+trigger opens it with a click, Enter, Space or the down arrow; the arrow keys,
+Home, End and typeahead move through the items; Escape closes it and returns
+focus to the trigger.
+
+```tsx
+<Menu label="Issue actions" trigger={<Button variant="ghost">Actions</Button>}>
+  <MenuItem onSelect={rename}>Rename</MenuItem>
+  <MenuSeparator />
+  <MenuItem destructive onSelect={remove}>
+    Delete
+  </MenuItem>
+</Menu>
+```
+
 ## cn
 
 `cn(...values)` joins class names with single spaces and drops falsy values. It
@@ -242,7 +314,5 @@ vendoring fails CI here rather than in the copy.
 
 ## Radix
 
-`@radix-ui/react-dialog`, `-select`, `-tabs`, `-toast`, `-dropdown-menu`,
-`-switch`, `-checkbox` and `-tooltip` are already dependencies, for the
-primitives that follow. `-slot`, `-dialog`, `-select`, `-switch` and `-checkbox`
-are used so far.
+The components use `@radix-ui/react-slot`, `-dialog`, `-select`, `-switch`,
+`-checkbox`, `-tabs`, `-toast`, `-tooltip` and `-dropdown-menu`.

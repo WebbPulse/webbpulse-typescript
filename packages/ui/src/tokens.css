@@ -64,6 +64,10 @@
   --wp-switch-thumb-size: 1rem;
   --wp-checkbox-size: 1rem;
   --wp-select-max-height: 18rem;
+  --wp-menu-min-width: 11rem;
+  --wp-tooltip-max-width: 20rem;
+  --wp-toast-width: 22rem;
+  --wp-z-toast: 100;
   --wp-dialog-width-sm: 24rem;
   --wp-dialog-width-md: 32rem;
   --wp-dialog-width-lg: 42rem;
