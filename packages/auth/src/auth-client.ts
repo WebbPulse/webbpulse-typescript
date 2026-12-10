@@ -48,6 +48,16 @@ import {
   readDesktopHandoffCallback,
   readDesktopHandoffRequest,
 } from './desktop-handoff.js';
+import {
+  type ExtensionHandoffMintOutcome,
+  type ExtensionHandoffPaths,
+  handoffCallbackUrl,
+  isExtensionHandoffState,
+  normaliseExtensionAllowlist,
+  readExtensionHandoffCallback,
+  readExtensionHandoffRequest,
+  readExtensionHandoffTarget,
+} from './extension-handoff.js';
 import { AuthSessionEndedError, getAuthErrorCode } from './errors.js';
 import {
   classifyOAuthError,
@@ -211,7 +221,8 @@ export interface AuthPaths
     MfaPaths,
     OAuthPaths,
     PasskeyPaths,
-    DesktopHandoffPaths {
+    DesktopHandoffPaths,
+    ExtensionHandoffPaths {
   /** Defaults to `/api/auth/login`. */
   login?: string;
   /** Defaults to `/api/auth/login/totp`. */
@@ -254,6 +265,8 @@ const DEFAULT_PATHS: Required<AuthPaths> = {
   loginMfaPasskeyVerify: '/api/auth/login/mfa/passkey/verify',
   desktopHandoff: '/api/auth/desktop-handoff',
   desktopHandoffExchange: '/api/auth/desktop-handoff/exchange',
+  extensionHandoff: '/api/auth/extension/handoff',
+  extensionHandoffExchange: '/api/auth/extension/token',
   sessions: '/api/auth/sessions',
   sessionsRevokeOthers: '/api/auth/sessions/revoke-others',
   emailChange: '/api/auth/email/change',
@@ -330,6 +343,12 @@ export interface AuthClientOptions<TUser = unknown> {
    * Empty or omitted allows none. A web scheme or a malformed entry throws.
    */
   desktopHandoffSchemes?: readonly string[];
+  /**
+   * Chrome extension ids an extension handoff may target. Set it per environment
+   * to match the server's allowlist. Empty or omitted allows none. A malformed
+   * id throws.
+   */
+  extensionHandoffIds?: readonly string[];
 }
 
 /** Shape of a token response, as the identity service writes it. */
@@ -604,6 +623,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
   private readonly options: AuthClientOptions<TUser>;
   private readonly paths: Required<AuthPaths>;
   private readonly handoffSchemes: readonly string[];
+  private readonly extensionIds: readonly string[];
   private readonly listeners = new Set<(state: AuthState<TUser>) => void>();
 
   /** The single in-flight refresh. Null when no refresh is running. */
@@ -638,6 +658,9 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     this.paths = { ...DEFAULT_PATHS, ...options.paths };
     this.handoffSchemes = normaliseHandoffAllowlist(
       options.desktopHandoffSchemes ?? []
+    );
+    this.extensionIds = normaliseExtensionAllowlist(
+      options.extensionHandoffIds ?? []
     );
 
     if (options.client !== undefined) {
@@ -2129,19 +2152,44 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
       return desktopHandoffRefusal('not-authenticated', 'Sign in first.');
     }
     const scheme = normaliseHandoffScheme(input.scheme);
+    const minted = await this.requestHandoffCode(this.paths.desktopHandoff, {
+      code_challenge: input.codeChallenge,
+      code_challenge_method: DESKTOP_HANDOFF_CHALLENGE_METHOD,
+      scheme,
+    });
+    if (!minted.ok) {
+      return minted;
+    }
+    return {
+      ...minted,
+      callbackUrl: desktopHandoffCallbackUrl(
+        scheme,
+        minted.code,
+        this.handoffSchemes
+      ),
+    };
+  }
+
+  /**
+   * Posts a handoff mint request with the bearer and reads the code back.
+   *
+   * @param path - The mint route.
+   * @param body - The request body.
+   * @returns The code and its lifetime, or a modelled refusal.
+   * @throws The request's error when it is not a modelled refusal.
+   */
+  private async requestHandoffCode(
+    path: string,
+    body: Record<string, string>
+  ): Promise<
+    | { ok: true; code: string; expiresIn: number }
+    | Exclude<DesktopHandoffMintOutcome, { ok: true }>
+  > {
     try {
       const response = await this.client.post<{
         code?: unknown;
         expires_in?: unknown;
-      }>(
-        this.paths.desktopHandoff,
-        {
-          code_challenge: input.codeChallenge,
-          code_challenge_method: DESKTOP_HANDOFF_CHALLENGE_METHOD,
-          scheme,
-        },
-        { retries: 0, headers: this.authorizationHeader() }
-      );
+      }>(path, body, { retries: 0, headers: this.authorizationHeader() });
       const { code, expires_in: expiresIn } = response.data;
       if (typeof code !== 'string' || code === '') {
         throw new Error('The handoff response carried no code.');
@@ -2150,11 +2198,6 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
         ok: true,
         code,
         expiresIn: typeof expiresIn === 'number' ? expiresIn : 0,
-        callbackUrl: desktopHandoffCallbackUrl(
-          scheme,
-          code,
-          this.handoffSchemes
-        ),
       };
     } catch (error) {
       return this.settleRefusal(
@@ -2210,17 +2253,32 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
         'This sign-in handoff is invalid or has expired. Start again from the app.'
       );
     }
+    return this.redeemHandoffCode(this.paths.desktopHandoffExchange, {
+      code: input.code,
+      code_verifier: input.codeVerifier,
+      scheme: normaliseHandoffScheme(input.scheme),
+    });
+  }
+
+  /**
+   * Redeems a handoff code and adopts the session it returns exactly as a
+   * sign-in would.
+   *
+   * @param path - The exchange route.
+   * @param body - The request body.
+   * @returns The session's user, or a modelled refusal.
+   * @throws The request's error when it is not a modelled refusal.
+   */
+  private async redeemHandoffCode(
+    path: string,
+    body: Record<string, string>
+  ): Promise<DesktopHandoffExchangeOutcome<TUser>> {
     this.setState({ status: 'loading', error: null, pendingMfa: null });
     try {
-      const response = await this.client.post<TokenResponseBody>(
-        this.paths.desktopHandoffExchange,
-        {
-          code: input.code,
-          code_verifier: input.codeVerifier,
-          scheme: normaliseHandoffScheme(input.scheme),
-        },
-        { retries: 0, skipUnauthorizedHandling: true }
-      );
+      const response = await this.client.post<TokenResponseBody>(path, body, {
+        retries: 0,
+        skipUnauthorizedHandling: true,
+      });
       const data = response.data;
       const token = data.access_token;
       if (typeof token !== 'string' || token === '') {
@@ -2260,6 +2318,159 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
       code: callback.code,
       codeVerifier: input.codeVerifier,
       scheme: callback.scheme,
+    });
+  }
+
+  /**
+   * Browser side of a Chrome extension handoff: mints a single-use code for the
+   * signed-in session, bound to the extension's challenge and redirect URI, and
+   * returns the `<redirectUri>#code=...&state=...` URL to hand it over with.
+   * A redirect URI that is not an allowed extension's answers
+   * `scheme-not-allowed` without a request, so no code is ever minted for it.
+   *
+   * @param input - The extension's challenge, redirect URI and optional nonce.
+   * @returns The minted code and callback URL, or a refusal.
+   * @throws A server error the handoff does not model.
+   */
+  async mintExtensionHandoff(input: {
+    codeChallenge: string;
+    redirectUri: string;
+    state?: string;
+  }): Promise<ExtensionHandoffMintOutcome> {
+    const target = readExtensionHandoffTarget(
+      input.redirectUri,
+      this.extensionIds
+    );
+    if (target === null) {
+      return desktopHandoffRefusal(
+        'scheme-not-allowed',
+        'That extension is not recognised. For your safety, nothing was handed over.'
+      );
+    }
+    const state = input.state ?? '';
+    if (
+      !isDesktopHandoffChallenge(input.codeChallenge) ||
+      !isExtensionHandoffState(state)
+    ) {
+      return desktopHandoffRefusal(
+        'invalid-request',
+        'The sign-in link from the extension is malformed. Start again from the extension.'
+      );
+    }
+    if (this.accessToken === null) {
+      return desktopHandoffRefusal('not-authenticated', 'Sign in first.');
+    }
+    const minted = await this.requestHandoffCode(this.paths.extensionHandoff, {
+      code_challenge: input.codeChallenge,
+      code_challenge_method: DESKTOP_HANDOFF_CHALLENGE_METHOD,
+      redirect_uri: target.redirectUri,
+    });
+    if (!minted.ok) {
+      return minted;
+    }
+    return {
+      ...minted,
+      target,
+      callbackUrl: handoffCallbackUrl({
+        target,
+        code: minted.code,
+        state,
+        allow: { extensionIds: this.extensionIds },
+      }),
+    };
+  }
+
+  /**
+   * {@link mintExtensionHandoff} for the handoff page itself: reads the
+   * challenge, redirect URI and state off the launch URL, defaulting to
+   * `location.href`, and mints.
+   *
+   * @param input - The launch URL, when not `location.href`.
+   * @returns The minted code and callback URL, or a refusal.
+   * @throws A server error the handoff does not model.
+   */
+  async handOffToExtension(
+    input: { url?: string } = {}
+  ): Promise<ExtensionHandoffMintOutcome> {
+    const href =
+      input.url ??
+      (globalThis as { location?: { href?: string } }).location?.href ??
+      '';
+    const request = readExtensionHandoffRequest(href, this.extensionIds);
+    if (request === null) {
+      return desktopHandoffRefusal(
+        'invalid-request',
+        'The sign-in link from the extension is malformed or names an extension that is not allowed. Start again from the extension.'
+      );
+    }
+    return this.mintExtensionHandoff({
+      codeChallenge: request.challenge,
+      redirectUri: request.target.redirectUri,
+      state: request.state,
+    });
+  }
+
+  /**
+   * Extension side of a handoff: redeems a code with the verifier the extension
+   * kept, and adopts the session it returns exactly as a sign-in would. Any
+   * failure spends the code, so a refusal means starting again.
+   *
+   * @param input - The code, the verifier and the redirect URI it was sent to.
+   * @returns The session's user, or a refusal.
+   * @throws A server error the handoff does not model.
+   */
+  async exchangeExtensionHandoff(input: {
+    code: string;
+    codeVerifier: string;
+    redirectUri: string;
+  }): Promise<DesktopHandoffExchangeOutcome<TUser>> {
+    const target = readExtensionHandoffTarget(
+      input.redirectUri,
+      this.extensionIds
+    );
+    if (target === null) {
+      return desktopHandoffRefusal(
+        'scheme-not-allowed',
+        'That extension is not recognised. For your safety, nothing was handed over.'
+      );
+    }
+    if (!isDesktopHandoffVerifier(input.codeVerifier)) {
+      return desktopHandoffRefusal(
+        'invalid',
+        'This sign-in handoff is invalid or has expired. Start again from the extension.'
+      );
+    }
+    return this.redeemHandoffCode(this.paths.extensionHandoffExchange, {
+      code: input.code,
+      code_verifier: input.codeVerifier,
+      redirect_uri: target.redirectUri,
+    });
+  }
+
+  /**
+   * {@link exchangeExtensionHandoff} from the callback URL the handoff page
+   * redirected to, after checking the echoed state against the one sent.
+   *
+   * @param input - The callback URL, the verifier and the nonce the extension sent.
+   * @returns The session's user, or a refusal.
+   * @throws A server error the handoff does not model.
+   */
+  async completeExtensionHandoff(input: {
+    url: string;
+    codeVerifier: string;
+    state?: string;
+  }): Promise<DesktopHandoffExchangeOutcome<TUser>> {
+    const callback = readExtensionHandoffCallback(input.url, this.extensionIds);
+    if (callback === null || callback.state !== (input.state ?? '')) {
+      return desktopHandoffRefusal(
+        'invalid',
+        'This sign-in handoff is invalid or has expired. Start again from the extension.'
+      );
+    }
+    return this.exchangeExtensionHandoff({
+      code: callback.code,
+      codeVerifier: input.codeVerifier,
+      redirectUri: callback.target.redirectUri,
     });
   }
 
