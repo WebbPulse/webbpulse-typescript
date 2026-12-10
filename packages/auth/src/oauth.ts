@@ -14,7 +14,7 @@ import {
   getAuthErrorCode,
   isAuthErrorCode,
 } from './errors.js';
-import { isRecord, readField } from './guards.js';
+import { hasReasonIn, isRecord, readField } from './guards.js';
 
 /**
  * The two providers in the standard's mandatory baseline. Not a closed set: a
@@ -318,12 +318,12 @@ function retryAfterOf(error: ApiError): number | undefined {
  * @param expected - The reasons the calling method models.
  * @returns The refusal, or null.
  */
-export function classifyOAuthError<
-  TReason extends OAuthRefusal['reason'],
-  TRefusal extends OAuthRefusal = Extract<OAuthRefusal, { reason: TReason }>,
->(error: unknown, expected: ReadonlySet<TReason>): TRefusal | null {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-  return classify(error, expected) as TRefusal | null;
+export function classifyOAuthError<TReason extends OAuthRefusal['reason']>(
+  error: unknown,
+  expected: ReadonlySet<TReason>
+): Extract<OAuthRefusal, { reason: TReason }> | null {
+  const refusal = classify(error, expected);
+  return refusal !== null && hasReasonIn(refusal, expected) ? refusal : null;
 }
 
 /**

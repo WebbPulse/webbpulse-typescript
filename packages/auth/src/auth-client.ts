@@ -352,14 +352,30 @@ export interface AuthClientOptions<TUser = unknown> {
   extensionHandoffIds?: readonly string[];
 }
 
-/** Shape of a token response, as the identity service writes it. */
-interface TokenResponseBody {
+/**
+ * Clears a timer through the global `clearTimeout`. The handle is opaque here,
+ * since an injected `setTimeoutImpl` may hand back any value and the platform
+ * types the global handle differently in browsers and Node, so it is passed
+ * through untouched; the global ignores a handle it did not issue.
+ *
+ * @param handle - The handle the timer was armed with.
+ */
+function clearGlobalTimeout(handle: unknown): void {
+  Reflect.apply(globalThis.clearTimeout, globalThis, [handle]);
+}
+
+/**
+ * Shape of a token response, as the identity service writes it. `user` is the
+ * caller's user type, read through the API client's declared response type
+ * the same way the current-user route is.
+ */
+interface TokenResponseBody<TUser = unknown> {
   access_token?: unknown;
   expires_in?: unknown;
   mfa_required?: unknown;
   mfa_ticket?: unknown;
   factors?: unknown;
-  user?: unknown;
+  user?: TUser | null;
 }
 
 /**
@@ -861,12 +877,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
       this.options.setTimeoutImpl ??
       ((handler: () => void, ms: number) => globalThis.setTimeout(handler, ms));
     const clearTimeoutImpl =
-      this.options.clearTimeoutImpl ??
-      ((handle: unknown) =>
-        globalThis.clearTimeout(
-          // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-          handle as ReturnType<typeof setTimeout>
-        ));
+      this.options.clearTimeoutImpl ?? clearGlobalTimeout;
     let timer: unknown = null;
     let unsubscribe: () => void = () => undefined;
     const stop = (): void => {
@@ -896,12 +907,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
       return;
     }
     const clearTimeoutImpl =
-      this.options.clearTimeoutImpl ??
-      ((handle: unknown) =>
-        globalThis.clearTimeout(
-          // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-          handle as ReturnType<typeof setTimeout>
-        ));
+      this.options.clearTimeoutImpl ?? clearGlobalTimeout;
     clearTimeoutImpl(this.expiryTimer);
     this.expiryTimer = null;
   }
@@ -942,12 +948,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
       return;
     }
     const clearTimeoutImpl =
-      this.options.clearTimeoutImpl ??
-      ((handle: unknown) =>
-        globalThis.clearTimeout(
-          // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-          handle as ReturnType<typeof setTimeout>
-        ));
+      this.options.clearTimeoutImpl ?? clearGlobalTimeout;
     clearTimeoutImpl(this.proactiveTimer);
     this.proactiveTimer = null;
   }
@@ -1160,7 +1161,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * @returns The sign-up outcome.
    */
   async signUp(body: Record<string, unknown>): Promise<SignUpOutcome<TUser>> {
-    const response = await this.client.post<TokenResponseBody>(
+    const response = await this.client.post<TokenResponseBody<TUser>>(
       this.paths.register,
       body,
       { retries: 0 }
@@ -1173,8 +1174,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     const expiresIn =
       typeof data.expires_in === 'number' ? data.expires_in : undefined;
     this.adoptToken(token, expiresIn);
-    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-    const user = await this.settleAuthenticated(data.user as TUser | undefined);
+    const user = await this.settleAuthenticated(data.user ?? undefined);
     return { signedIn: true, user, expiresIn };
   }
 
@@ -1725,9 +1725,9 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     this.cancelOutageHold();
     this.setState({ status: 'loading', error: null });
     try {
-      await this.client.post(path, undefined, { retries: 0, headers });
-      // eslint-disable-next-line no-empty
-    } catch {
+      await this.client
+        .post(path, undefined, { retries: 0, headers })
+        .catch(() => undefined);
     } finally {
       this.endSession(
         new AuthSessionEndedError({
@@ -2459,10 +2459,14 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
   ): Promise<DesktopHandoffExchangeOutcome<TUser>> {
     this.setState({ status: 'loading', error: null, pendingMfa: null });
     try {
-      const response = await this.client.post<TokenResponseBody>(path, body, {
-        retries: 0,
-        skipUnauthorizedHandling: true,
-      });
+      const response = await this.client.post<TokenResponseBody<TUser>>(
+        path,
+        body,
+        {
+          retries: 0,
+          skipUnauthorizedHandling: true,
+        }
+      );
       const data = response.data;
       const token = data.access_token;
       if (typeof token !== 'string' || token === '') {
@@ -2471,10 +2475,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
       const expiresIn =
         typeof data.expires_in === 'number' ? data.expires_in : undefined;
       this.adoptToken(token, expiresIn);
-      const user = await this.settleAuthenticated(
-        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-        data.user as TUser | undefined
-      );
+      const user = await this.settleAuthenticated(data.user ?? undefined);
       return { ok: true, user, expiresIn };
     } catch (error) {
       return this.settleRefusal(
@@ -2712,10 +2713,14 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
   ): Promise<LoginOutcome<TUser>> {
     this.setState({ status: 'loading', error: null, pendingMfa: null });
     try {
-      const response = await this.client.post<TokenResponseBody>(path, body, {
-        retries: 0,
-        ...init,
-      });
+      const response = await this.client.post<TokenResponseBody<TUser>>(
+        path,
+        body,
+        {
+          retries: 0,
+          ...init,
+        }
+      );
       const data = response.data;
 
       if (data.mfa_required === true) {
@@ -2744,10 +2749,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
       const expiresIn =
         typeof data.expires_in === 'number' ? data.expires_in : undefined;
       this.adoptToken(token, expiresIn);
-      const user = await this.settleAuthenticated(
-        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-        data.user as TUser | undefined
-      );
+      const user = await this.settleAuthenticated(data.user ?? undefined);
       return { mfaRequired: false, user, expiresIn };
     } catch (error) {
       const asError = error instanceof Error ? error : new Error(String(error));

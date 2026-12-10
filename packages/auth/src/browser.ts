@@ -63,9 +63,8 @@ export function identityUrl(origin: string, path: string): string {
 /** A value read fresh on every build, or a constant. */
 export type ConfigValue<T> = T | (() => T);
 
-const resolve = <T>(value: ConfigValue<T>): T =>
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-  typeof value === 'function' ? (value as () => T)() : value;
+const resolve = (value: ConfigValue<string>): string =>
+  typeof value === 'function' ? value() : value;
 
 /** Options for {@link createIdentityClientSingleton}. */
 export interface IdentityClientSingletonOptions<TUser> {

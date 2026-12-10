@@ -9,7 +9,7 @@ import { ApiError, getWebbPulseError } from '@webbpulse/api-client';
 
 import { type AuthErrorCode, getAuthErrorCode } from './errors.js';
 import { retryAfterSeconds } from './email-flows.js';
-import { isRecord, readField } from './guards.js';
+import { hasReasonIn, isRecord, readField } from './guards.js';
 
 /**
  * The SPA path an email change link lands on. Must equal the backend's
@@ -248,15 +248,12 @@ function text(value: unknown): string {
  * @param expected - The reasons the calling method models.
  * @returns The refusal, or null.
  */
-export function classifyAccountError<
-  TReason extends AccountRefusal['reason'],
-  TRefusal extends AccountRefusal = Extract<
-    AccountRefusal,
-    { reason: TReason }
-  >,
->(error: unknown, expected: ReadonlySet<TReason>): TRefusal | null {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-  return classify(error, expected) as TRefusal | null;
+export function classifyAccountError<TReason extends AccountRefusal['reason']>(
+  error: unknown,
+  expected: ReadonlySet<TReason>
+): Extract<AccountRefusal, { reason: TReason }> | null {
+  const refusal = classify(error, expected);
+  return refusal !== null && hasReasonIn(refusal, expected) ? refusal : null;
 }
 
 /** The server error code each modelled refusal answers to. */

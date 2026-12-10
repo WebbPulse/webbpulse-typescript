@@ -8,7 +8,7 @@
 import { ApiError, getWebbPulseError } from '@webbpulse/api-client';
 
 import { type AuthErrorCode, getAuthErrorCode } from './errors.js';
-import { callMethod, isRecord, readField } from './guards.js';
+import { callMethod, hasReasonIn, isRecord, readField } from './guards.js';
 
 /**
  * One passkey as `GET /passkeys` renders it. The public key is deliberately not
@@ -696,19 +696,13 @@ const UNSUPPORTED_MESSAGE = 'Passkeys are not available in this browser.';
  * @param options - Whether browser-side refusals are modelled.
  * @returns The refusal, or null.
  */
-export function classifyPasskeyError<
-  TReason extends PasskeyRefusal['reason'],
-  TRefusal extends PasskeyRefusal = Extract<
-    PasskeyRefusal,
-    { reason: TReason }
-  >,
->(
+export function classifyPasskeyError<TReason extends PasskeyRefusal['reason']>(
   error: unknown,
   expected: ReadonlySet<TReason>,
   options: PasskeyClassifyOptions = {}
-): TRefusal | null {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-  return classify(error, expected, options) as TRefusal | null;
+): Extract<PasskeyRefusal, { reason: TReason }> | null {
+  const refusal = classify(error, expected, options);
+  return refusal !== null && hasReasonIn(refusal, expected) ? refusal : null;
 }
 
 /** What {@link classifyPasskeyError} needs to know about the ceremony. */

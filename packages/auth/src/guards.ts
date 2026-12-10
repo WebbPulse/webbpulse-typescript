@@ -57,3 +57,22 @@ export function currentNavigator(): Navigator | undefined {
   const navigator: Navigator | undefined = globalThis.navigator;
   return navigator;
 }
+
+/**
+ * Whether a refusal's reason is one of the given reasons, narrowing the
+ * refusal union to the members that carry them.
+ *
+ * @param refusal - The refusal to test.
+ * @param reasons - The reasons to accept.
+ * @returns True when `refusal.reason` is in `reasons`.
+ */
+export function hasReasonIn<
+  TRefusal extends { reason: string },
+  TReason extends TRefusal['reason'],
+>(
+  refusal: TRefusal,
+  reasons: ReadonlySet<TReason>
+): refusal is Extract<TRefusal, { reason: TReason }> {
+  const accepted: ReadonlySet<string> = reasons;
+  return accepted.has(refusal.reason);
+}

@@ -1,5 +1,4 @@
 import { ApiError, type ApiClient } from '@webbpulse/api-client';
-import { readField } from './guards.js';
 
 /**
  * Session state. `status` is one field rather than separate booleans, so an
@@ -108,6 +107,9 @@ function warnDeprecated(): void {
   );
 }
 
+/** A login response body, as a backend that embeds the user writes it. */
+type LoginResponseBody<TUser> = { user?: TUser | null } | null | undefined;
+
 /**
  * Reads `user` off a response body, the default for a backend that embeds the
  * user.
@@ -115,13 +117,10 @@ function warnDeprecated(): void {
  * @param response - The response body.
  * @returns The user, or null when the body carries none.
  */
-function defaultExtractUser<TUser>(response: unknown): TUser | null {
-  if (typeof response !== 'object' || response === null) {
-    return null;
-  }
-  const user = readField(response, 'user');
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-  return user === undefined || user === null ? null : (user as TUser);
+function defaultExtractUser<TUser>(
+  response: LoginResponseBody<TUser>
+): TUser | null {
+  return response?.user ?? null;
 }
 
 /**
@@ -253,7 +252,7 @@ export class SessionManager<TUser = unknown, TCredentials = unknown> {
     try {
       const encode =
         this.options.encodeCredentials ?? ((value: TCredentials) => value);
-      const response = await this.options.client.post<unknown>(
+      const response = await this.options.client.post<LoginResponseBody<TUser>>(
         this.options.loginPath ?? '/auth/token',
         encode(credentials)
       );
@@ -261,8 +260,10 @@ export class SessionManager<TUser = unknown, TCredentials = unknown> {
       const isComplete = this.options.isLoginComplete ?? (() => true);
       const complete = isComplete(response.data);
 
-      const extractUser = this.options.extractUser ?? defaultExtractUser<TUser>;
-      let user = extractUser(response.data);
+      let user =
+        this.options.extractUser === undefined
+          ? defaultExtractUser(response.data)
+          : this.options.extractUser(response.data);
       if (user === null && complete) {
         user = await this.refresh();
       }
@@ -287,9 +288,9 @@ export class SessionManager<TUser = unknown, TCredentials = unknown> {
   async logout(): Promise<void> {
     this.setState({ status: 'loading', error: null });
     try {
-      await this.options.client.post(this.options.logoutPath ?? '/auth/logout');
-      // eslint-disable-next-line no-empty
-    } catch {
+      await this.options.client
+        .post(this.options.logoutPath ?? '/auth/logout')
+        .catch(() => undefined);
     } finally {
       this.setState({ status: 'anonymous', user: null, error: null });
     }

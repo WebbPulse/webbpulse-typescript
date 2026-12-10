@@ -8,6 +8,7 @@
 import { ApiError, getWebbPulseError } from '@webbpulse/api-client';
 
 import { type AuthErrorCode, getAuthErrorCode } from './errors.js';
+import { hasReasonIn } from './guards.js';
 
 /**
  * The factor name the server uses in a login challenge and on the enrol routes.
@@ -242,12 +243,12 @@ function retryAfterOf(error: ApiError): number | undefined {
  * @param expected - The reasons the calling method models.
  * @returns The refusal, or null.
  */
-export function classifyMfaError<
-  TReason extends MfaRefusal['reason'],
-  TRefusal extends MfaRefusal = Extract<MfaRefusal, { reason: TReason }>,
->(error: unknown, expected: ReadonlySet<TReason>): TRefusal | null {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-  return classify(error, expected) as TRefusal | null;
+export function classifyMfaError<TReason extends MfaRefusal['reason']>(
+  error: unknown,
+  expected: ReadonlySet<TReason>
+): Extract<MfaRefusal, { reason: TReason }> | null {
+  const refusal = classify(error, expected);
+  return refusal !== null && hasReasonIn(refusal, expected) ? refusal : null;
 }
 
 /**

@@ -6,6 +6,18 @@ import { ApiError, ApiNetworkError } from './errors.js';
 
 const BASE = 'https://api.example.test/api/v1';
 
+/**
+ * Throws a value exactly as given, for the paths that handle a thrown value
+ * which is not an Error.
+ *
+ * @param value - The value to throw.
+ * @returns Never; it always throws.
+ * @throws The value itself.
+ */
+function throwValue(value: unknown): never {
+  throw value;
+}
+
 function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
   return new Response(JSON.stringify(body), {
     status: 200,
@@ -99,13 +111,9 @@ describe('toEnvelope', () => {
   });
 
   it('uses the fallback message for a thrown non Error value', async () => {
-    const result = await toEnvelope<never>(
-      () => {
-        // eslint-disable-next-line @typescript-eslint/only-throw-error
-        throw 'a string';
-      },
-      { fallbackMessage: 'Something went wrong.' }
-    );
+    const result = await toEnvelope<never>(() => throwValue('a string'), {
+      fallbackMessage: 'Something went wrong.',
+    });
 
     expect(result.error).toBe('Something went wrong.');
     expect(result.cause).toBe('a string');
@@ -120,10 +128,7 @@ describe('toEnvelope', () => {
   });
 
   it('uses a default message when no fallback is supplied', async () => {
-    const result = await toEnvelope<never>(() => {
-      // eslint-disable-next-line @typescript-eslint/only-throw-error
-      throw undefined;
-    });
+    const result = await toEnvelope<never>(() => throwValue(undefined));
 
     expect(result.error).toBe('An unexpected error occurred.');
   });

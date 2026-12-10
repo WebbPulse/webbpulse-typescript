@@ -7,7 +7,7 @@
 import { ApiError, getWebbPulseError } from '@webbpulse/api-client';
 
 import { type AuthErrorCode, getAuthErrorCode } from './errors.js';
-import { currentLocation } from './guards.js';
+import { currentLocation, hasReasonIn } from './guards.js';
 
 /**
  * The SPA path a verification link lands on. Must equal the backend's
@@ -223,12 +223,12 @@ export function retryAfterSeconds(error: unknown): number | undefined {
  * @param expected - The reasons the calling method models.
  * @returns The refusal.
  */
-export function classifyLinkError<
-  TReason extends AnyRefusal['reason'],
-  TRefusal extends AnyRefusal = Extract<AnyRefusal, { reason: TReason }>,
->(error: unknown, expected: ReadonlySet<TReason>): TRefusal | null {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-  return classify(error, expected) as TRefusal | null;
+export function classifyLinkError<TReason extends AnyRefusal['reason']>(
+  error: unknown,
+  expected: ReadonlySet<TReason>
+): Extract<AnyRefusal, { reason: TReason }> | null {
+  const refusal = classify(error, expected);
+  return refusal !== null && hasReasonIn(refusal, expected) ? refusal : null;
 }
 
 /** Every refusal any of the four routes can produce. */

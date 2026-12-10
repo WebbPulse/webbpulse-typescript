@@ -1,3 +1,5 @@
+import { runInThisContext } from 'node:vm';
+
 import { act, renderHook } from '@testing-library/react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -362,13 +364,13 @@ describe('useTheme', () => {
 
 describe('themeBootScript', () => {
   /**
-   * Runs a boot script the way an inline `<script>` would.
+   * Runs a boot script the way an inline `<script>` would, as a classic script
+   * against the page's global scope.
    *
    * @param script - The script body.
    */
   function run(script: string): void {
-    // eslint-disable-next-line @typescript-eslint/no-implied-eval
-    Reflect.apply(new Function(script), undefined, []);
+    runInThisContext(script);
   }
 
   const options = {
