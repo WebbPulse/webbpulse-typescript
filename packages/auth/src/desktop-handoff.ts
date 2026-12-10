@@ -10,6 +10,7 @@
 import { ApiError, getWebbPulseError } from '@webbpulse/api-client';
 
 import { type AuthErrorCode, getAuthErrorCode } from './errors.js';
+import { hasReasonIn } from './guards.js';
 import { bufferToBase64Url } from './passkeys.js';
 
 /** The only challenge method the exchange accepts. */
@@ -479,6 +480,8 @@ export type DesktopHandoffExchangeOutcome<TUser> =
  * @param reason - The refusal reason.
  * @param message - The sentence to show.
  * @returns The refusal.
+ * @throws TypeError when no refusal in the union carries `reason`, which the
+ * type parameter rules out.
  */
 export function desktopHandoffRefusal<
   TReason extends DesktopHandoffRefusal['reason'],
@@ -486,11 +489,11 @@ export function desktopHandoffRefusal<
   reason: TReason,
   message: string
 ): Extract<DesktopHandoffRefusal, { reason: TReason }> {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-  return refusalOf(reason, message) as Extract<
-    DesktopHandoffRefusal,
-    { reason: TReason }
-  >;
+  const refusal = refusalOf(reason, message);
+  if (!hasReasonIn(refusal, new Set([reason]))) {
+    throw new TypeError(`No desktop handoff refusal carries ${reason}.`);
+  }
+  return refusal;
 }
 
 /**
@@ -522,11 +525,8 @@ export function classifyDesktopHandoffError<
   error: unknown,
   expected: ReadonlySet<TReason>
 ): Extract<DesktopHandoffRefusal, { reason: TReason }> | null {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-  return classify(error, expected) as Extract<
-    DesktopHandoffRefusal,
-    { reason: TReason }
-  > | null;
+  const refusal = classify(error, expected);
+  return refusal !== null && hasReasonIn(refusal, expected) ? refusal : null;
 }
 
 /**

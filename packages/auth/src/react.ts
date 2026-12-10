@@ -73,10 +73,7 @@ export type {
   SignInStage,
 } from './signin-flow-react.js';
 
-const SessionManagerContext = createContext<SessionManager<
-  unknown,
-  unknown
-> | null>(null);
+const SessionManagerContext = createContext<AnySessionManager | null>(null);
 
 /**
  * A manager of any user and credential type. The context erases both generics
@@ -112,18 +109,15 @@ export function SessionProvider({
   refreshOnMount = true,
   children,
 }: SessionProviderProps): ReactNode {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-  const erased = manager as unknown as SessionManager<unknown, unknown>;
-
   useEffect(() => {
     if (refreshOnMount) {
-      void erased.refresh();
+      void manager.refresh();
     }
-  }, [erased, refreshOnMount]);
+  }, [manager, refreshOnMount]);
 
   return createElement(
     SessionManagerContext.Provider,
-    { value: erased },
+    { value: manager },
     children
   );
 }
@@ -239,7 +233,7 @@ export function useSession<
   );
 }
 
-const AuthClientContext = createContext<AuthClient<unknown> | null>(null);
+const AuthClientContext = createContext<AnyAuthClient | null>(null);
 
 /**
  * An auth client of any user type. `AuthClient` is invariant in `TUser`, so a
@@ -281,18 +275,15 @@ export function AuthProvider({
   onSessionEnded,
   children,
 }: AuthProviderProps): ReactNode {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-  const erased = client as unknown as AuthClient<unknown>;
-
   useEffect(() => {
     if (initializeOnMount) {
-      void erased.initialize();
+      void client.initialize();
     }
-  }, [erased, initializeOnMount]);
+  }, [client, initializeOnMount]);
 
   return createElement(
     AuthClientContext.Provider,
-    { value: erased },
+    { value: client },
     createElement(SessionEndedFanOut, { onSessionEnded }),
     children
   );

@@ -377,6 +377,20 @@ interface CacheEntry {
 
 const cache = new Map<string, CacheEntry>();
 
+/**
+ * Reads data held by a shared entry or outcome as the type the reading hook
+ * declares. Every query on one key is expected to fetch the same shape, and a
+ * persisted entry is restored from storage, so the cache holds `unknown` and
+ * this is the single place that expectation is taken on trust.
+ *
+ * @param data - The data a shared entry or request outcome holds.
+ * @returns The same value, typed as the hook's data.
+ */
+function asQueryData<T>(data: unknown): T {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+  return data as T;
+}
+
 let stopObserving: (() => void) | undefined;
 
 /** Hears every successful read that lands in a keyed entry, for persistence. */
@@ -1542,8 +1556,7 @@ export function usePolledQuery<T>(
       return undefined;
     }
     return {
-      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-      data: entry.data as T,
+      data: asQueryData<T>(entry.data),
       fetchedAt: entry.fetchedAt,
       staleAt: entry.invalidated
         ? entry.fetchedAt
@@ -1661,11 +1674,9 @@ export function usePolledQuery<T>(
   const applySuccess = useCallback(
     (outcome: Extract<RequestOutcome, { ok: true }>): void => {
       if (!outcome.notModified) {
-        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-        writeData(outcome.data as T);
+        writeData(asQueryData<T>(outcome.data));
       } else if (dataRef.current === null && outcome.data !== undefined) {
-        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-        writeData(outcome.data as T);
+        writeData(asQueryData<T>(outcome.data));
       }
       failures.current = 0;
       setError(null);
@@ -1937,8 +1948,7 @@ export function usePolledQuery<T>(
     setIsFetching(false);
     const entry = entryRef.current;
     if (entry?.hasData === true && entry.fetchedAt !== null) {
-      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-      writeData(entry.data as T);
+      writeData(asQueryData<T>(entry.data));
       setLastUpdatedAt(entry.fetchedAt);
       setStaleAt(
         entry.invalidated
@@ -1971,8 +1981,7 @@ export function usePolledQuery<T>(
       isFresh(entry, settings.current.staleTimeMs, now)
     ) {
       if (dataRef.current !== entry.data) {
-        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-        writeData(entry.data as T);
+        writeData(asQueryData<T>(entry.data));
       }
       setLastUpdatedAt(entry.fetchedAt);
       setStaleAt(entry.fetchedAt + settings.current.staleTimeMs);

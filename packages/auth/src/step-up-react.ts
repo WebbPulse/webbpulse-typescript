@@ -69,8 +69,7 @@ export interface StepUpGate {
 }
 
 interface Waiter {
-  retry: () => Promise<unknown>;
-  resolve: (value: unknown) => void;
+  release: () => void;
   reject: (reason: unknown) => void;
   challenge: StepUpRequiredError;
 }
@@ -142,9 +141,9 @@ export function useStepUpGate(client: AuthClient<unknown>): StepUpGate {
           return new Promise<TResult>((resolve, reject) => {
             const first = waiters.current.length === 0;
             waiters.current.push({
-              retry: () => fn(...args),
-              // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-              resolve: resolve as (value: unknown) => void,
+              release: () => {
+                fn(...args).then(resolve, reject);
+              },
               reject,
               challenge: thrown,
             });
@@ -201,7 +200,7 @@ export function useStepUpGate(client: AuthClient<unknown>): StepUpGate {
     setMaxAge(null);
     setError(null);
     for (const waiter of released) {
-      waiter.retry().then(waiter.resolve, waiter.reject);
+      waiter.release();
     }
     return true;
   }, []);

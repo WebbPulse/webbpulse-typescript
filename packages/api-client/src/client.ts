@@ -434,7 +434,9 @@ export class ApiClient {
     options: RequestOptions = {}
   ): Promise<ApiResponse<T>> {
     try {
-      return await this.requestWithAuthRetry<T>(method, path, options);
+      const response = await this.requestWithAuthRetry(method, path, options);
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+      return response as ApiResponse<T>;
     } catch (error) {
       if (
         error instanceof ApiError &&
@@ -461,22 +463,22 @@ export class ApiClient {
    * @throws {@link ApiError} from the replay, or the original error when no
    * refresh and replay is possible.
    */
-  private async requestWithAuthRetry<T = unknown>(
+  private async requestWithAuthRetry(
     method: string,
     path: string,
     options: RequestOptions
-  ): Promise<ApiResponse<T>> {
+  ): Promise<ApiResponse<unknown>> {
     const auth = this.options.auth;
     if (
       auth === undefined ||
       options.skipAuthRetry === true ||
       options.skipUnauthorizedHandling === true
     ) {
-      return this.requestOnce<T>(method, path, options);
+      return this.requestOnce(method, path, options);
     }
 
     try {
-      return await this.requestOnce<T>(method, path, options);
+      return await this.requestOnce(method, path, options);
     } catch (error) {
       if (
         !(error instanceof ApiError) ||
@@ -492,7 +494,7 @@ export class ApiClient {
       if (token === null) {
         throw error;
       }
-      return this.requestOnce<T>(method, path, {
+      return this.requestOnce(method, path, {
         ...options,
         skipAuthRetry: true,
       });
@@ -511,11 +513,11 @@ export class ApiClient {
    * @param options - Per-request options such as body, headers and signal.
    * @returns The response of the attempt that succeeded.
    */
-  private async requestOnce<T = unknown>(
+  private async requestOnce(
     method: string,
     path: string,
     options: RequestOptions = {}
-  ): Promise<ApiResponse<T>> {
+  ): Promise<ApiResponse<unknown>> {
     const upperMethod = method.toUpperCase();
     const queryString = serializeQuery(options.query);
     const url = `${joinUrl(this.baseUrl, path)}${queryString === '' ? '' : `?${queryString}`}`;
@@ -539,7 +541,7 @@ export class ApiClient {
         await sleep(pause, options.signal);
       }
       try {
-        return await this.attempt<T>(
+        return await this.attempt(
           upperMethod,
           url,
           options,
@@ -743,13 +745,13 @@ export class ApiClient {
    * @param attempt - The zero based attempt number.
    * @returns The parsed response.
    */
-  private async attempt<T>(
+  private async attempt(
     method: string,
     url: string,
     options: RequestOptions,
     requestId: string,
     attempt: number
-  ): Promise<ApiResponse<T>> {
+  ): Promise<ApiResponse<unknown>> {
     const timeoutMs = options.timeoutMs ?? this.options.timeoutMs ?? 30_000;
     const controller = new AbortController();
     const abortHandlers: (() => void)[] = [];
@@ -851,8 +853,7 @@ export class ApiClient {
       CONDITIONAL_HEADERS.some((name) => headers.has(name))
     ) {
       return {
-        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-        data: undefined as T,
+        data: undefined,
         status: response.status,
         headers: response.headers,
         requestId: responseRequestId,
@@ -897,16 +898,14 @@ export class ApiClient {
 
     if (options.raw === true) {
       return {
-        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-        data: response as unknown as T,
+        data: response,
         status: response.status,
         headers: response.headers,
         requestId: responseRequestId,
       };
     }
 
-    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-    const data = (await parseBody(response)) as T;
+    const data = await parseBody(response);
     return {
       data,
       status: response.status,
