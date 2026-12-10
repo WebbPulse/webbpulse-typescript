@@ -1,8 +1,8 @@
 # @webbpulse/ui
 
 Accessible React primitives for WebbPulse applications: `Button`, `Spinner`,
-`Badge`, `Dialog` and `ConfirmDialog`, a `cn` class name helper, and a theme of
-CSS variables. The components
+`Badge`, `Dialog`, `ConfirmDialog`, `Table`, `Switch`, `Checkbox`, `Field`,
+`Input` and `Select`, a `cn` class name helper, and a theme of CSS variables. The components
 emit plain `wp-*` class names that `styles.css` styles from the variables alone,
 so an application needs no Tailwind to use them. React and React DOM are peer
 dependencies.
@@ -108,6 +108,68 @@ with `ignoreCase`, case.
 </ConfirmDialog>
 ```
 
+## Table
+
+A data table generic over its row type. `columns` are `{ key, header, cell,
+align }`; a column with `sortable: true` also takes a `sortValue(row)` (a string,
+ordered by locale, or a number) and gets a header button that sorts ascending,
+then flips direction, with `aria-sort` on its header cell. Sorting works
+uncontrolled (`defaultSort`) or controlled (`sort` and `onSortChange`). `rowKey`
+gives each row a stable key, `label` names the table, and `emptyState` replaces
+`Nothing to show.` when there are no rows. Every row renders; there is no
+virtualisation.
+
+```tsx
+<Table
+  label="Scopes"
+  rows={scopes}
+  rowKey={(scope) => scope.id}
+  columns={[
+    {
+      key: 'name',
+      header: 'Name',
+      cell: (s) => s.name,
+      sortable: true,
+      sortValue: (s) => s.name,
+    },
+    { key: 'agents', header: 'Agents', cell: (s) => s.agents, align: 'end' },
+  ]}
+  emptyState="No scopes yet."
+/>
+```
+
+## Field, Input, Select, Switch and Checkbox
+
+`Field` renders a label, a hint and an error around a control, and hands the
+control the `id`, `aria-describedby`, `aria-invalid` and `aria-required` that
+wire them together through a render function:
+
+```tsx
+<Field
+  label="Priority"
+  hint="Sets the triage order."
+  error={errors.priority}
+  required
+>
+  {(control) => (
+    <Select
+      {...control}
+      options={priorities}
+      value={priority}
+      onValueChange={setPriority}
+    />
+  )}
+</Field>
+```
+
+`Input` is a native input. `Select` is Radix Select behind one component:
+`options` (`{ value, label, disabled }`, with non-empty values), `value` or
+`defaultValue`, `onValueChange`, `placeholder`, `name`, `required` and
+`disabled`. `Switch` (`role="switch"`) and `Checkbox` (`role="checkbox"`, with
+`indeterminate`) are Radix Switch and Checkbox and take their props:
+`checked` or `defaultChecked`, `onCheckedChange`, `disabled`, `name` and `id`.
+Each works controlled or uncontrolled.
+
 ## cn
 
 `cn(...values)` joins class names with single spaces and drops falsy values. It
@@ -182,5 +244,5 @@ vendoring fails CI here rather than in the copy.
 
 `@radix-ui/react-dialog`, `-select`, `-tabs`, `-toast`, `-dropdown-menu`,
 `-switch`, `-checkbox` and `-tooltip` are already dependencies, for the
-primitives that follow. `@radix-ui/react-slot` and `@radix-ui/react-dialog` are
-used so far.
+primitives that follow. `-slot`, `-dialog`, `-select`, `-switch` and `-checkbox`
+are used so far.
