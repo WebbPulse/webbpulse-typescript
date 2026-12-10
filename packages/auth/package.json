@@ -1,6 +1,6 @@
 {
   "name": "@webbpulse/auth",
-  "version": "0.34.0",
+  "version": "0.35.0",
   "description": "Framework free session helpers for WebbPulse applications, with an optional React entry point.",
   "license": "UNLICENSED",
   "type": "module",

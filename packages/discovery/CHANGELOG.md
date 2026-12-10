@@ -1,5 +1,12 @@
 # @webbpulse/discovery
 
+## 0.13.24
+
+### Patch Changes
+
+- Updated dependencies [df7eeee]
+  - @webbpulse/auth@0.35.0
+
 ## 0.13.23
 
 ### Patch Changes
