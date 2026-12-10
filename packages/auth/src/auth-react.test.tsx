@@ -649,4 +649,67 @@ describe('createAuthContext', () => {
       consoleError.mockRestore();
     }
   });
+
+  it('binds every re-exposed method to the client', async () => {
+    const { client } = clientWith(() =>
+      jsonResponse({ access_token: 'a1', expires_in: 600 })
+    );
+    const names = [
+      'login',
+      'completeTotp',
+      'completeMfaWithPasskey',
+      'signInWithPasskey',
+      'registerPasskey',
+      'listPasskeys',
+      'renamePasskey',
+      'deletePasskey',
+      'listSessions',
+      'revokeSession',
+      'revokeOtherSessions',
+      'requestEmailChange',
+      'confirmEmailChange',
+      'stepUp',
+      'stepUpWithPasskey',
+      'authTime',
+      'isRecentlyAuthenticated',
+      'startOAuth',
+      'logout',
+      'setUser',
+      'reloadUser',
+      'refreshSession',
+      'getAccessToken',
+    ] as const;
+    const first: Record<string, unknown> = {};
+    const second: Record<string, unknown> = {};
+    let token: string | null = null;
+    function Probe(): React.ReactNode {
+      const auth = typed.useAuth();
+      for (const name of names) {
+        const target = name in first ? second : first;
+        target[name] = auth[name];
+      }
+      token = auth.getAccessToken();
+      return <span data-testid="status">{auth.status}</span>;
+    }
+
+    const view = render(
+      <typed.AuthProvider client={client}>
+        <Probe />
+      </typed.AuthProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId('status').textContent).toBe('authenticated');
+    });
+    view.rerender(
+      <typed.AuthProvider client={client}>
+        <Probe />
+      </typed.AuthProvider>
+    );
+
+    for (const name of names) {
+      expect(typeof first[name]).toBe('function');
+      expect(second[name]).toBe(first[name]);
+    }
+    expect(token).toBe(client.getAccessToken());
+  });
 });

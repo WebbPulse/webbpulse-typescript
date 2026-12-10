@@ -3,7 +3,13 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SessionManager } from './session.js';
-import { useSessionManager, createSessionContext } from './react.js';
+import {
+  createSessionContext,
+  SessionProvider,
+  useSession,
+  useSessionManager,
+  useSessionState,
+} from './react.js';
 
 interface User {
   id: number;
@@ -408,5 +414,42 @@ describe('useSession isLoading and isBusy', () => {
     expect(screen.getByTestId('status').textContent).toBe('anonymous');
     expect(screen.getByTestId('loading').textContent).toBe('false');
     expect(screen.getByTestId('busy').textContent).toBe('false');
+  });
+});
+
+describe('untyped SessionProvider', () => {
+  it('serves the session, state and manager with the user unknown', async () => {
+    const manager = new SessionManager({
+      parseUser: (value) => value,
+      client: createApiClient({
+        baseUrl: 'https://api.example.test',
+        fetch: vi.fn(() => Promise.resolve(jsonResponse(ALICE))),
+        retries: 0,
+      }),
+      mode: 'cookie',
+    });
+    let session: unknown = null;
+    let stateUser: unknown = null;
+    let held: unknown = null;
+    function Probe(): React.ReactNode {
+      const current = useSession();
+      session = current.user;
+      stateUser = useSessionState().user;
+      held = useSessionManager();
+      return <span data-testid="status">{current.status}</span>;
+    }
+
+    render(
+      <SessionProvider manager={manager}>
+        <Probe />
+      </SessionProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('status').textContent).toBe('authenticated');
+    });
+    expect(session).toEqual(ALICE);
+    expect(stateUser).toEqual(ALICE);
+    expect(held).toBe(manager);
   });
 });
