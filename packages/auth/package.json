@@ -39,6 +39,11 @@
       "types": "./dist/react.d.ts",
       "import": "./dist/react.js"
     },
+    "./react-router": {
+      "@webbpulse/source": "./src/react-router.ts",
+      "types": "./dist/react-router.d.ts",
+      "import": "./dist/react-router.js"
+    },
     "./panels": {
       "@webbpulse/source": "./src/panels/index.ts",
       "types": "./dist/panels/index.d.ts",
@@ -53,10 +58,14 @@
     "@webbpulse/api-client": "^0.26.1"
   },
   "peerDependencies": {
-    "react": "^18.0.0 || ^19.0.0"
+    "react": "^18.0.0 || ^19.0.0",
+    "react-router-dom": "^7.0.0"
   },
   "peerDependenciesMeta": {
     "react": {
+      "optional": true
+    },
+    "react-router-dom": {
       "optional": true
     }
   },
@@ -65,6 +74,7 @@
     "@types/react": "^19.2.2",
     "@webbpulse/tsconfig": "0.13.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7"
   }
 }
