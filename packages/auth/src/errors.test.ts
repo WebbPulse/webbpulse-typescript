@@ -125,13 +125,19 @@ describe('AUTH_ERROR_CODES', () => {
   });
 
   it('adds the codes the session and email change routes emit', () => {
-    expect([...AUTH_ERROR_CODES].slice(55)).toEqual([
+    expect([...AUTH_ERROR_CODES].slice(55, 61)).toEqual([
       'SESSION_NOT_FOUND',
       'CURRENT_SESSION',
       'INVALID_EMAIL',
       'EMAIL_UNCHANGED',
       'EMAIL_TAKEN',
       'EMAIL_CHANGE_UNSUPPORTED',
+    ]);
+  });
+
+  it('adds the code register and sign-in emit while verification is pending', () => {
+    expect([...AUTH_ERROR_CODES].slice(61)).toEqual([
+      'EMAIL_VERIFICATION_REQUIRED',
     ]);
   });
 });
@@ -155,6 +161,12 @@ describe('getAuthErrorCode', () => {
     expect(getAuthErrorCode(envelopeError(401, 'INVALID_CREDENTIALS'))).toBe(
       'INVALID_CREDENTIALS'
     );
+  });
+
+  it('reads the pending verification refusal off a register answer', () => {
+    expect(
+      getAuthErrorCode(envelopeError(403, 'EMAIL_VERIFICATION_REQUIRED'))
+    ).toBe('EMAIL_VERIFICATION_REQUIRED');
   });
 
   it('returns undefined for a code the contract does not name', () => {

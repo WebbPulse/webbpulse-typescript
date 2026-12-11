@@ -826,7 +826,10 @@ switch (getAuthErrorCode(error)) {
 link, MFA, OAuth and passkey routes emit. One trap: `PASSKEY_NOT_RECOGNISED` is
 7.3's own code, keeps its British spelling, and is a different thing from
 `PASSKEY_REJECTED`, which is what the passkey routes actually emit for a ceremony
-that did not verify.
+that did not verify. `EMAIL_VERIFICATION_REQUIRED` is the 403 register and
+sign-in answer while the address awaits verification; under the identity
+service's defaults every successful registration ends with it, so a sign-up form
+treats it as "check your inbox" rather than a failure.
 
 The refresh cannot recurse: `/api/auth/refresh` is called with retries disabled,
 and the 401 retry in `@webbpulse/api-client` calls `requestOnce` at most twice,

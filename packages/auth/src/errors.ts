@@ -73,6 +73,7 @@ export const AUTH_ERROR_CODES = [
   'EMAIL_UNCHANGED',
   'EMAIL_TAKEN',
   'EMAIL_CHANGE_UNSUPPORTED',
+  'EMAIL_VERIFICATION_REQUIRED',
 ] as const;
 
 /** One of the codes in {@link AUTH_ERROR_CODES}. */
