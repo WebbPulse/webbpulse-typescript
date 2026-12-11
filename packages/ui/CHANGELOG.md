@@ -1,5 +1,12 @@
 # @webbpulse/ui
 
+## 0.4.0
+
+### Minor Changes
+
+- 684b3fc: Add `Combobox`, a searchable select on Radix Popover, and `ComboboxList`, its search field and listbox alone (PLAT-485). Both follow the ARIA combobox pattern: the search field owns the listbox through `aria-controls` and tracks the active option with `aria-activedescendant`; the arrows, Home, End and Enter drive it, and options can be grouped, disabled, indented, given shortcuts, or created from unmatched text. `Combobox` works controlled or uncontrolled in single or `multiple` mode, renders hidden inputs for `name`, and loads options through `loadOptions(query, signal)` with a delay and aborted stale requests. `matchComboboxOption` is the default filter. The package gains a runtime dependency on `@radix-ui/react-popover` 1.3.4.
+- 172aa72: Close the parity gaps that kept product-local buttons, fields and tables alive (PLAT-501). `Button` gains a `destructive-outline` variant (bordered, destructive text, destructive-soft hover), an `inverse` variant for quiet buttons on dark surfaces, and `busyLabel`, which announces the loading spinner as a labelled status; its font size now follows the size scale, `xs` at `sm` and `md` at `lg`. `Field` announces its error with `role="alert"`. `Table` columns take `width`, `className`, `verticalAlign` and a per-row `cellClassName`. The spinner's moving arc reads the new `--wp-spinner-indicator` token, which defaults to the current text colour. New tokens: `--wp-color-destructive-border`, `--wp-color-inverse-foreground`, `--wp-color-inverse-muted-foreground`, `--wp-color-inverse-hover` and `--wp-spinner-indicator`.
+
 ## 0.3.0
 
 ### Minor Changes
