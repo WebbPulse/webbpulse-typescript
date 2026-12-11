@@ -1,5 +1,11 @@
 # @webbpulse/auth
 
+## 0.40.0
+
+### Minor Changes
+
+- 280216e: `EMAIL_VERIFICATION_REQUIRED` joins `AUTH_ERROR_CODES`, so `getAuthErrorCode` names the identity service's 403 on register and sign-in while an address awaits verification instead of returning `undefined` (PLAT-580).
+
 ## 0.39.0
 
 ### Minor Changes
