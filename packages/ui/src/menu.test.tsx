@@ -1,8 +1,17 @@
 import { cleanup, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { Button, Menu, MenuItem, MenuLabel, MenuSeparator } from './index';
+import {
+  Button,
+  Menu,
+  MenuCheckboxItem,
+  MenuItem,
+  MenuLabel,
+  MenuSeparator,
+  MenuSub,
+} from './index';
 
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
@@ -133,5 +142,127 @@ describe('Menu', () => {
     expect(item.className).toBe('wp-menu-item extra');
     await user.click(item);
     expect(screen.queryByRole('menu')).toBeNull();
+  });
+  it('toggles a checkbox item, closing the menu unless keepOpen', async () => {
+    const user = userEvent.setup();
+    const onArchived = vi.fn();
+    const onDone = vi.fn();
+    render(
+      <Menu label="Show" trigger={<Button>Show</Button>}>
+        <MenuCheckboxItem checked={false} onCheckedChange={onArchived}>
+          Archived
+        </MenuCheckboxItem>
+        <MenuCheckboxItem
+          checked
+          keepOpen
+          className="extra"
+          onCheckedChange={onDone}
+        >
+          Done
+        </MenuCheckboxItem>
+      </Menu>
+    );
+    await user.click(screen.getByRole('button', { name: 'Show' }));
+    const done = screen.getByRole('menuitemcheckbox', { name: 'Done' });
+    const archived = screen.getByRole('menuitemcheckbox', { name: 'Archived' });
+    expect(done.getAttribute('aria-checked')).toBe('true');
+    expect(done.className).toBe('wp-menu-item extra');
+    expect(done.textContent).toBe('✓Done');
+    expect(archived.getAttribute('aria-checked')).toBe('false');
+    expect(archived.textContent).toBe('Archived');
+    await user.click(done);
+    expect(onDone).toHaveBeenCalledWith(false);
+    expect(screen.getByRole('menu')).toBeDefined();
+    await user.click(archived);
+    expect(onArchived).toHaveBeenCalledWith(true);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('keeps a controlled checkbox item in step with its state', async () => {
+    const user = userEvent.setup();
+
+    /**
+     * A menu whose one checkbox item is controlled by local state.
+     *
+     * @returns The menu.
+     */
+    function Controlled(): React.JSX.Element {
+      const [checked, setChecked] = useState(false);
+      return (
+        <Menu label="View" trigger={<Button>View</Button>}>
+          <MenuCheckboxItem
+            checked={checked}
+            onCheckedChange={setChecked}
+            keepOpen
+          >
+            Compact
+          </MenuCheckboxItem>
+        </Menu>
+      );
+    }
+
+    render(<Controlled />);
+    await user.click(screen.getByRole('button', { name: 'View' }));
+    const item = screen.getByRole('menuitemcheckbox', { name: 'Compact' });
+    await user.click(item);
+    expect(item.getAttribute('aria-checked')).toBe('true');
+    await user.keyboard('{Enter}');
+    expect(item.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('opens a submenu with the right arrow, selects in it and closes it with the left arrow', async () => {
+    const user = userEvent.setup();
+    const high = vi.fn();
+    render(
+      <Menu label="Issue actions" trigger={<Button>Actions</Button>}>
+        <MenuItem>Rename</MenuItem>
+        <MenuSub label="Priority" className="extra">
+          <MenuItem onSelect={high}>High</MenuItem>
+          <MenuItem>Low</MenuItem>
+        </MenuSub>
+        <MenuSub label="Locked" disabled>
+          <MenuItem>Never</MenuItem>
+        </MenuSub>
+      </Menu>
+    );
+    await user.click(screen.getByRole('button', { name: 'Actions' }));
+    const sub = screen.getByRole('menuitem', { name: 'Priority' });
+    expect(sub.getAttribute('aria-haspopup')).toBe('menu');
+    expect(sub.className).toBe('wp-menu-item wp-menu-sub-trigger');
+    expect(
+      screen
+        .getByRole('menuitem', { name: 'Locked' })
+        .getAttribute('aria-disabled')
+    ).toBe('true');
+    sub.focus();
+    await user.keyboard('{ArrowRight}');
+    const submenu = screen.getByRole('menu', { name: 'Priority' });
+    expect(submenu.className).toBe('wp-menu extra');
+    expect(sub.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(
+      screen.getByRole('menuitem', { name: 'High' })
+    );
+    await user.keyboard('{ArrowLeft}');
+    expect(screen.queryByRole('menu', { name: 'Priority' })).toBeNull();
+    expect(document.activeElement).toBe(sub);
+    await user.keyboard('{ArrowRight}');
+    await user.keyboard('{Enter}');
+    expect(high).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('names a submenu by aria-label when its label is not plain text', async () => {
+    const user = userEvent.setup();
+    render(
+      <Menu label="More" defaultOpen trigger={<Button>More</Button>}>
+        <MenuSub label={<span>⚑</span>} aria-label="Flags" textValue="Flags">
+          <MenuItem>Red</MenuItem>
+        </MenuSub>
+      </Menu>
+    );
+    const sub = screen.getByRole('menuitem', { name: '⚑' });
+    sub.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('menu', { name: 'Flags' })).toBeDefined();
   });
 });

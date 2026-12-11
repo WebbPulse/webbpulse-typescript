@@ -125,4 +125,38 @@ describe('Select', () => {
     expect(trigger.className).toBe('wp-select-trigger extra');
     expect(trigger.hasAttribute('disabled')).toBe(true);
   });
+  it('starts open with defaultOpen', () => {
+    render(<Select aria-label="Priority" options={OPTIONS} defaultOpen />);
+    expect(screen.getByRole('listbox')).toBeDefined();
+    expect(
+      screen
+        .getByRole('combobox', { name: 'Priority', hidden: true })
+        .getAttribute('aria-expanded')
+    ).toBe('true');
+  });
+
+  it('follows a controlled open state and reports open changes', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    const { rerender } = render(
+      <Select
+        aria-label="Priority"
+        options={OPTIONS}
+        open={false}
+        onOpenChange={onOpenChange}
+      />
+    );
+    await user.click(screen.getByRole('combobox', { name: 'Priority' }));
+    expect(onOpenChange).toHaveBeenCalledWith(true);
+    expect(screen.queryByRole('listbox')).toBeNull();
+    rerender(
+      <Select
+        aria-label="Priority"
+        options={OPTIONS}
+        open
+        onOpenChange={onOpenChange}
+      />
+    );
+    expect(screen.getByRole('listbox')).toBeDefined();
+  });
 });

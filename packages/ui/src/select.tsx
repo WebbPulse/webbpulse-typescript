@@ -23,6 +23,12 @@ export interface SelectProps {
   defaultValue?: string;
   /** Called with the chosen value. */
   onValueChange?: (value: string) => void;
+  /** Whether the listbox is open. Pass it with `onOpenChange` to control it. */
+  open?: boolean;
+  /** Whether an uncontrolled listbox starts open. Defaults to false. */
+  defaultOpen?: boolean;
+  /** Called with the next open state when the listbox opens or closes. */
+  onOpenChange?: (open: boolean) => void;
   /** Shown in the trigger while nothing is chosen. */
   placeholder?: React.ReactNode;
   /** Disable the whole select. */
@@ -49,7 +55,8 @@ export interface SelectProps {
  * A dropdown on Radix Select: a combobox trigger that opens a listbox with
  * Enter, Space or the arrow keys, moves through the options with the arrow keys
  * and typeahead, chooses with Enter and closes with Escape. Works controlled,
- * through `value` and `onValueChange`, or uncontrolled, through `defaultValue`.
+ * through `value` and `onValueChange`, or uncontrolled, through `defaultValue`;
+ * the listbox's open state is likewise `open` with `onOpenChange`, or `defaultOpen`.
  *
  * @param props - The options, value, placeholder and trigger attributes.
  * @returns The trigger, and the listbox in a portal while open.

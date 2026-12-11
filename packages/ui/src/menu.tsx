@@ -19,7 +19,7 @@ export interface MenuProps {
   onOpenChange?: (open: boolean) => void;
   /** Extra classes for the list, appended after its own. */
   className?: string;
-  /** The MenuItem, MenuLabel and MenuSeparator elements. */
+  /** The MenuItem, MenuCheckboxItem, MenuSub, MenuLabel and MenuSeparator elements. */
   children: React.ReactNode;
 }
 
@@ -103,6 +103,122 @@ export function MenuItem({
     >
       {children}
     </MenuPrimitive.Item>
+  );
+}
+
+/** Props for MenuCheckboxItem: its checked state, how it looks and its content. */
+export interface MenuCheckboxItemProps {
+  /** Whether the item is checked. Pass it with `onCheckedChange` to control it. */
+  checked: boolean;
+  /** Called with the next checked state when the item is chosen. */
+  onCheckedChange?: (checked: boolean) => void;
+  /** Shown but not choosable. */
+  disabled?: boolean;
+  /** Keep the menu open after the item is toggled, to toggle several in a row. */
+  keepOpen?: boolean;
+  /** The text typeahead matches, when the visible content is not plain text. */
+  textValue?: string;
+  /** Extra classes, appended after the item's own. */
+  className?: string;
+  /** The item's content. */
+  children: React.ReactNode;
+}
+
+/**
+ * A toggle in a Menu, a `role="menuitemcheckbox"` with `aria-checked` and a
+ * check mark while checked. The menu closes after a toggle unless `keepOpen`.
+ *
+ * @param props - The checked state, its handler, the item's state and content.
+ * @returns The checkbox item.
+ */
+export function MenuCheckboxItem({
+  checked,
+  onCheckedChange,
+  disabled = false,
+  keepOpen = false,
+  textValue,
+  className,
+  children,
+}: MenuCheckboxItemProps): React.JSX.Element {
+  return (
+    <MenuPrimitive.CheckboxItem
+      className={cn('wp-menu-item', className)}
+      checked={checked}
+      disabled={disabled}
+      {...(textValue === undefined ? {} : { textValue })}
+      onCheckedChange={(next) => {
+        onCheckedChange?.(next === true);
+      }}
+      onSelect={(event) => {
+        if (keepOpen) {
+          event.preventDefault();
+        }
+      }}
+    >
+      <span className="wp-menu-item-indicator-slot" aria-hidden="true">
+        <MenuPrimitive.ItemIndicator>✓</MenuPrimitive.ItemIndicator>
+      </span>
+      {children}
+    </MenuPrimitive.CheckboxItem>
+  );
+}
+
+/** Props for MenuSub: the item that opens the submenu, and the submenu's items. */
+export interface MenuSubProps {
+  /** The content of the item that opens the submenu. */
+  label: React.ReactNode;
+  /** The submenu's accessible name, when `label` is not plain text. */
+  'aria-label'?: string;
+  /** Shown but not openable. */
+  disabled?: boolean;
+  /** The text typeahead matches, when `label` is not plain text. */
+  textValue?: string;
+  /** Extra classes for the submenu list, appended after its own. */
+  className?: string;
+  /** The submenu's MenuItem, MenuCheckboxItem, MenuSub, MenuLabel and MenuSeparator elements. */
+  children: React.ReactNode;
+}
+
+/**
+ * A nested menu: an item with `aria-haspopup="menu"` that opens its own list
+ * beside it on hover, a click, Enter, Space or the right arrow, and that the
+ * left arrow or Escape closes again, returning focus to the item.
+ *
+ * @param props - The opening item's label and state, and the submenu's items.
+ * @returns The opening item, and the submenu in a portal while open.
+ */
+export function MenuSub({
+  label,
+  'aria-label': ariaLabel,
+  disabled = false,
+  textValue,
+  className,
+  children,
+}: MenuSubProps): React.JSX.Element {
+  return (
+    <MenuPrimitive.Sub>
+      <MenuPrimitive.SubTrigger
+        className="wp-menu-item wp-menu-sub-trigger"
+        disabled={disabled}
+        {...(textValue === undefined ? {} : { textValue })}
+      >
+        {label}
+        <span className="wp-menu-sub-chevron" aria-hidden="true">
+          ▸
+        </span>
+      </MenuPrimitive.SubTrigger>
+      <MenuPrimitive.Portal>
+        <MenuPrimitive.SubContent
+          className={cn('wp-menu', className)}
+          {...(ariaLabel === undefined
+            ? {}
+            : { 'aria-label': ariaLabel, 'aria-labelledby': undefined })}
+          sideOffset={4}
+        >
+          {children}
+        </MenuPrimitive.SubContent>
+      </MenuPrimitive.Portal>
+    </MenuPrimitive.Sub>
   );
 }
 

@@ -46,6 +46,18 @@ export interface ConfirmDialogProps {
   onConfirm: () => void | Promise<void>;
   /** Runs when the user cancels, by the Cancel button, Escape or an outside click. */
   onCancel?: () => void;
+  /**
+   * Holds the dialog busy from outside, for a caller that tracks the action
+   * itself, such as a mutation's pending state: the confirm button shows its
+   * spinner, both buttons are disabled and the dialog cannot be dismissed.
+   */
+  loading?: boolean;
+  /** The confirm button's text while busy, such as `Deleting…`. Defaults to `confirmLabel`. */
+  loadingLabel?: React.ReactNode;
+  /** An error to show above the buttons, announced as an alert, such as why the last confirm failed. */
+  error?: React.ReactNode;
+  /** A test id for the dialog panel. */
+  'data-testid'?: string | undefined;
 }
 
 /**
@@ -67,8 +79,10 @@ function matches(typed: string, confirmation: TypedConfirmation): boolean {
  * A yes-or-no question in a Dialog: a title, a body saying what happens, Cancel
  * and a confirm button that is red for the `destructive` variant. With
  * `confirmation` the confirm button stays disabled until the phrase is typed.
+ * It is busy while `onConfirm`'s promise is pending or while `loading` is set,
+ * and shows `error` as an alert.
  *
- * @param props - The question, the labels, the variant and the confirm handler.
+ * @param props - The question, the labels, the variant, the busy and error state and the confirm handler.
  * @returns The dialog, with its trigger if one was given.
  */
 export function ConfirmDialog({
@@ -84,10 +98,16 @@ export function ConfirmDialog({
   confirmation,
   onConfirm,
   onCancel,
+  loading = false,
+  loadingLabel,
+  error,
+  'data-testid': testId,
 }: ConfirmDialogProps): React.JSX.Element {
   const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen);
   const [typed, setTyped] = React.useState('');
-  const [pending, setPending] = React.useState(false);
+  const [confirming, setConfirming] = React.useState(false);
+  const pending = confirming || loading;
+  const hasError = error !== undefined && error !== null && error !== false;
   const inputId = React.useId();
   const isOpen = open ?? uncontrolledOpen;
   const [wasOpen, setWasOpen] = React.useState(isOpen);
@@ -122,12 +142,12 @@ export function ConfirmDialog({
       setOpen(false);
       return;
     }
-    setPending(true);
+    setConfirming(true);
     const resolved = await result.then(
       () => true,
       () => false
     );
-    setPending(false);
+    setConfirming(false);
     if (resolved) {
       setOpen(false);
     }
@@ -141,6 +161,7 @@ export function ConfirmDialog({
       title={title}
       size="sm"
       hideClose
+      data-testid={testId}
       footer={
         <>
           <Button
@@ -159,7 +180,9 @@ export function ConfirmDialog({
             disabled={!ready}
             loading={pending}
           >
-            {confirmLabel}
+            {pending && loadingLabel !== undefined
+              ? loadingLabel
+              : confirmLabel}
           </Button>
         </>
       }
@@ -191,6 +214,11 @@ export function ConfirmDialog({
                 setTyped(event.target.value);
               }}
             />
+          </div>
+        )}
+        {hasError && (
+          <div className="wp-confirm-dialog-error" role="alert">
+            {error}
           </div>
         )}
       </form>

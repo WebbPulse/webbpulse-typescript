@@ -289,4 +289,92 @@ describe('ConfirmDialog', () => {
     });
     expect(screen.getByLabelText<HTMLInputElement>('Name').value).toBe('');
   });
+  it('holds busy under an external loading prop, showing loadingLabel and refusing to close', async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    const onOpenChange = vi.fn();
+    const { rerender } = render(
+      <ConfirmDialog
+        open
+        onOpenChange={onOpenChange}
+        title="Delete car?"
+        confirmLabel="Delete"
+        loadingLabel="Deleting…"
+        loading
+        onConfirm={onConfirm}
+      />
+    );
+    const busy = screen.getByRole('button', { name: /Deleting…/ });
+    expect(busy.hasAttribute('disabled')).toBe(true);
+    expect(busy.getAttribute('aria-busy')).toBe('true');
+    expect(
+      screen.getByRole('button', { name: 'Cancel' }).hasAttribute('disabled')
+    ).toBe(true);
+    await user.keyboard('{Escape}');
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(onConfirm).not.toHaveBeenCalled();
+    rerender(
+      <ConfirmDialog
+        open
+        onOpenChange={onOpenChange}
+        title="Delete car?"
+        confirmLabel="Delete"
+        loadingLabel="Deleting…"
+        loading={false}
+        onConfirm={onConfirm}
+      />
+    );
+    const ready = screen.getByRole('button', { name: 'Delete' });
+    expect(ready.hasAttribute('disabled')).toBe(false);
+    await user.click(ready);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows loadingLabel while its own confirm promise is pending', async () => {
+    const user = userEvent.setup();
+    const pending = deferred();
+    render(
+      <ConfirmDialog
+        defaultOpen
+        title="Save?"
+        confirmLabel="Save"
+        loadingLabel="Saving…"
+        onConfirm={() => pending.promise}
+      />
+    );
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('button', { name: /Saving…/ })).toBeDefined();
+    await act(async () => {
+      pending.resolve();
+      await pending.promise;
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('shows an error as an alert and passes data-testid to the panel', () => {
+    const { rerender } = render(
+      <ConfirmDialog
+        defaultOpen
+        title="Delete car?"
+        data-testid="delete-car"
+        onConfirm={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId('delete-car').getAttribute('role')).toBe(
+      'dialog'
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+    rerender(
+      <ConfirmDialog
+        defaultOpen
+        title="Delete car?"
+        data-testid="delete-car"
+        error="The car is still in a build."
+        onConfirm={vi.fn()}
+      />
+    );
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toBe('The car is still in a build.');
+    expect(alert.className).toBe('wp-confirm-dialog-error');
+  });
 });

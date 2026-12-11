@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { Tabs, type TabItem } from './index';
+import { Tabs, type TabItem, type TabListItem } from './index';
 
 afterEach(cleanup);
 
@@ -103,5 +103,30 @@ describe('Tabs', () => {
     render(<Tabs label="Nothing" tabs={[]} />);
     expect(screen.getByRole('tablist').children.length).toBe(0);
     expect(screen.queryByRole('tabpanel')).toBeNull();
+  });
+  it('renders the tab list alone when listOnly, with no panels to control', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const filters: readonly TabListItem<View>[] = [
+      { value: 'open', label: 'Open', count: 2 },
+      { value: 'closed', label: 'Closed' },
+    ];
+    render(
+      <Tabs
+        listOnly
+        label="Filter"
+        tabs={filters}
+        defaultValue="closed"
+        onValueChange={onValueChange}
+      />
+    );
+    expect(screen.queryByRole('tabpanel')).toBeNull();
+    const open = screen.getByRole('tab', { name: /^Open/ });
+    const closed = screen.getByRole('tab', { name: 'Closed' });
+    expect(closed.getAttribute('aria-selected')).toBe('true');
+    expect(open.hasAttribute('aria-controls')).toBe(false);
+    await user.click(open);
+    expect(onValueChange).toHaveBeenCalledWith('open');
+    expect(open.getAttribute('aria-selected')).toBe('true');
   });
 });

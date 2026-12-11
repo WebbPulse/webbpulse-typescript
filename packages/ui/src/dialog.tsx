@@ -26,14 +26,27 @@ export type DialogSize = NonNullable<
   VariantProps<typeof dialogVariants>['size']
 >;
 
-/** Props for Dialog: its open state, its title and description, and its content. */
-export interface DialogProps {
+/**
+ * Props for Dialog: its open state, its title and description, its content,
+ * and DOM attributes such as `data-testid` that pass through to the panel.
+ */
+export interface DialogProps extends Omit<
+  React.HTMLAttributes<HTMLDivElement>,
+  'title' | 'children' | 'className'
+> {
   /** Whether the dialog is open. Pass it with `onOpenChange` to control the dialog. */
   open?: boolean;
   /** Whether an uncontrolled dialog starts open. Defaults to false. */
   defaultOpen?: boolean;
   /** Called with the next open state on Escape, an outside click, the close button or the trigger. */
   onOpenChange?: (open: boolean) => void;
+  /**
+   * Whether the dialog is modal. Defaults to true. A non-modal dialog draws no
+   * overlay, does not trap focus and leaves the page behind it interactive.
+   */
+  modal?: boolean;
+  /** A test id for the panel. */
+  'data-testid'?: string | undefined;
   /**
    * The element that opens the dialog, such as a Button. It is rendered in place
    * with the trigger's ARIA attributes merged onto it, and focus returns to it on close.
@@ -64,12 +77,16 @@ export interface DialogProps {
  * Escape and an outside click to close, and focus returned on close to the element
  * that held it when the dialog opened, whether or not that was the trigger.
  * It works controlled, through `open` and `onOpenChange`, or uncontrolled, through
- * `trigger` and `defaultOpen`.
+ * `trigger` and `defaultOpen`. Other DOM attributes go to the panel.
  *
- * @param props - The dialog's open state, title, description, size, footer and body.
+ * @param props - The dialog's open state, title, description, size, footer, body and panel attributes.
  * @returns The trigger, if any, and the dialog in a portal while it is open.
  */
 export function Dialog({
+  open,
+  defaultOpen,
+  onOpenChange,
+  modal,
   trigger,
   title,
   description,
@@ -80,20 +97,29 @@ export function Dialog({
   hideClose = false,
   className,
   children,
-  ...state
+  ...panel
 }: DialogProps): React.JSX.Element {
   const hasDescription = description !== undefined && description !== null;
+  const describedElsewhere = panel['aria-describedby'] !== undefined;
   const returnFocus = React.useRef<HTMLElement | null>(null);
   return (
-    <DialogPrimitive.Root {...state}>
+    <DialogPrimitive.Root
+      {...(open === undefined ? {} : { open })}
+      {...(defaultOpen === undefined ? {} : { defaultOpen })}
+      {...(onOpenChange === undefined ? {} : { onOpenChange })}
+      {...(modal === undefined ? {} : { modal })}
+    >
       {trigger !== undefined && (
         <DialogPrimitive.Trigger asChild>{trigger}</DialogPrimitive.Trigger>
       )}
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="wp-dialog-overlay" />
         <DialogPrimitive.Content
+          {...panel}
           className={cn(dialogVariants({ size }), className)}
-          {...(hasDescription ? {} : { 'aria-describedby': undefined })}
+          {...(hasDescription || describedElsewhere
+            ? {}
+            : { 'aria-describedby': undefined })}
           onOpenAutoFocus={() => {
             const active = document.activeElement;
             returnFocus.current = active instanceof HTMLElement ? active : null;
