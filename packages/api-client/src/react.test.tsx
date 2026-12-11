@@ -13,6 +13,7 @@ import { createApiClient } from './client.js';
 import {
   clearPolledQueryCache,
   DEFAULT_CACHE_TIME_MS,
+  DEFAULT_IDLE_AFTER_MS,
   DEFAULT_MAX_BACKOFF_MS,
   invalidateQueries,
   PolledQueryNotModifiedError,
@@ -134,13 +135,17 @@ describe('usePolledQuery', () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
-  it('refetches when the window regains focus', async () => {
+  it('refetches when the window regains focus on stale data', async () => {
     const fetcher = sequence(['a', 'b']);
-    const { result } = render(fetcher, { intervalMs: 60_000 });
+    const { result } = render(fetcher, {
+      intervalMs: 60_000,
+      staleTimeMs: 1000,
+    });
 
     await settle();
     expect(result.current.data).toBe('a');
 
+    await advance(1000);
     await act(async () => {
       window.dispatchEvent(new Event('focus'));
       await Promise.resolve();
@@ -1175,6 +1180,7 @@ describe('usePolledQuery loading state', () => {
     expect(fetcher).toHaveBeenCalledTimes(3);
     expect(result.current.isLoading).toBe(false);
 
+    await advance(2000);
     await act(async () => {
       setVisibility('visible');
       await Promise.resolve();
@@ -1318,6 +1324,7 @@ describe('usePolledQuery hidden interval', () => {
     await settle();
     expect(fetcher).toHaveBeenCalledTimes(3);
 
+    await advance(2000);
     await act(async () => {
       setVisibility('visible');
       await Promise.resolve();
@@ -1813,6 +1820,211 @@ describe('usePolledQuery shared cache', () => {
     expect(result.current.data).toBe('page-one');
     expect(result.current.isLoading).toBe(false);
     expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('usePolledQuery trigger staleness', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    setVisibility('visible');
+    clearPolledQueryCache();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  /** Fires what a return to the tab fires: visibility, focus and activity. */
+  async function returnToTab(): Promise<void> {
+    await act(async () => {
+      setVisibility('visible');
+      window.dispatchEvent(new Event('focus'));
+      window.dispatchEvent(new Event('pointermove'));
+      await Promise.resolve();
+    });
+    await settle();
+  }
+
+  it('sends nothing when the tab returns while the data is fresh', async () => {
+    const fetcher = sequence(['a', 'b']);
+    render(fetcher, { queryKey: ['inbox', 'count'] });
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    setVisibility('hidden');
+    await advance(10_000);
+    await returnToTab();
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      await Promise.resolve();
+    });
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    await advance(19_999);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await advance(1);
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads once when the tab returns to stale data', async () => {
+    const fetcher = sequence(['a', 'b']);
+    const { result } = render(fetcher, { queryKey: ['triage', 'summary'] });
+    await settle();
+
+    setVisibility('hidden');
+    await advance(DEFAULT_IDLE_AFTER_MS + 60_000);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    await returnToTab();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(result.current.data).toBe('b');
+  });
+
+  it('counts a read by another query on the key as fresh', async () => {
+    const first = sequence(['a']);
+    const second = sequence(['b']);
+    render(first, { queryKey: 'shared-fresh', intervalMs: 60_000 });
+    await settle();
+    render(second, { queryKey: 'shared-fresh', intervalMs: 60_000 });
+    await settle();
+
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      await Promise.resolve();
+    });
+    await settle();
+    expect(first.mock.calls.length + second.mock.calls.length).toBe(1);
+  });
+
+  it("reads on every trigger with 'always'", async () => {
+    const fetcher = sequence(['a', 'b', 'c']);
+    render(fetcher, {
+      intervalMs: 60_000,
+      refetchOnFocus: 'always',
+      refetchOnVisible: 'always',
+    });
+    await settle();
+
+    await act(async () => {
+      setVisibility('visible');
+      await Promise.resolve();
+    });
+    await settle();
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      await Promise.resolve();
+    });
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
+  it('reads on focus after a failure even when the data is fresh', async () => {
+    const fetcher = vi
+      .fn<() => Promise<string>>()
+      .mockResolvedValueOnce('a')
+      .mockRejectedValueOnce(new Error('down'))
+      .mockResolvedValue('b');
+    const { result } = render(fetcher, {
+      intervalMs: 1000,
+      staleTimeMs: 60_000,
+      idleAfterMs: 0,
+    });
+    await settle();
+    await advance(1000);
+    await settle();
+    expect(result.current.error).not.toBeNull();
+
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      await Promise.resolve();
+    });
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(result.current.data).toBe('b');
+  });
+
+  it('reads once after an invalidation with two queries on the key', async () => {
+    const fetcher = sequence(['a', 'b', 'c']);
+    render(fetcher, { queryKey: 'pair', intervalMs: 60_000 });
+    await settle();
+    render(fetcher, { queryKey: 'pair', intervalMs: 60_000 });
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      invalidateQueries('pair');
+      await Promise.resolve();
+    });
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads once after an invalidation during a read with two queries on the key', async () => {
+    const { fetcher, release } = gated<string>();
+    const options = { queryKey: 'pair-racing', intervalMs: 60_000 };
+    const first = render(fetcher, options);
+    const second = render(fetcher, options);
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      invalidateQueries('pair-racing');
+      await Promise.resolve();
+    });
+    await act(async () => {
+      release('stale');
+      await Promise.resolve();
+    });
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      release('fresh');
+      await Promise.resolve();
+    });
+    await settle();
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      await Promise.resolve();
+    });
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(first.result.current.data).toBe('fresh');
+    expect(second.result.current.data).toBe('fresh');
+
+    await advance(60_000);
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
+  it('drops the hidden interval when the tab returns to fresh data', async () => {
+    const fetcher = sequence(['a', 'b', 'c']);
+    render(fetcher, {
+      queryKey: 'hidden-fresh',
+      intervalMs: 30_000,
+      hiddenIntervalMs: 120_000,
+      idleAfterMs: 0,
+    });
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    setVisibility('hidden');
+    await advance(10_000);
+    await returnToTab();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    await advance(19_999);
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await advance(1);
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    await advance(30_000);
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(3);
   });
 });
 
