@@ -1,5 +1,11 @@
 # @webbpulse/auth
 
+## 0.38.0
+
+### Minor Changes
+
+- 1098d2f: Add `identityHandOff` and `useIdentityHandOff` to `@webbpulse/auth/react-router`. They read the identity hand-off a sign-in URL carries, `?returnTo=` on an allowed identity path plus `prompt=login`, under the same open-redirect rules as `RequireGuest`, so a sign-in page can send the browser back after a fresh sign-in without its own copy of the parsing. `useRequireGuest` now reads the hand-off through the same function, with no change in behaviour.
+
 ## 0.37.0
 
 ### Minor Changes
