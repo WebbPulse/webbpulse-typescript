@@ -414,12 +414,23 @@ Without it `data` is `unknown`.
   restarts, and the check runs again the moment the document returns to
   visible. The default is `max(intervalMs, maxBackoffMs)` plus the attempt
   deadline, the longest gap a healthy loop can leave, and 0 disables it.
-- **Focus and visibility.** `refetchOnFocus` refetches when the window regains
-  focus and `refetchOnVisible` pauses the timer while the document is hidden and
-  refetches on the way back. Both default to true: a background tab that polls is
-  a bill and a battery drain for data nobody is reading. `hiddenIntervalMs`
-  keeps a hidden tab polling at that slower pace instead of pausing it (default
-  0, which pauses).
+- **Focus, visibility and reconnect respect `staleTimeMs`.** `refetchOnFocus`
+  refetches when the window regains focus, `refetchOnVisible` pauses the timer
+  while the document is hidden and refetches on the way back, and
+  `refetchOnReconnect` refetches when the app comes back online. All three
+  default to `true`, which reads only when the key's data is older than
+  `staleTimeMs` (default `intervalMs`, so 30 seconds at the default interval),
+  was invalidated, or the last attempt failed. A return to the tab fires
+  visibility, focus and activity together; on fresh data that sends nothing
+  and the timer carries on from the last read, and on stale data it sends one
+  read. Freshness is the key's, so a read by any query on the key counts. Pass
+  `'always'` to read on every trigger whatever the data's age, the behaviour
+  before 0.28, and `false` to never read on it. The refetch on the first
+  activity after an idle spell follows the same rule, and reads every time
+  when `refetchOnFocus` is `'always'`. A background tab that polls is a bill
+  and a battery drain for data nobody is reading. `hiddenIntervalMs` keeps a
+  hidden tab polling at that slower pace instead of pausing it (default 0,
+  which pauses).
 - **Idle tabs back off.** Once the page has seen no pointer, key, wheel, touch
   or focus activity for `idleAfterMs` (default 2 minutes), each poll stretches
   the interval by `idleBackoffMultiplier` (default 2) up to `maxIdleIntervalMs`
@@ -490,7 +501,9 @@ Without it `data` is `unknown`.
 - **An invalidation during a read is not dropped.** `invalidateQueries(key)`
   landing while a read for the key is in flight queues one follow-up read once
   it settles, however many invalidations arrive, and the follow-up's answer
-  wins. A read that settles after a later one has landed never overwrites it.
+  wins. Several queries on the key share that one follow-up rather than each
+  sending its own. A read that settles after a later one has landed never
+  overwrites it.
 - **The in-flight request is aborted on unmount**, and the signal the fetcher
   receives should be passed straight to the client as `{ signal }`.
 - **`auth` honours the token readiness the client already exposes.** Given a
