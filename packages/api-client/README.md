@@ -494,6 +494,42 @@ Without it `data` is `unknown`.
   }
   ```
 
+- **`setPolledQueryData(key, dataOrUpdater, { updatedAt?, cacheTimeMs? })`**
+  writes a value into an entry without reading. The entry takes it as a read at
+  `updatedAt` (default now), so it is fresh by `staleTimeMs`, and every mounted
+  query on the key shows it at once. The value is raw, as the fetcher would
+  resolve it, and each query runs it through its own `parse`. An updater
+  receives what the key holds (or undefined) and writes nothing when it
+  returns undefined. A read already in flight for the key still lands and
+  replaces it. Seed detail entries from a list response so opening an item
+  paints at once and sends nothing:
+
+  ```ts
+  usePolledQuery(
+    ({ signal }) =>
+      issues.get('/', { signal }).then(({ data }) => {
+        for (const issue of data) {
+          setPolledQueryData(['issue', issue.id], issue);
+        }
+        return data;
+      }),
+    { queryKey: ['issues'], auth }
+  );
+  ```
+
+  A list row that is only part of the detail record is better passed as
+  `placeholderData` than written, because a written value counts as fresh.
+
+- **`getPolledQueryData(key, parse?)`** reads what the cache holds for a key
+  without reading from the network: the raw value, or the parsed one when given
+  a parser, and undefined when the key holds nothing or the parser rejects it.
+- **`initialData` and `placeholderData`** seed a single query. `initialData`
+  (with `initialDataUpdatedAt`, default now) is written to the key's entry when
+  it holds nothing and counts as fresh by `staleTimeMs`, so the query sends no
+  read until it goes stale. `placeholderData` is shown but never cached: `data`
+  holds it with `isPlaceholderData` true, `isLoading` false and `isStale` true,
+  and the query reads at once; the first read replaces it. Both are raw values
+  run through `parse`.
 - **Requests are de-duplicated.** A focus event landing on top of an interval
   tick is handed the running promise rather than starting a second request, and
   `refetch()` while one is in flight returns that one, unless it is past its

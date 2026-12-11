@@ -15,6 +15,7 @@ import {
   DEFAULT_CACHE_TIME_MS,
   DEFAULT_IDLE_AFTER_MS,
   DEFAULT_MAX_BACKOFF_MS,
+  getPolledQueryData,
   invalidateQueries,
   PolledQueryNotModifiedError,
   PolledQueryTimeoutError,
@@ -22,6 +23,7 @@ import {
   prefetchPolledQuery,
   subscribeToActivity,
   serializeQueryKey,
+  setPolledQueryData,
   useMutationWithRefetch,
   usePolledQuery,
   type PolledQueryContext,
@@ -1595,6 +1597,210 @@ describe('usePolledQuery conditional polling', () => {
     expect((sent.headers as Headers).get('if-none-match')).toBe('W/"abc"');
     expect(result.current.data).toBe(first);
     expect(result.current.error).toBeNull();
+  });
+});
+
+describe('usePolledQuery seeding', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    setVisibility('visible');
+    clearPolledQueryCache();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  interface Issue {
+    id: string;
+    title: string;
+  }
+
+  /** Parses an issue, rejecting anything without a string id and title. */
+  function parseIssue(value: unknown): Issue {
+    if (
+      typeof value === 'object' &&
+      value !== null &&
+      'id' in value &&
+      'title' in value &&
+      typeof value.id === 'string' &&
+      typeof value.title === 'string'
+    ) {
+      return { id: value.id, title: value.title };
+    }
+    throw new TypeError('Not an issue.');
+  }
+
+  it('opens an issue from a list response with one request, not two', async () => {
+    const issues: Issue[] = [
+      { id: 'A', title: 'First' },
+      { id: 'B', title: 'Second' },
+    ];
+    const fetchImpl = vi.fn((input: string | URL | Request) => {
+      const url = input instanceof Request ? input.url : String(input);
+      const body = url.endsWith('/issues') ? issues : issues[0];
+      return Promise.resolve(
+        new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      );
+    });
+    const client = createApiClient({
+      baseUrl: 'https://api.example.com',
+      fetch: fetchImpl,
+      retries: 0,
+    });
+
+    renderHook(() =>
+      usePolledQuery(
+        ({ signal }) =>
+          client.get('/issues', { signal }).then((response) => {
+            if (Array.isArray(response.data)) {
+              for (const row of response.data) {
+                const issue = parseIssue(row);
+                setPolledQueryData(['issue', issue.id], row);
+              }
+            }
+            return response.data;
+          }),
+        { queryKey: ['issues'], intervalMs: 60_000 }
+      )
+    );
+    await settle();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+    const { result } = renderHook(() =>
+      usePolledQuery(
+        ({ signal }) => client.get('/issues/A', { signal }).then((r) => r.data),
+        { queryKey: ['issue', 'A'], intervalMs: 60_000, parse: parseIssue }
+      )
+    );
+    expect(result.current.data).toEqual({ id: 'A', title: 'First' });
+    expect(result.current.isLoading).toBe(false);
+    await settle();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a written value in a mounted query without reading', async () => {
+    const fetcher = sequence(['read']);
+    const { result } = render(fetcher, {
+      queryKey: ['issue', 'A'],
+      intervalMs: 60_000,
+    });
+    await settle();
+    expect(result.current.data).toBe('read');
+
+    await act(async () => {
+      setPolledQueryData(['issue', 'A'], 'written');
+      await Promise.resolve();
+    });
+    expect(result.current.data).toBe('written');
+    expect(result.current.isStale).toBe(false);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('applies an updater to what the key holds', () => {
+    setPolledQueryData('counter', 1);
+    setPolledQueryData('counter', (previous: unknown) =>
+      typeof previous === 'number' ? previous + 1 : 0
+    );
+    expect(getPolledQueryData('counter')).toBe(2);
+
+    setPolledQueryData('counter', () => undefined);
+    expect(getPolledQueryData('counter')).toBe(2);
+    expect(getPolledQueryData('missing')).toBeUndefined();
+  });
+
+  it('parses what it reads back and answers undefined on a mismatch', () => {
+    setPolledQueryData(['issue', 'A'], { id: 'A', title: 'First' });
+    setPolledQueryData(['issue', 'B'], { id: 7 });
+    expect(getPolledQueryData(['issue', 'A'], parseIssue)).toEqual({
+      id: 'A',
+      title: 'First',
+    });
+    expect(getPolledQueryData(['issue', 'B'], parseIssue)).toBeUndefined();
+  });
+
+  it('reads at once when the written value is already stale', async () => {
+    setPolledQueryData('old', 'seeded', { updatedAt: Date.now() - 120_000 });
+    const fetcher = sequence(['read']);
+    const { result } = render(fetcher, { queryKey: 'old', intervalMs: 60_000 });
+    expect(result.current.data).toBe('seeded');
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(result.current.data).toBe('read');
+  });
+
+  it('treats initialData as fresh and reads once it goes stale', async () => {
+    const fetcher = sequence(['read']);
+    const { result } = render(fetcher, {
+      queryKey: ['issue', 'C'],
+      intervalMs: 1000,
+      staleTimeMs: 1000,
+      idleAfterMs: 0,
+      initialData: 'seeded',
+    });
+    expect(result.current.data).toBe('seeded');
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.isPlaceholderData).toBe(false);
+    await settle();
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(getPolledQueryData(['issue', 'C'])).toBe('seeded');
+
+    await advance(1000);
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(result.current.data).toBe('read');
+  });
+
+  it('seeds an unkeyed query with initialData without reading', async () => {
+    const fetcher = sequence(['read']);
+    const { result } = render(fetcher, {
+      intervalMs: 60_000,
+      initialData: 'seeded',
+    });
+    await settle();
+    expect(result.current.data).toBe('seeded');
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('keeps cached data over initialData', async () => {
+    setPolledQueryData('cached', 'from cache');
+    const fetcher = sequence(['read']);
+    const { result } = render(fetcher, {
+      queryKey: 'cached',
+      intervalMs: 60_000,
+      initialData: 'seeded',
+    });
+    await settle();
+    expect(result.current.data).toBe('from cache');
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('shows placeholderData as stale while it reads', async () => {
+    const { fetcher, release } = gated<string>();
+    const { result } = render(fetcher, {
+      queryKey: ['issue', 'D'],
+      intervalMs: 60_000,
+      placeholderData: 'row',
+    });
+    expect(result.current.data).toBe('row');
+    expect(result.current.isPlaceholderData).toBe(true);
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.isStale).toBe(true);
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(getPolledQueryData(['issue', 'D'])).toBeUndefined();
+
+    await act(async () => {
+      release('full');
+      await Promise.resolve();
+    });
+    await settle();
+    expect(result.current.data).toBe('full');
+    expect(result.current.isPlaceholderData).toBe(false);
   });
 });
 

@@ -301,6 +301,29 @@ export interface PolledQueryOptions {
    * cached.
    */
   cacheTimeMs?: number;
+  /**
+   * A raw value, as the fetcher would resolve it, to seed the key's cache entry
+   * with when the entry holds no data. It is run through `parse` like any read,
+   * counts as read at `initialDataUpdatedAt`, and is therefore fresh by
+   * `staleTimeMs`, so the query paints it at once and sends no read until it
+   * goes stale. Use it for data already in hand, such as a row of a list
+   * response. Read on mount and on a change to a key the cache does not hold.
+   */
+  initialData?: unknown;
+  /**
+   * When `initialData` was read, in epoch milliseconds. Defaults to now. An
+   * older time makes the seeded data stale sooner, or at once.
+   */
+  initialDataUpdatedAt?: number;
+  /**
+   * A raw value to show while the key has no data, without writing it to the
+   * cache. It is parsed like any read and shown as `data` with
+   * {@link PolledQueryResult.isPlaceholderData} true, `isLoading` false and
+   * `isStale` true, and the query reads at once as if it held nothing; the
+   * first read replaces it. Use it for a partial or approximate value, such as
+   * a list row standing in for the full record.
+   */
+  placeholderData?: unknown;
 }
 
 /**
@@ -364,6 +387,11 @@ export interface PolledQueryResult<T> {
   isFetching: boolean;
   /** Whether the data is older than `staleTimeMs`. */
   isStale: boolean;
+  /**
+   * True while `data` is the `placeholderData` option rather than a read or a
+   * seeded value. Cleared by the first read that lands.
+   */
+  isPlaceholderData: boolean;
   /** When the last success landed, in epoch milliseconds, or null. */
   lastUpdatedAt: number | null;
   /**
@@ -395,8 +423,14 @@ interface SharedRequest {
   settled: boolean;
 }
 
-/** Hears every outcome a cache entry's reads settle with. */
-type EntryListener = (outcome: RequestOutcome, request: SharedRequest) => void;
+/**
+ * Hears every outcome a cache entry's reads settle with, and every value
+ * written into it by {@link setPolledQueryData}, which carries no request.
+ */
+type EntryListener = (
+  outcome: RequestOutcome,
+  request: SharedRequest | undefined
+) => void;
 
 /**
  * What the cache holds for one key: the data, its ETag, when it was read, and
@@ -594,12 +628,12 @@ function abortError(signal: AbortSignal): Error {
  *
  * @param entry - The entry whose listeners to tell.
  * @param outcome - How the read settled.
- * @param request - The read that settled.
+ * @param request - The read that settled, or undefined for a written value.
  */
 function notify(
   entry: CacheEntry,
   outcome: RequestOutcome,
-  request: SharedRequest
+  request: SharedRequest | undefined
 ): void {
   for (const listener of [...entry.listeners]) {
     listener(outcome, request);
@@ -885,6 +919,149 @@ export function prefetchPolledQuery<T>(
       releaseEntry(entry, cacheTimeMs);
     }
   );
+}
+
+/** Options for {@link setPolledQueryData}. */
+export interface SetPolledQueryDataOptions {
+  /**
+   * When the value was read, in epoch milliseconds. Defaults to now, so the
+   * value is fresh by every query's `staleTimeMs`. An older time makes it stale
+   * sooner, or at once.
+   */
+  updatedAt?: number;
+  /**
+   * How long the entry survives with no mounted query holding it. Defaults to
+   * {@link DEFAULT_CACHE_TIME_MS}.
+   */
+  cacheTimeMs?: number;
+}
+
+/**
+ * Computes the value to write from the one the key holds, which is undefined
+ * when it holds none. Returning undefined writes nothing.
+ */
+export type PolledQueryUpdater<T> = (previous: unknown) => T | undefined;
+
+/**
+ * Whether the argument to {@link setPolledQueryData} is an updater rather than
+ * a value. Response data is never a function, so any function is an updater.
+ *
+ * @param value - The value or updater.
+ * @returns True when it is an updater.
+ */
+function isUpdater<T>(
+  value: T | PolledQueryUpdater<T>
+): value is PolledQueryUpdater<T> {
+  return typeof value === 'function';
+}
+
+/**
+ * Writes `raw` into an entry as a fresh read at `updatedAt`, dropping its ETag
+ * because the value did not come with one, and tells the entry's listeners.
+ *
+ * @param entry - The entry to write.
+ * @param raw - The raw value.
+ * @param updatedAt - When the value was read, in epoch milliseconds.
+ */
+function seedEntry(entry: CacheEntry, raw: unknown, updatedAt: number): void {
+  entry.data = raw;
+  entry.hasData = true;
+  entry.etag = undefined;
+  entry.fetchedAt = updatedAt;
+  entry.invalidated = false;
+  settledObserver?.(entry);
+  notify(
+    entry,
+    { ok: true, notModified: false, data: raw, fetchedAt: updatedAt },
+    undefined
+  );
+}
+
+/**
+ * Writes a value into the shared {@link usePolledQuery} cache for `key` without
+ * reading: the entry takes it as a read at `updatedAt`, so it is fresh by
+ * `staleTimeMs`, and every mounted query on the key shows it at once. Use it to
+ * seed detail entries from a list response, or to apply a mutation's answer
+ * without a refetch. The value is raw, as the fetcher would resolve it, and
+ * each query runs it through its own `parse`. A read already in flight for the
+ * key still lands afterwards and replaces it.
+ *
+ * @param key - The query key to write.
+ * @param dataOrUpdater - The raw value, or a function computing it from the
+ * value the key holds; an updater returning undefined writes nothing.
+ * @param options - When the value was read, and how long an unheld entry is kept.
+ * @example
+ * ```ts
+ * const issues = await client.get('/issues/', { parse: parseIssues });
+ * for (const issue of issues.data) {
+ *   setPolledQueryData(['issue', issue.id], issue);
+ * }
+ * ```
+ */
+export function setPolledQueryData<T>(
+  key: QueryKey,
+  dataOrUpdater: T | PolledQueryUpdater<T>,
+  options: SetPolledQueryDataOptions = {}
+): void {
+  const { updatedAt = Date.now(), cacheTimeMs = DEFAULT_CACHE_TIME_MS } =
+    options;
+  const entry = acquireEntry(serializeQueryKey(key));
+  try {
+    const raw: unknown = isUpdater(dataOrUpdater)
+      ? dataOrUpdater(entry.hasData ? entry.data : undefined)
+      : dataOrUpdater;
+    if (raw !== undefined) {
+      seedEntry(entry, raw, updatedAt);
+    }
+  } finally {
+    releaseEntry(entry, cacheTimeMs);
+  }
+}
+
+/**
+ * Reads the value the shared {@link usePolledQuery} cache holds for `key`,
+ * without reading from the network.
+ *
+ * @param key - The query key to read.
+ * @returns The raw value, or undefined when the key holds none.
+ */
+export function getPolledQueryData(key: QueryKey): unknown;
+/**
+ * Reads and parses the value the shared {@link usePolledQuery} cache holds for
+ * `key`, without reading from the network.
+ *
+ * @param key - The query key to read.
+ * @param parse - The parser the key's queries use.
+ * @returns The parsed value, or undefined when the key holds none or the
+ * parser rejects what it holds.
+ */
+export function getPolledQueryData<T>(
+  key: QueryKey,
+  parse: ResponseParser<T>
+): T | undefined;
+/**
+ * Reads the value the shared cache holds for `key`, parsed when given a parser.
+ *
+ * @param key - The query key to read.
+ * @param parse - The parser, if any.
+ * @returns The value, or undefined when there is none or it does not parse.
+ */
+export function getPolledQueryData(
+  key: QueryKey,
+  parse?: ResponseParser<unknown>
+): unknown {
+  const entry = cache.get(serializeQueryKey(key));
+  if (entry === undefined || !entry.hasData) {
+    return undefined;
+  }
+  if (parse === undefined) {
+    return entry.data;
+  }
+  try {
+    return parseResponse(parse, entry.data);
+  } catch {
+    return undefined;
+  }
 }
 
 /** How old a persisted entry may be before it is dropped, when `maxAgeMs` is not given. */
@@ -1608,9 +1785,31 @@ export function usePolledQuery(
     [queryKey]
   );
 
+  const initialData: unknown = options.initialData;
+  const initialDataUpdatedAt = options.initialDataUpdatedAt;
+  const placeholderData: unknown = options.placeholderData;
+
+  const [seededPrivate] = useState((): CacheEntry | undefined => {
+    if (initialData === undefined) {
+      return undefined;
+    }
+    const updatedAt = initialDataUpdatedAt ?? Date.now();
+    if (serializedKey === undefined) {
+      const entry = createEntry(undefined);
+      seedEntry(entry, initialData, updatedAt);
+      return entry;
+    }
+    const entry = acquireEntry(serializedKey);
+    if (!entry.hasData) {
+      seedEntry(entry, initialData, updatedAt);
+    }
+    releaseEntry(entry, cacheTimeMs);
+    return undefined;
+  });
+
   const [initial] = useState(() => {
     const entry =
-      serializedKey === undefined ? undefined : cache.get(serializedKey);
+      serializedKey === undefined ? seededPrivate : cache.get(serializedKey);
     if (entry === undefined || !entry.hasData || entry.fetchedAt === null) {
       return undefined;
     }
@@ -1631,8 +1830,32 @@ export function usePolledQuery(
     };
   });
 
+  const [placeholder] = useState(() => {
+    if (initial !== undefined || placeholderData === undefined) {
+      return undefined;
+    }
+    try {
+      return {
+        raw: placeholderData,
+        data:
+          parse === undefined
+            ? placeholderData
+            : parseResponse(parse, placeholderData),
+      };
+    } catch {
+      return undefined;
+    }
+  });
+
   const [data, setData] = useState<unknown>(
-    initial === undefined ? null : initial.data
+    initial !== undefined
+      ? initial.data
+      : placeholder !== undefined
+        ? placeholder.data
+        : null
+  );
+  const [isPlaceholderData, setIsPlaceholderData] = useState(
+    placeholder !== undefined
   );
   const [error, setError] = useState<unknown>(null);
   const [settled, setSettled] = useState(initial !== undefined);
@@ -1651,16 +1874,30 @@ export function usePolledQuery(
   const authRef = useRef(auth);
   authRef.current = auth;
   const dataRef = useRef<unknown>(data);
-  const rawRef = useRef<unknown>(initial === undefined ? null : initial.raw);
+  const rawRef = useRef<unknown>(
+    initial !== undefined
+      ? initial.raw
+      : placeholder !== undefined
+        ? placeholder.raw
+        : null
+  );
   const parseRef = useRef(parse);
   parseRef.current = parse;
+  const placeholderRef = useRef(placeholder !== undefined);
+  const seedRef = useRef({
+    initialData,
+    initialDataUpdatedAt,
+    placeholderData,
+  });
+  seedRef.current = { initialData, initialDataUpdatedAt, placeholderData };
 
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const controller = useRef<AbortController | undefined>(undefined);
   const inFlight = useRef<Promise<void> | undefined>(undefined);
   const joined = useRef<SharedRequest | undefined>(undefined);
   const entryRef = useRef<CacheEntry | undefined>(undefined);
-  const privateEntry = useRef<CacheEntry | undefined>(undefined);
+  const privateEntry = useRef<CacheEntry | undefined>(seededPrivate);
+  const privateSeedPending = useRef(seededPrivate !== undefined);
   const deadlineAt = useRef<number | undefined>(undefined);
   const lastProgressAt = useRef(0);
   const failures = useRef(0);
@@ -1695,6 +1932,17 @@ export function usePolledQuery(
     rawRef.current = raw;
     dataRef.current = value;
     setData(value);
+  }, []);
+
+  /**
+   * Records whether `data` is the placeholder, in the ref the paths that
+   * compare against it read and in state.
+   *
+   * @param value - True while the placeholder is shown.
+   */
+  const setPlaceholder = useCallback((value: boolean): void => {
+    placeholderRef.current = value;
+    setIsPlaceholderData(value);
   }, []);
 
   /** The entry this query reads through: the key's, or its private one. */
@@ -1773,7 +2021,10 @@ export function usePolledQuery(
       try {
         if (!outcome.notModified) {
           writeData(outcome.data);
-        } else if (dataRef.current === null && outcome.data !== undefined) {
+        } else if (
+          (dataRef.current === null || placeholderRef.current) &&
+          outcome.data !== undefined
+        ) {
           writeData(outcome.data);
         }
       } catch (thrown) {
@@ -1781,13 +2032,14 @@ export function usePolledQuery(
         setError(thrown);
         return false;
       }
+      setPlaceholder(false);
       failures.current = 0;
       setError(null);
       setLastUpdatedAt(outcome.fetchedAt);
       setStaleAt(outcome.fetchedAt + settings.current.staleTimeMs);
       return true;
     },
-    [writeData]
+    [writeData, setPlaceholder]
   );
 
   /**
@@ -2032,7 +2284,10 @@ export function usePolledQuery(
     entryRef.current = entry;
     const target = entry ?? entryFor();
     const listener: EntryListener = (outcome, request) => {
-      if (!live.current || joined.current === request) {
+      if (
+        !live.current ||
+        (request !== undefined && joined.current === request)
+      ) {
         return;
       }
       if (outcome.ok) {
@@ -2087,11 +2342,24 @@ export function usePolledQuery(
     setError(null);
     setIsFetching(false);
     const entry = entryRef.current;
+    const seed = seedRef.current;
+    if (
+      entry !== undefined &&
+      !entry.hasData &&
+      seed.initialData !== undefined
+    ) {
+      seedEntry(
+        entry,
+        seed.initialData,
+        seed.initialDataUpdatedAt ?? Date.now()
+      );
+    }
     if (
       entry?.hasData === true &&
       entry.fetchedAt !== null &&
       tryWrite(writeData, entry.data)
     ) {
+      setPlaceholder(false);
       setLastUpdatedAt(entry.fetchedAt);
       setStaleAt(
         entry.invalidated
@@ -2102,10 +2370,14 @@ export function usePolledQuery(
       return;
     }
     writeData(null);
+    setPlaceholder(
+      seed.placeholderData !== undefined &&
+        tryWrite(writeData, seed.placeholderData)
+    );
     setLastUpdatedAt(null);
     setStaleAt(null);
     setSettled(false);
-  }, [serializedKey, clearTimer, release, writeData]);
+  }, [serializedKey, clearTimer, release, writeData, setPlaceholder]);
 
   useEffect(() => {
     if (!enabled) {
@@ -2116,7 +2388,10 @@ export function usePolledQuery(
       setIsFetching(false);
       return;
     }
-    const entry = entryRef.current;
+    const entry =
+      entryRef.current ??
+      (privateSeedPending.current ? privateEntry.current : undefined);
+    privateSeedPending.current = false;
     const now = Date.now();
     if (
       entry !== undefined &&
@@ -2302,7 +2577,7 @@ export function usePolledQuery(
   }, [staleAt]);
 
   const isStale = staleAt === null ? data !== null : now >= staleAt;
-  const isLoading = enabled && !settled;
+  const isLoading = enabled && !settled && !isPlaceholderData;
 
   return useMemo(
     () => ({
@@ -2311,10 +2586,20 @@ export function usePolledQuery(
       isLoading,
       isFetching,
       isStale,
+      isPlaceholderData,
       lastUpdatedAt,
       refetch,
     }),
-    [data, error, isLoading, isFetching, isStale, lastUpdatedAt, refetch]
+    [
+      data,
+      error,
+      isLoading,
+      isFetching,
+      isStale,
+      isPlaceholderData,
+      lastUpdatedAt,
+      refetch,
+    ]
   );
 }
 
