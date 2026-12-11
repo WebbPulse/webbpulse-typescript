@@ -852,6 +852,41 @@ the device approval page, or returns `null`. The origin must match exactly
 (an empty or root relative `identityOrigin` means the page's origin), the
 pathname must equal `path`, and credentials and fragments are refused.
 
+## The identity hand-off after a fresh sign-in
+
+An identity route, such as the MCP authorize endpoint or the device approval
+page, sends a browser to sign in with `?returnTo=` naming itself, and adds
+`prompt=login` when its session is too old. `RequireGuest` with `handOffPaths`
+hands a signed-in visitor straight back, but with `prompt=login` it keeps the
+form up, and it still does once the fresh sign-in succeeds. The sign-in page
+leaves on its own with `useIdentityHandOff` from `@webbpulse/auth/react-router`:
+
+```tsx
+const HAND_OFF = {
+  handOffPaths: ['/api/auth/device'],
+  identityOrigin: identityOriginFrom(API_BASE_URL),
+};
+
+function SignIn() {
+  const handOff = useIdentityHandOff(HAND_OFF);
+  const flow = useSignInFlow({
+    onDone: () => {
+      if (handOff?.reauthenticate) {
+        window.location.assign(handOff.returnTo);
+      }
+    },
+  });
+  // ...
+}
+```
+
+`identityHandOff(search, { handOffPaths, identityOrigin, pageOrigin? })` is the
+same read outside React. Both answer `{ returnTo, reauthenticate }`, or `null`
+unless `returnTo` passes `identityReturnUrl` for one of `handOffPaths`, so the
+open-redirect rules are exactly the guard's. `reauthenticate` is true only for
+`prompt=login` (`FRESH_LOGIN_PROMPT`). The hook is memoised on the query and the
+options, so keep `handOffPaths` a stable array.
+
 ## The identity client singleton
 
 `@webbpulse/auth/browser` builds the lazy singleton every product wraps around
