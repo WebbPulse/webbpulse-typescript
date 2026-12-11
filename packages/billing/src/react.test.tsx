@@ -6,6 +6,7 @@ import type { ReactElement, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  BillingProvider,
   BillingStatusBanner,
   CheckoutButton,
   ManageBillingButton,
@@ -57,6 +58,7 @@ const ACTIVE: BillingSummary = {
 };
 
 interface Calls {
+  gets: string[];
   posts: { url: string; body: unknown }[];
 }
 
@@ -98,7 +100,7 @@ function fakeApi(
   role: OrgRole,
   billing: unknown = {}
 ): { client: ApiClient; calls: Calls } {
-  const calls: Calls = { posts: [] };
+  const calls: Calls = { gets: [], posts: [] };
   const fetchMock = vi.fn(
     (input: string | URL | Request, init?: RequestInit) => {
       const url = urlOf(input);
@@ -126,6 +128,7 @@ function fakeApi(
           ])
         );
       }
+      calls.gets.push(url);
       return Promise.resolve(json(billing));
     }
   );
@@ -159,6 +162,29 @@ function renderAs(
     </OrgProvider>
   );
   return calls;
+}
+
+/**
+ * Renders a tree inside an `OrgProvider` and a `BillingProvider` with a path
+ * prefix.
+ *
+ * @param basePath - The billing path prefix.
+ * @param role - The user's role.
+ * @param children - The tree.
+ * @param billing - The wire billing body.
+ * @returns The recorded calls.
+ */
+function renderUnder(
+  basePath: string,
+  role: OrgRole,
+  children: ReactNode,
+  billing?: unknown
+): Calls {
+  return renderAs(
+    role,
+    <BillingProvider basePath={basePath}>{children}</BillingProvider>,
+    billing
+  );
 }
 
 /**
@@ -265,6 +291,42 @@ describe('BillingStatusBanner', () => {
       },
     ]);
   });
+
+  it.each([
+    [
+      'upgrade',
+      { ...ACTIVE, state: 'none', status: null, plan: FREE },
+      'Upgrade',
+      'checkout-session',
+    ],
+    [
+      'portal',
+      { ...ACTIVE, state: 'lapsed', status: 'unpaid' },
+      'Manage billing',
+      'portal-session',
+    ],
+  ] as const)(
+    'sends its %s action under a provider prefix',
+    async (_action, summary, name, route) => {
+      const calls = renderUnder(
+        '/v1',
+        'owner',
+        <BillingStatusBanner
+          summary={summary}
+          orgId={ORG_ID}
+          upgradeLookupKey={TEAM.lookupKey}
+        />
+      );
+      await orgsLoaded();
+      fireEvent.click(screen.getByRole('button', { name }));
+      await waitFor(() => {
+        expect(calls.posts).toHaveLength(1);
+      });
+      expect(calls.posts[0]?.url).toBe(
+        `https://api.example.test/v1/orgs/${ORG_ID}/billing/${route}`
+      );
+    }
+  );
 
   it('takes product copy over the defaults', async () => {
     renderAs(
@@ -430,6 +492,34 @@ describe('manage buttons', () => {
     ]);
   });
 
+  it('opens the portal under a provider prefix', async () => {
+    const calls = renderUnder('/v1', 'billing', <Buttons />);
+    await orgsLoaded();
+    fireEvent.click(screen.getByRole('button', { name: 'Manage billing' }));
+    await waitFor(() => {
+      expect(assign).toHaveBeenCalledWith(PORTAL_URL);
+    });
+    expect(calls.posts.map((call) => call.url)).toEqual([
+      `https://api.example.test/v1/orgs/${ORG_ID}/billing/portal-session`,
+    ]);
+  });
+
+  it.each([
+    ['', `https://api.example.test/orgs/${ORG_ID}/billing/checkout-session`],
+    [
+      '/v1',
+      `https://api.example.test/v1/orgs/${ORG_ID}/billing/checkout-session`,
+    ],
+  ])('opens Checkout under the prefix %j', async (basePath, url) => {
+    const calls = renderUnder(basePath, 'owner', <Buttons />);
+    await orgsLoaded();
+    fireEvent.click(screen.getByRole('button', { name: 'Subscribe' }));
+    await waitFor(() => {
+      expect(assign).toHaveBeenCalledWith(CHECKOUT_URL);
+    });
+    expect(calls.posts.map((call) => call.url)).toEqual([url]);
+  });
+
   it('sends the quantity to Checkout', async () => {
     const calls = renderAs('owner', <Buttons />);
     await orgsLoaded();
@@ -478,6 +568,27 @@ describe('useBilling', () => {
     await waitFor(() => {
       expect(screen.getByTestId('plan').textContent).toBe('Team');
     });
+  });
+
+  it.each([
+    ['', `https://api.example.test/orgs/${ORG_ID}/billing`],
+    ['/v1', `https://api.example.test/v1/orgs/${ORG_ID}/billing`],
+  ])('reads the summary under the prefix %j', async (basePath, url) => {
+    const calls = renderUnder(basePath, 'member', <Probe />, {
+      state: 'none',
+      status: null,
+      plan: null,
+      quantity: 0,
+      trial_end: null,
+      current_period_end: null,
+      grace_ends_at: null,
+      source: 'stripe',
+      usage: [],
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('plan').textContent).toBe('none');
+    });
+    expect(calls.gets).toEqual([url]);
   });
 
   it('surfaces a body that breaks the contract', async () => {
