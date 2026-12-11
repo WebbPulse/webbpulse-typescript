@@ -180,35 +180,41 @@ on top of the client's own option:
 
 ## Testing a component under the provider
 
-`AuthProvider` calls `initialize` on mount and `useAuthState` calls `getState`
-and `subscribe`, so those three are the floor. Every other method is bound on
-first read, so a stub needs only what the component calls:
+`@webbpulse/auth/testing` builds a real `AuthClient` fixed in a session, so the
+guards in `@webbpulse/auth/react-router` and every hook read it exactly as they
+do in the app, with no module mock and no runner dependency:
 
 ```tsx
-const client = {
-  initialize: () => Promise.resolve(null),
-  getState: () => ({
-    status: 'authenticated',
-    user: ALICE,
-    hasAccessToken: true,
-    error: null,
-    sessionEnded: null,
-    pendingMfa: null,
-  }),
-  subscribe: () => () => {},
-  logout: vi.fn(() => Promise.resolve()),
-} as unknown as AnyAuthClient;
+import {
+  createAuthWrapper,
+  createStubAuthClient,
+} from '@webbpulse/auth/testing';
 
-render(
-  <AuthProvider client={client}>
-    <SignOutButton />
-  </AuthProvider>
-);
+render(<App />, { wrapper: createAuthWrapper(createStubAuthClient({ user })) });
+render(<App />, {
+  wrapper: createAuthWrapper(createStubAuthClient('signed-out')),
+});
+render(<App />, {
+  wrapper: createAuthWrapper(createStubAuthClient('loading')),
+});
 ```
 
-`initializeOnMount={false}` drops the `initialize` stub too. Reading a key the
-stub does not implement is what throws, naming the method. Each wrapper is
-cached per client instance, so it is stable in a dependency array.
+`createAuthWrapper` renders `AuthProvider` with `initializeOnMount={false}`;
+pass `{ provider: auth.AuthProvider }` for a typed context from
+`createAuthContext`. `initialize`, `refresh`, `waitForToken` and `logout`
+answer from the stub's session without a request, and `logout` moves it to
+signed out. Every other method rejects with an `ApiNetworkError` naming the
+stub, so spy on the ones the component calls. `client.moveTo({ user })` and
+`client.patch({ pendingMfa })` change the session mid-test; wrap them in
+`act` once a tree is mounted. `stubAuthState(session)` gives the full
+`AuthState` for a hook or reducer test.
+
+A hand-written object stub still works for the untyped hooks: `AuthProvider`
+calls `initialize` on mount and `useAuthState` calls `getState` and
+`subscribe`, so those three are the floor, and every other method is bound on
+first read. Reading a key the stub does not implement is what throws, naming
+the method. Each wrapper is cached per client instance, so it is stable in a
+dependency array.
 
 ## MFA
 
@@ -1166,6 +1172,12 @@ deprecated `SessionProvider`, `createSessionContext`, `useSession`,
 `DEFAULT_CURRENT_USER_PATH`, with `IdentityClientSingleton`,
 `IdentityClientSingletonOptions`, `TypedIdentityClientSingletonOptions`,
 `RelativeOriginMode` and `ConfigValue`.
+
+`@webbpulse/auth/testing`
+
+`createStubAuthClient`, `createAuthWrapper`, `stubAuthState`, `StubAuthClient`
+and `STUB_ACCESS_TOKEN`, with `StubAuthSession`, `AuthWrapper` and
+`AuthWrapperOptions`.
 
 `@webbpulse/auth/panels`
 

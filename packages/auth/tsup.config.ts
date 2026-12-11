@@ -7,6 +7,7 @@ export default defineConfig({
     'src/react.ts',
     'src/react-router.ts',
     'src/panels/index.ts',
+    'src/testing.ts',
   ],
   format: ['esm'],
   dts: false,
