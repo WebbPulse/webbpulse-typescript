@@ -62,3 +62,18 @@ export function readAuthTime(token: string | null): number | null {
   const value = decodeJwtClaims(token)?.['auth_time'];
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
+
+/**
+ * The `sub` claim of a JWT, the subject the token was issued to, or null when
+ * the token does not decode or carries no non-empty string `sub`.
+ *
+ * @param token - The JWT, or null.
+ * @returns The subject, or null.
+ */
+export function readSubject(token: string | null): string | null {
+  if (token === null || token === '') {
+    return null;
+  }
+  const value = decodeJwtClaims(token)?.['sub'];
+  return typeof value === 'string' && value !== '' ? value : null;
+}
