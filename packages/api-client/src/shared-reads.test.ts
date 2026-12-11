@@ -199,6 +199,74 @@ describe('shareReads', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('shares a read in flight across callers holding different ETags', async () => {
+    const gate = gatedFetch();
+    const client = sharingClient(gate.fetch);
+
+    const held = client.get('/items', { headers: { 'If-None-Match': '"v1"' } });
+    const bare = client.get('/items');
+    const other = client.get('/items', {
+      headers: { 'If-None-Match': '"v0"' },
+    });
+    await Promise.resolve();
+    gate.release(
+      0,
+      new Response(JSON.stringify({ items: [2] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json', etag: '"v2"' },
+      })
+    );
+
+    const answers = await Promise.all([held, bare, other]);
+    expect(answers.map((answer) => answer.data)).toEqual([
+      { items: [2] },
+      { items: [2] },
+      { items: [2] },
+    ]);
+    expect(gate.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads again for callers a shared 304 does not answer', async () => {
+    const gate = gatedFetch();
+    const client = sharingClient(gate.fetch);
+
+    const held = client.get('/items', { headers: { 'If-None-Match': '"v1"' } });
+    const first = client.get('/items');
+    const second = client.get('/items');
+    await Promise.resolve();
+    gate.release(0, new Response(null, { status: 304 }));
+
+    const answer = await held;
+    expect(answer.status).toBe(304);
+    await vi.waitFor(() => {
+      expect(gate.fetch).toHaveBeenCalledTimes(2);
+    });
+    const [, init] = gate.fetch.mock.calls[1] ?? [];
+    expect(new Headers(init?.headers).has('if-none-match')).toBe(false);
+    gate.release(1, jsonResponse({ items: [1] }));
+
+    const [a, b] = await Promise.all([first, second]);
+    expect(a.data).toEqual({ items: [1] });
+    expect(b.data).toEqual({ items: [1] });
+    expect(gate.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('never shares a read in flight across bearer tokens', async () => {
+    const gate = gatedFetch();
+    const alice = sharingClient(gate.fetch, { getAuthToken: () => 'alice' });
+    const bob = sharingClient(gate.fetch, { getAuthToken: () => 'bob' });
+
+    const forAlice = alice.get('/me');
+    const forBob = bob.get('/me');
+    await Promise.resolve();
+    expect(gate.fetch).toHaveBeenCalledTimes(2);
+    gate.release(0, jsonResponse({ user: 'alice' }));
+    gate.release(1, jsonResponse({ user: 'bob' }));
+
+    expect((await forAlice).data).toEqual({ user: 'alice' });
+    expect((await forBob).data).toEqual({ user: 'bob' });
+  });
+
   it('does not share reads of different URLs', async () => {
     const fetchMock = countingFetch();
     const client = sharingClient(fetchMock);
