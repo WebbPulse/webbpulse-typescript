@@ -15,6 +15,8 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
+import { clearSharedReads } from '@webbpulse/api-client';
+import { clearPolledQueryCache } from '@webbpulse/api-client/react';
 import type { AuthClient, AuthState } from './auth-client.js';
 import {
   readLinkToken,
@@ -47,6 +49,7 @@ import {
   type ReactiveStepUpOptions,
   type StepUpGate,
 } from './step-up-react.js';
+import { readSubject } from './token-claims.js';
 
 export type {
   ProactiveStepUp,
@@ -385,12 +388,119 @@ export interface AuthProviderProps<TUser = unknown> {
 }
 
 /**
+ * Who a session belongs to: signed out, or signed in as `subject`, the access
+ * token's `sub` claim, which is null when the token carries none.
+ */
+type SessionIdentity =
+  | { readonly signedIn: false }
+  | { readonly signedIn: true; readonly subject: string | null };
+
+const SIGNED_OUT: SessionIdentity = { signedIn: false };
+
+/**
+ * The identity a state settles on, or undefined while the session is unknown
+ * or a call is in flight, so a transient status never reads as a change.
+ *
+ * @param client - The client whose access token names the subject.
+ * @param state - The state to read.
+ * @returns The identity, or undefined when the state settles none.
+ */
+function settledIdentity(
+  client: AnyAuthClient,
+  state: AuthState<unknown>
+): SessionIdentity | undefined {
+  if (state.status === 'anonymous') {
+    return SIGNED_OUT;
+  }
+  if (state.status !== 'authenticated') {
+    return undefined;
+  }
+  return { signedIn: true, subject: readSubject(heldAccessToken(client)) };
+}
+
+/**
+ * The client's access token, or null from a test stub that does not implement
+ * `getAccessToken`, which the provider runs against without it.
+ *
+ * @param client - The client to read.
+ * @returns The access token, or null.
+ */
+function heldAccessToken(client: AnyAuthClient): string | null {
+  if (typeof Reflect.get(client, 'getAccessToken') !== 'function') {
+    return null;
+  }
+  return client.getAccessToken();
+}
+
+/**
+ * Whether moving between two identities leaves data read for the first one
+ * on screen for someone else: a sign-out, or a sign-in to another subject.
+ * A subject the token does not name is never taken for a different one.
+ *
+ * @param previous - The identity the cached reads were made under.
+ * @param next - The identity now settled.
+ * @returns True when the cached reads must go.
+ */
+function leavesIdentity(
+  previous: SessionIdentity,
+  next: SessionIdentity
+): boolean {
+  if (!previous.signedIn) {
+    return false;
+  }
+  if (!next.signedIn) {
+    return true;
+  }
+  return (
+    previous.subject !== null &&
+    next.subject !== null &&
+    previous.subject !== next.subject
+  );
+}
+
+/**
+ * Empties the shared polled query cache and the shared reads of
+ * `@webbpulse/api-client` whenever the signed-in identity changes: on a
+ * sign-out, and on a sign-in to a different subject. It clears inside the
+ * client's state notification, before React renders the new identity, so no
+ * component mounted for the next user paints the previous user's data. The
+ * first sign-in of a page load clears nothing, so a cache restored from
+ * persistence survives it, and a token refresh for the same subject is not a
+ * change.
+ *
+ * @param client - The client whose session is watched.
+ */
+function useIdentityCacheClear(client: AnyAuthClient): void {
+  useEffect(() => {
+    let current = settledIdentity(client, client.getState()) ?? SIGNED_OUT;
+    return client.subscribe(() => {
+      const next = settledIdentity(client, client.getState());
+      if (next === undefined) {
+        return;
+      }
+      if (leavesIdentity(current, next)) {
+        clearPolledQueryCache();
+        clearSharedReads();
+      }
+      if (next.signedIn && next.subject === null && current.signedIn) {
+        return;
+      }
+      current = next;
+    });
+  }, [client]);
+}
+
+/**
  * Puts an {@link AuthClient} in context, runs the silent refresh and fans the
- * session ending out to `onSessionEnded`. Safe under StrictMode's double mount,
- * since `initialize` shares one in-flight request rather than rotating the
- * cookie twice, and the fan-out is keyed on the error identity rather than on
- * the effect running. Its hooks see the user untyped; a typed client goes
- * through {@link createAuthContext}, whose provider renders this one.
+ * session ending out to `onSessionEnded`. Whenever the signed-in identity
+ * changes, by a sign-out or a sign-in to a different subject, it empties
+ * `@webbpulse/api-client`'s polled query cache and shared reads before the new
+ * identity renders, so one user never sees another's cached data in the same
+ * tab. Safe under StrictMode's double mount, since `initialize` shares one
+ * in-flight request rather than rotating the cookie twice, and the fan-out is
+ * keyed on the error identity rather than on the effect running. Its hooks see
+ * the user untyped; a typed client goes through {@link createAuthContext},
+ * whose provider renders this one.
  *
  * @returns The provider element.
  */
@@ -400,6 +510,8 @@ export function AuthProvider({
   onSessionEnded,
   children,
 }: AuthProviderProps): ReactNode {
+  useIdentityCacheClear(client);
+
   useEffect(() => {
     if (initializeOnMount) {
       void client.initialize();

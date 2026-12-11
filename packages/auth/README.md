@@ -1121,6 +1121,28 @@ needs the auth client, and the client package stays free of a dependency on this
 one. `usePolledQuery` keeps taking a plain `{ waitForToken }`, so a caller
 outside the provider is unaffected.
 
+### The cache is cleared when the signed-in identity changes
+
+`usePolledQuery` keeps its cache at module level, and a sign-out navigates
+without a reload, so without help a second person signing in on the same tab
+would see the first person's cached reads until the next poll. `AuthProvider`
+prevents that: whenever the signed-in identity changes, it calls
+`clearPolledQueryCache()` and `clearSharedReads()` from `@webbpulse/api-client`
+inside the client's state notification, before React renders the new identity.
+
+- **A sign-out** (the status settling on `'anonymous'`) clears.
+- **A sign-in as a different subject** clears, with or without a sign-out in
+  between. The subject is the access token's `sub` claim.
+- **The first sign-in of a page load** clears nothing, so a cache restored from
+  persistence survives it.
+- **A token refresh for the same subject**, an in-flight call and an offline
+  hold that drops the token all keep the cache.
+
+A token without a `sub` claim cannot tell two users apart, so with one only a
+sign-out clears. There is no opt-out. An application that persists the cache to
+IndexedDB still clears its persistence store itself on sign-out, since that
+store is its own.
+
 ## `SessionManager`
 
 Deprecated, and removed in the next major. Not the identity standard's
