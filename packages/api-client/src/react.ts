@@ -958,12 +958,17 @@ function isUpdater<T>(
 /**
  * Writes `raw` into an entry as a fresh read at `updatedAt`, dropping its ETag
  * because the value did not come with one, and tells the entry's listeners.
+ * The write takes a read sequence of its own and counts as landed, so a read
+ * already in flight settles as superseded: its answer, a 304 for the old ETag
+ * included, writes nothing over the seeded value.
  *
  * @param entry - The entry to write.
  * @param raw - The raw value.
  * @param updatedAt - When the value was read, in epoch milliseconds.
  */
 function seedEntry(entry: CacheEntry, raw: unknown, updatedAt: number): void {
+  entry.requests += 1;
+  entry.landed = entry.requests;
   entry.data = raw;
   entry.hasData = true;
   entry.etag = undefined;
@@ -984,7 +989,7 @@ function seedEntry(entry: CacheEntry, raw: unknown, updatedAt: number): void {
  * seed detail entries from a list response, or to apply a mutation's answer
  * without a refetch. The value is raw, as the fetcher would resolve it, and
  * each query runs it through its own `parse`. A read already in flight for the
- * key still lands afterwards and replaces it.
+ * key is superseded: whatever it answers, the written value stays.
  *
  * @param key - The query key to write.
  * @param dataOrUpdater - The raw value, or a function computing it from the
@@ -994,7 +999,10 @@ function seedEntry(entry: CacheEntry, raw: unknown, updatedAt: number): void {
  * ```ts
  * const issues = await client.get('/issues/', { parse: parseIssues });
  * for (const issue of issues.data) {
- *   setPolledQueryData(['issue', issue.id], issue);
+ *   const key = ['issue', issue.id];
+ *   if (getPolledQueryData(key) === undefined) {
+ *     setPolledQueryData(key, issue);
+ *   }
  * }
  * ```
  */

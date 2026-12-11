@@ -1779,6 +1779,55 @@ describe('usePolledQuery seeding', () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
+  it('keeps a value written during a read that answers 304', async () => {
+    const answers: ((response: PolledResponse<string>) => void)[] = [];
+    const sent: (string | undefined)[] = [];
+    const fetcher = vi.fn(
+      ({ etag }: PolledQueryContext) =>
+        new Promise<PolledResponse<string>>((resolve) => {
+          sent.push(etag);
+          answers.push(resolve);
+        })
+    );
+    const answer = (status: number, data: string, etag: string): void => {
+      answers.shift()?.(
+        polledResponse({ status, data, headers: new Headers({ etag }) })
+      );
+    };
+    const { result } = renderHook(() =>
+      usePolledQuery(fetcher, { queryKey: ['issue', 'E'], intervalMs: 60_000 })
+    );
+    await settle();
+    await act(async () => {
+      answer(200, 'old', '"v1"');
+      await Promise.resolve();
+    });
+    await settle();
+    expect(result.current.data).toBe('old');
+
+    await act(async () => {
+      invalidateQueries([['issue', 'E']]);
+      await Promise.resolve();
+    });
+    await settle();
+    expect(sent).toEqual([undefined, '"v1"']);
+    await act(async () => {
+      setPolledQueryData(['issue', 'E'], 'seeded');
+      await Promise.resolve();
+    });
+    await act(async () => {
+      answer(304, '', '"v1"');
+      await Promise.resolve();
+    });
+    await settle();
+    expect(result.current.data).toBe('seeded');
+    expect(getPolledQueryData(['issue', 'E'])).toBe('seeded');
+
+    await advance(60_000);
+    await settle();
+    expect(sent).toEqual([undefined, '"v1"', undefined]);
+  });
+
   it('shows placeholderData as stale while it reads', async () => {
     const { fetcher, release } = gated<string>();
     const { result } = render(fetcher, {

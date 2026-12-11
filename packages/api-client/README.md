@@ -500,16 +500,21 @@ Without it `data` is `unknown`.
   query on the key shows it at once. The value is raw, as the fetcher would
   resolve it, and each query runs it through its own `parse`. An updater
   receives what the key holds (or undefined) and writes nothing when it
-  returns undefined. A read already in flight for the key still lands and
-  replaces it. Seed detail entries from a list response so opening an item
-  paints at once and sends nothing:
+  returns undefined. A read already in flight for the key is superseded:
+  whatever it answers, a 304 included, the written value stays. Seed detail
+  entries from a list response so opening an item paints at once and sends
+  nothing, writing only keys that hold nothing so a list poll never replaces a
+  full record:
 
   ```ts
   usePolledQuery(
     ({ signal }) =>
       issues.get('/', { signal }).then(({ data }) => {
         for (const issue of data) {
-          setPolledQueryData(['issue', issue.id], issue);
+          const key = ['issue', issue.id];
+          if (getPolledQueryData(key) === undefined) {
+            setPolledQueryData(key, issue);
+          }
         }
         return data;
       }),
