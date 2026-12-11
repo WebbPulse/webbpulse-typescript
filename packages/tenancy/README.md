@@ -22,8 +22,14 @@ canInOrg({ role: 'owner', status: 'suspended' }, 'data:write');
 
 `canInOrg` also applies the org's status. A suspended org keeps its reads and
 `billing:manage`, so an owner or billing member can pay to lift the
-suspension; every other write is refused, as the API refuses it with
-`org_suspended`. An org being deleted allows nothing.
+suspension; every other permission reads as refused. The API is a little wider:
+it also accepts a `POST` whose declared permissions are all ones the role keeps
+while suspended, such as a query route, and any route marked
+`allow_when_suspended`, such as revoking a leaked credential. It refuses the
+remaining writes with 402 `billing_lapsed` when a lapsed subscription caused the
+suspension, and with 403 `org_suspended` for an abuse or operator suspension, so
+a frontend that branches on the code sends the first to billing. An org being
+deleted allows nothing.
 
 ## The org list
 

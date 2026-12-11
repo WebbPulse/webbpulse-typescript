@@ -47,7 +47,12 @@ export type OrgStatus = (typeof ORG_STATUSES)[number];
 /**
  * The permissions a member keeps while their org is suspended: the reads, plus
  * `billing:manage` so an owner or billing member can pay to lift the
- * suspension. The API refuses every other write with `org_suspended`.
+ * suspension. The API still lets through a `POST` whose declared permissions
+ * are all in this set, such as a query route, and a route marked
+ * `allow_when_suspended`, such as revoking a leaked credential. It refuses any
+ * other write with 402 `billing_lapsed` when the org was suspended for a lapsed
+ * subscription, and with 403 `org_suspended` for an abuse or operator
+ * suspension.
  */
 export const SUSPENDED_ORG_PERMISSIONS: ReadonlySet<OrgPermission> =
   new Set<OrgPermission>([
