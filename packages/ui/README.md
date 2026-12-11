@@ -39,17 +39,25 @@ to get the variables without the component rules.
 ## Button
 
 `variant` is `primary` (the default), `secondary`, `outline`, `ghost`,
-`destructive` or `link`. `size` is `sm`, `md` (the default), `lg` or `icon`,
-which is square. The button is `type="button"` unless a `type` is given, so it
-never submits a form by accident. `loading` disables it, sets `aria-busy` and
-draws a spinner before its content. `asChild` renders the single child element,
-such as a router link, with the button's classes and props merged onto it.
+`destructive`, `destructive-outline`, `inverse` or `link`.
+`destructive-outline` is the quieter destructive action: bordered, on the
+surface, with destructive text and a destructive-soft hover. `inverse` is a
+quiet button for dark surfaces such as code blocks. `size` is `sm`, `md` (the
+default), `lg` or `icon`, which is square; the font size follows it, `xs` at
+`sm` and `md` at `lg`. The button is `type="button"` unless a `type` is given,
+so it never submits a form by accident. `loading` disables it, sets `aria-busy`
+and draws a spinner before its content; with `busyLabel` the spinner is a
+`role="status"` announcing that label, otherwise it is hidden from assistive
+technology. `asChild` renders the single child element, such as a router link,
+with the button's classes and props merged onto it.
 
 ## Spinner
 
 A `role="status"` live region named by `label` (default `Loading`). The label is
 visually hidden unless `showLabel` is set. `size` is `sm`, `md` (the default) or
-`lg`. The ring is hidden from assistive technology.
+`lg`. The ring is hidden from assistive technology. Its moving arc takes
+`--wp-spinner-indicator`, the current text colour by default; set it to, say,
+`var(--wp-color-primary)` to colour the ring.
 
 ## Badge
 
@@ -113,7 +121,10 @@ with `ignoreCase`, case.
 ## Table
 
 A data table generic over its row type. `columns` are `{ key, header, cell,
-align }`; a column with `sortable: true` also takes a `sortValue(row)` (a string,
+align }`, and optionally `width` (a CSS length on the header cell),
+`verticalAlign` (`top`, `middle` or `bottom` for the body cells), `className`
+(for the header and body cells) and `cellClassName(row)` (for one row's cell);
+a column with `sortable: true` also takes a `sortValue(row)` (a string,
 ordered by locale, or a number) and gets a header button that sorts ascending,
 then flips direction, with `aria-sort` on its header cell. Sorting works
 uncontrolled (`defaultSort`) or controlled (`sort` and `onSortChange`). `rowKey`
@@ -144,7 +155,8 @@ virtualisation.
 
 `Field` renders a label, a hint and an error around a control, and hands the
 control the `id`, `aria-describedby`, `aria-invalid` and `aria-required` that
-wire them together through a render function:
+wire them together through a render function. The error is a `role="alert"`,
+so it is announced when it appears:
 
 ```tsx
 <Field
@@ -378,7 +390,8 @@ stylesheet:
 
 The variables are colours (`--wp-color-*`: background, foreground, muted, border,
 input, ring, primary, secondary, accent, destructive, success, warning, info,
-with their foreground, hover and soft variants), radii (`--wp-radius-*`), type
+with their foreground, hover, soft and border variants, and the inverse colours
+for dark surfaces), the spinner's indicator colour, radii (`--wp-radius-*`), type
 (`--wp-font-*`), spacing (`--wp-space-*`), control heights
 (`--wp-control-height-*`), the touch target, the focus ring, the disabled
 opacity and the motion durations.

@@ -20,7 +20,10 @@ export interface FieldProps {
   label: React.ReactNode;
   /** A sentence under the control. */
   hint?: React.ReactNode;
-  /** The error under the control, shown in place of nothing when set. */
+  /**
+   * The error under the control, shown in place of nothing when set and
+   * announced to assistive technology as an alert when it appears.
+   */
   error?: React.ReactNode;
   /** Marks the control required and the label with an asterisk. */
   required?: boolean;
@@ -35,8 +38,8 @@ export interface FieldProps {
 /**
  * A label, a control, a hint and an error, wired together: the label points at
  * the control, and the control is described by the hint and the error and marked
- * invalid while the error shows. Works with Input, Select, Switch, Checkbox and
- * native controls alike.
+ * invalid while the error shows. The error is announced as an alert when it
+ * appears. Works with Input, Select, Switch, Checkbox and native controls alike.
  *
  * @param props - The label, hint, error and a function that renders the control.
  * @returns The labelled control.
@@ -81,7 +84,7 @@ export function Field({
         </p>
       )}
       {hasError && (
-        <p id={errorId} className="wp-field-error">
+        <p id={errorId} role="alert" className="wp-field-error">
           {error}
         </p>
       )}

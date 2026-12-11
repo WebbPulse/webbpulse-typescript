@@ -20,6 +20,7 @@
   --wp-color-destructive-foreground: hsl(0 0% 100%);
   --wp-color-destructive-hover: hsl(0 72% 38%);
   --wp-color-destructive-soft: hsl(0 86% 95%);
+  --wp-color-destructive-border: hsl(0 72% 85%);
   --wp-color-success: hsl(142 72% 29%);
   --wp-color-success-soft: hsl(141 76% 93%);
   --wp-color-warning: hsl(32 95% 34%);
@@ -28,6 +29,9 @@
   --wp-color-info-soft: hsl(214 95% 94%);
   --wp-color-overlay: hsl(222 47% 11% / 0.4);
   --wp-color-surface: hsl(0 0% 100%);
+  --wp-color-inverse-foreground: hsl(210 40% 98%);
+  --wp-color-inverse-muted-foreground: hsl(215 20% 65%);
+  --wp-color-inverse-hover: hsl(0 0% 100% / 0.1);
   --wp-shadow-overlay:
     0 10px 15px -3px hsl(222 47% 11% / 0.1),
     0 4px 6px -4px hsl(222 47% 11% / 0.1);
@@ -58,6 +62,7 @@
   --wp-disabled-opacity: 0.5;
   --wp-transition-duration: 120ms;
   --wp-spinner-duration: 700ms;
+  --wp-spinner-indicator: currentColor;
   --wp-skeleton-duration: 1.6s;
   --wp-skeleton-height: 0.75rem;
   --wp-z-overlay: 50;
@@ -98,6 +103,7 @@
   --wp-color-destructive-foreground: hsl(210 40% 98%);
   --wp-color-destructive-hover: hsl(0 72% 58%);
   --wp-color-destructive-soft: hsl(0 72% 51% / 0.15);
+  --wp-color-destructive-border: hsl(0 72% 51% / 0.4);
   --wp-color-success: hsl(142 71% 45%);
   --wp-color-success-soft: hsl(142 71% 45% / 0.15);
   --wp-color-warning: hsl(38 92% 50%);
