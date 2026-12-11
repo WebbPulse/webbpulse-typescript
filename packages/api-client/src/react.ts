@@ -1991,18 +1991,20 @@ export function usePolledQuery(
 
   /**
    * Puts the poll timer back after a trigger skipped a read on fresh data, so
-   * the next poll lands one interval after the read that made it fresh.
+   * the next poll lands one interval after the read that made it fresh. Any
+   * armed timer, such as the slower one a hidden tab runs, is replaced.
    */
   const resumeFresh = useCallback((): void => {
-    if (timer.current !== undefined || inFlight.current !== undefined) {
+    if (inFlight.current !== undefined) {
       return;
     }
+    clearTimer();
     const now = Date.now();
     const fetchedAt = entryFor().fetchedAt ?? now;
     schedule.current(
       Math.max(0, fetchedAt + settings.current.intervalMs - now)
     );
-  }, [entryFor]);
+  }, [entryFor, clearTimer]);
 
   const refetch = useCallback((): Promise<void> => {
     const entry = entryRef.current;

@@ -1961,6 +1961,71 @@ describe('usePolledQuery trigger staleness', () => {
     await settle();
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
+
+  it('reads once after an invalidation during a read with two queries on the key', async () => {
+    const { fetcher, release } = gated<string>();
+    const options = { queryKey: 'pair-racing', intervalMs: 60_000 };
+    const first = render(fetcher, options);
+    const second = render(fetcher, options);
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      invalidateQueries('pair-racing');
+      await Promise.resolve();
+    });
+    await act(async () => {
+      release('stale');
+      await Promise.resolve();
+    });
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      release('fresh');
+      await Promise.resolve();
+    });
+    await settle();
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      await Promise.resolve();
+    });
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(first.result.current.data).toBe('fresh');
+    expect(second.result.current.data).toBe('fresh');
+
+    await advance(60_000);
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
+  it('drops the hidden interval when the tab returns to fresh data', async () => {
+    const fetcher = sequence(['a', 'b', 'c']);
+    render(fetcher, {
+      queryKey: 'hidden-fresh',
+      intervalMs: 30_000,
+      hiddenIntervalMs: 120_000,
+      idleAfterMs: 0,
+    });
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    setVisibility('hidden');
+    await advance(10_000);
+    await returnToTab();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    await advance(19_999);
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await advance(1);
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    await advance(30_000);
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
 });
 
 describe('usePolledQuery invalidation during a read', () => {
