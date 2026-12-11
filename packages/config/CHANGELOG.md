@@ -1,5 +1,11 @@
 # @webbpulse/config
 
+## 0.14.2
+
+### Patch Changes
+
+- 86aa9f2: Trim trailing slashes from URLs and path prefixes in linear time. A value with a long run of slashes no longer makes `ConfigReader.url` or `loadAppConfig` slow.
+
 ## 0.14.1
 
 ### Patch Changes

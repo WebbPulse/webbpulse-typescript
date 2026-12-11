@@ -1,5 +1,11 @@
 # @webbpulse/api-client
 
+## 0.27.1
+
+### Patch Changes
+
+- 86aa9f2: Trim trailing slashes from the base URL in linear time. A base URL with a long run of slashes no longer makes `ApiClient` or `joinUrl` slow.
+
 ## 0.27.0
 
 ### Minor Changes

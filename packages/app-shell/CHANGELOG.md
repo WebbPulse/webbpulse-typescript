@@ -1,5 +1,11 @@
 # @webbpulse/app-shell
 
+## 0.3.1
+
+### Patch Changes
+
+- 86aa9f2: Trim hyphens from `legalSectionId` results in linear time instead of with a backtracking regular expression.
+
 ## 0.3.0
 
 ### Minor Changes
