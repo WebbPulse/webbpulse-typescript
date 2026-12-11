@@ -2,8 +2,9 @@
 
 Accessible React primitives for WebbPulse applications: `Button`, `Spinner`,
 `Badge`, `Dialog`, `ConfirmDialog`, `Table`, `Switch`, `Checkbox`, `Field`,
-`Input`, `Select`, `Tabs`, `ToastProvider` with `useToast`, `Tooltip` and
-`Menu`, a `cn` class name helper, and a theme of CSS variables. The components
+`Input`, `Select`, `Tabs`, `ToastProvider` with `useToast`, `Tooltip`,
+`Menu`, `ThemeToggle`, `CopyButton` with `useCopy`, `Skeleton`, `EmptyState`,
+`LoadError` and `OfflineBanner`, a `cn` class name helper, and a theme of CSS variables. The components
 emit plain `wp-*` class names that `styles.css` styles from the variables alone,
 so an application needs no Tailwind to use them. React and React DOM are peer
 dependencies.
@@ -240,6 +241,57 @@ focus to the trigger.
     Delete
   </MenuItem>
 </Menu>
+```
+
+## ThemeToggle
+
+`ThemeToggle` is an icon button showing the chosen theme (a sun, a moon or a
+monitor) that calls the store's `toggle` when pressed. It takes a `store` with
+`subscribe`, `getSnapshot`, `getServerSnapshot` and `toggle`, which the
+`ThemeStore` from `@webbpulse/app-shell` satisfies, so the cycle is the store's
+`modes`. Its name defaults to `Light theme`, `Dark theme` or
+`System theme (dark)`; pass `getLabel` to change it. The package does not
+depend on app-shell.
+
+```tsx
+<ThemeToggle store={themeStore} />
+```
+
+## CopyButton and useCopy
+
+`useCopy({ resetAfter, onError })` returns `{ status, copied, copy }`:
+`copy(text)` writes to the clipboard, resolves whether it took, and holds
+`status` at `copied` or `failed` for `resetAfter` milliseconds (default 1500).
+`CopyButton` wraps it: it copies `value`, reads `label`, `copiedLabel` or
+`failedLabel` in place with a polite announcement, names itself `Copy <subject>`
+when given a `subject`, and calls `onCopied(took)` and `onCopyError(error)`.
+
+```tsx
+<CopyButton value={token} subject="API key" onCopyError={reportError} />
+```
+
+## Skeleton, EmptyState, LoadError and OfflineBanner
+
+`Skeleton` is one decorative pulsing bar sized by its class or style.
+`SkeletonRows` is a busy `role="status"` named by `label` with `count` rows of
+title and meta bars. `EmptyState` centres a `message` with an optional `title`,
+decorative `icon` and `action`. `LoadError` announces `message` as an alert
+with a `Retry` button calling `onRetry`, busy while `retrying`. `OfflineBanner`
+is a polite status fixed at the foot of the window, shown only while offline:
+pass `online` from `@webbpulse/api-client`'s confirmed signal, or leave it out
+to follow `navigator.onLine` through `useBrowserOnline`.
+
+```tsx
+{
+  error ? (
+    <LoadError message="Could not load issues." onRetry={refetch} />
+  ) : loading ? (
+    <SkeletonRows label="Loading issues" />
+  ) : (
+    <EmptyState message="No issues yet." action={<Button>New issue</Button>} />
+  );
+}
+<OfflineBanner online={online} />;
 ```
 
 ## cn

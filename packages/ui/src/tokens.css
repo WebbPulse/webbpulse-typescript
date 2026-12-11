@@ -58,6 +58,8 @@
   --wp-disabled-opacity: 0.5;
   --wp-transition-duration: 120ms;
   --wp-spinner-duration: 700ms;
+  --wp-skeleton-duration: 1.6s;
+  --wp-skeleton-height: 0.75rem;
   --wp-z-overlay: 50;
   --wp-switch-width: 2.25rem;
   --wp-switch-height: 1.25rem;
