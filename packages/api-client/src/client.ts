@@ -25,7 +25,12 @@ import {
   type ReachabilityProbe,
 } from './online.js';
 import { parseResponse, type ResponseParser } from './parse.js';
-import { joinUrl, serializeQuery, type QueryParams } from './query.js';
+import {
+  joinUrl,
+  serializeQuery,
+  trimTrailingSlashes,
+  type QueryParams,
+} from './query.js';
 
 /** Header the API returns carrying the per request uuid7 correlation id. */
 export const REQUEST_ID_HEADER = 'x-request-id';
@@ -380,7 +385,7 @@ export class ApiClient {
 
   constructor(options: ApiClientOptions) {
     this.options = options;
-    this.baseUrl = options.baseUrl.replace(/\/+$/, '');
+    this.baseUrl = trimTrailingSlashes(options.baseUrl);
     const impl = options.fetch ?? globalThis.fetch;
     this.fetchImpl = impl.bind(globalThis);
     const probePath = options.probePath === undefined ? '/' : options.probePath;

@@ -238,3 +238,15 @@ describe('LegalFooter', () => {
     expect(html).toContain('aria-label="Legal"');
   });
 });
+
+describe('legalSectionId edges', () => {
+  it('trims hyphens left by punctuation at either end', () => {
+    expect(legalSectionId('--- Terms ---')).toBe('terms');
+    expect(legalSectionId('?!')).toBe('');
+  });
+
+  it('returns quickly on a long run of hyphens inside the heading', () => {
+    const heading = `a${'-'.repeat(200_000)}b${'-'.repeat(200_000)}`;
+    expect(legalSectionId(heading)).toBe('a-b');
+  });
+});
