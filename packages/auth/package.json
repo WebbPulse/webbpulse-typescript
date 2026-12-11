@@ -48,6 +48,11 @@
       "@webbpulse/source": "./src/panels/index.ts",
       "types": "./dist/panels/index.d.ts",
       "import": "./dist/panels/index.js"
+    },
+    "./testing": {
+      "@webbpulse/source": "./src/testing.ts",
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js"
     }
   },
   "scripts": {

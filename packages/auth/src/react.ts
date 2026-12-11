@@ -1818,10 +1818,17 @@ export function useStepUp(
  * challenge from another path, such as a passwordless passkey or an OAuth
  * callback answering `mfa-required`, continues through `beginSecondFactor`.
  *
+ * It signs in through the nearest `AuthProvider`'s client and hands `onDone`
+ * an untyped user. For a typed user, use the `useSignInFlow` that
+ * {@link createAuthContext} returns, which runs the same machine against that
+ * context's client. To sign in through some other client, put it in its own
+ * provider around the form; the machine is not exported bound to a bare
+ * client, so the provider stays the one place a client enters React.
+ *
  * @param options - The completion callback.
  * @example
  * ```tsx
- * const flow = useSignInFlow<User>({ onDone: () => navigate('/') });
+ * const flow = useSignInFlow({ onDone: () => navigate('/') });
  * if (flow.stage.kind === 'second-factor') {
  *   return (
  *     <SecondFactorForm
