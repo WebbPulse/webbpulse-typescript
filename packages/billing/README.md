@@ -18,6 +18,17 @@ A Free plan has no subscription: the plan carries `isFree: true` (wire
 `is_free`), `status` is `null`, and the display state is `free`, never
 `lapsed`. Its limits come from the plan like any other.
 
+## Path prefix
+
+A product that mounts its org routes under a prefix, such as Flagvane's
+`/v1/orgs/{org_id}/billing`, passes `{ basePath: '/v1' }` to
+`billingPath`, `fetchBillingSummary`, `createCheckoutSession` and
+`createPortalSession`, or wraps its billing tree in
+`<BillingProvider basePath="/v1">` so `useBilling`, `CheckoutButton`,
+`ManageBillingButton` and `BillingStatusBanner` use it. The default is `''`.
+The prefix lives here rather than on the `OrgProvider` client because that
+client also serves the org list and deletion, which may sit elsewhere.
+
 ## Components
 
 ```tsx

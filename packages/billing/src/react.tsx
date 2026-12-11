@@ -2,14 +2,19 @@
  * React bindings for an org's billing settings: the summary hook, the plan
  * picker, the status banner, usage meters, and the Checkout and portal
  * buttons. Every default string is neutral; products pass their own copy.
- * Must render inside `OrgProvider` from `@webbpulse/tenancy/react`.
+ * Must render inside `OrgProvider` from `@webbpulse/tenancy/react`; wrap the
+ * tree in {@link BillingProvider} when the product mounts its org routes
+ * under a path prefix such as `/v1`.
  */
 
 import type { OrgId } from '@webbpulse/tenancy';
 import { RequirePermission, useOrgClient } from '@webbpulse/tenancy/react';
 import {
+  createContext,
   useCallback,
+  useContext,
   useEffect,
+  useMemo,
   useState,
   type ReactElement,
   type ReactNode,
@@ -19,6 +24,7 @@ import {
   createCheckoutSession,
   createPortalSession,
   fetchBillingSummary,
+  type BillingPathOptions,
 } from './api.js';
 import {
   billingDisplayState,
@@ -51,9 +57,51 @@ function toError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
 
+const BillingContext = createContext<string>('');
+
+/** Props for {@link BillingProvider}. */
+export interface BillingProviderProps {
+  /**
+   * The API path prefix the org billing routes sit under, such as `/v1`.
+   * Defaults to `''`.
+   */
+  basePath?: string;
+  children: ReactNode;
+}
+
 /**
- * Loads an org's billing summary from `GET /orgs/{org_id}/billing` through
- * the `OrgProvider`'s client. The last summary stays in place while a refresh
+ * Sets the API path prefix every billing hook and button below it calls,
+ * so a product that serves `/v1/orgs/{org_id}/billing` does not thread a
+ * prop through each one. Without it the prefix is `''`.
+ *
+ * @param props - See {@link BillingProviderProps}.
+ * @returns The provider.
+ */
+export function BillingProvider({
+  basePath = '',
+  children,
+}: BillingProviderProps): ReactElement {
+  return (
+    <BillingContext.Provider value={basePath}>
+      {children}
+    </BillingContext.Provider>
+  );
+}
+
+/**
+ * The path options from the nearest {@link BillingProvider}.
+ *
+ * @returns The provider's `basePath`, or `''` outside one.
+ */
+function useBillingPathOptions(): BillingPathOptions {
+  const basePath = useContext(BillingContext);
+  return useMemo(() => ({ basePath }), [basePath]);
+}
+
+/**
+ * Loads an org's billing summary from `GET <basePath>/orgs/{org_id}/billing`
+ * through the `OrgProvider`'s client, with the prefix from
+ * {@link BillingProvider}. The last summary stays in place while a refresh
  * is in flight.
  *
  * @param orgId - The org.
@@ -62,13 +110,17 @@ function toError(error: unknown): Error {
  */
 export function useBilling(orgId: OrgId): UseBillingResult {
   const client = useOrgClient();
+  const pathOptions = useBillingPathOptions();
   const [summary, setSummary] = useState<BillingSummary | undefined>();
   const [error, setError] = useState<Error | undefined>();
   const [generation, setGeneration] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchBillingSummary(client, orgId, { signal: controller.signal }).then(
+    fetchBillingSummary(client, orgId, {
+      ...pathOptions,
+      signal: controller.signal,
+    }).then(
       (next) => {
         if (!controller.signal.aborted) {
           setSummary(next);
@@ -85,7 +137,7 @@ export function useBilling(orgId: OrgId): UseBillingResult {
     return () => {
       controller.abort();
     };
-  }, [client, orgId, generation]);
+  }, [client, orgId, pathOptions, generation]);
 
   const refresh = useCallback(() => {
     setGeneration((value) => value + 1);
@@ -182,7 +234,7 @@ function SessionButton({
 
 /**
  * Opens Stripe Checkout for a plan through
- * `POST /orgs/{org_id}/billing/checkout-session`. Renders nothing unless the
+ * `POST <basePath>/orgs/{org_id}/billing/checkout-session`. Renders nothing unless the
  * user holds `billing:manage` in the org.
  *
  * @param props - See {@link CheckoutButtonProps}.
@@ -198,13 +250,19 @@ export function CheckoutButton({
   redirect = assignLocation,
 }: CheckoutButtonProps): ReactElement {
   const client = useOrgClient();
+  const pathOptions = useBillingPathOptions();
   const createSession = useCallback(
     () =>
-      createCheckoutSession(client, orgId, {
-        lookupKey,
-        ...(quantity === undefined ? {} : { quantity }),
-      }),
-    [client, orgId, lookupKey, quantity]
+      createCheckoutSession(
+        client,
+        orgId,
+        {
+          lookupKey,
+          ...(quantity === undefined ? {} : { quantity }),
+        },
+        pathOptions
+      ),
+    [client, orgId, lookupKey, quantity, pathOptions]
   );
   return (
     <RequirePermission permission="billing:manage" orgId={orgId}>
@@ -222,7 +280,7 @@ export function CheckoutButton({
 
 /**
  * Opens the Stripe customer portal through
- * `POST /orgs/{org_id}/billing/portal-session`. Renders nothing unless the
+ * `POST <basePath>/orgs/{org_id}/billing/portal-session`. Renders nothing unless the
  * user holds `billing:manage` in the org.
  *
  * @param props - See {@link ManageBillingButtonProps}.
@@ -236,9 +294,10 @@ export function ManageBillingButton({
   redirect = assignLocation,
 }: ManageBillingButtonProps): ReactElement {
   const client = useOrgClient();
+  const pathOptions = useBillingPathOptions();
   const createSession = useCallback(
-    () => createPortalSession(client, orgId),
-    [client, orgId]
+    () => createPortalSession(client, orgId, pathOptions),
+    [client, orgId, pathOptions]
   );
   return (
     <RequirePermission permission="billing:manage" orgId={orgId}>

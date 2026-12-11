@@ -9,6 +9,7 @@ export {
   createCheckoutSession,
   createPortalSession,
   fetchBillingSummary,
+  type BillingPathOptions,
   type CheckoutRequest,
 } from './api.js';
 export {
