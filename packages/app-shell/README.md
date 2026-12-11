@@ -83,6 +83,46 @@ error, so navigating away from a broken page recovers. The boundary never
 renders the error's message itself; what the user sees is the application's
 choice.
 
+## Route errors
+
+`@webbpulse/app-shell/react-router` wraps the boundary for applications on
+`react-router-dom` 7, an optional peer dependency that only this entry imports.
+
+```tsx
+import {
+  RouteErrorBoundary,
+  RouteErrorElement,
+} from '@webbpulse/app-shell/react-router';
+
+const copy = {
+  notFound: { title: 'No such page', body: '…', action: 'Retry' },
+};
+
+createBrowserRouter([
+  {
+    element: (
+      <RouteErrorBoundary copy={copy}>
+        <Outlet />
+      </RouteErrorBoundary>
+    ),
+    errorElement: <RouteErrorElement copy={copy} onError={report} />,
+    children: routes,
+  },
+]);
+```
+
+`RouteErrorBoundary` keys `ErrorBoundary` to the pathname, so navigating away
+recovers. `RouteErrorElement` is a data router's `errorElement`: it reads
+`useRouteError()`, tells a 404 response (`not-found`) from any other response
+(`response`), a failed chunk (`chunk`) and anything else (`error`), and joins
+one chunk reload. Retrying reloads for a chunk and revalidates otherwise.
+
+Neither ever shows the thrown error's text. The default `RouteErrorFallback`
+draws its heading, sentence and button label from `copy`, merged over
+`DEFAULT_ROUTE_ERROR_COPY`, with optional `classNames`. Pass `fallback` to
+draw your own; it gets `{ kind, status, reloading, retry }` and no error
+object. `summarizeRouteError(error)` gives the same summary anywhere else.
+
 ## Theme
 
 `@webbpulse/app-shell/theme` holds one persisted `system`, `light` or `dark`
@@ -200,3 +240,27 @@ export function Privacy() {
 
 Document titles and meta tags stay with each product's own head management.
 The frame reads no browser globals, so it prerenders.
+
+### Legal footer
+
+```tsx
+import { LegalFooter } from '@webbpulse/app-shell/legal';
+
+<LegalFooter
+  links={[
+    { href: '/terms', label: 'Terms of Service' },
+    { href: '/privacy', label: 'Privacy Policy' },
+  ]}
+  renderLink={(link, className) => (
+    <Link to={link.href} className={className}>
+      {link.label}
+    </Link>
+  )}
+>
+  <span>WebbPulse Terraform</span>
+</LegalFooter>;
+```
+
+`LegalFooter` renders a `<footer>` with its children, then the links in a
+`<nav>` labelled `Legal` (or `navLabel`). Links are plain anchors unless
+`renderLink` draws them, so the entry needs no router.

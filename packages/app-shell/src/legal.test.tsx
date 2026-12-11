@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   ContactLink,
+  LegalFooter,
   LegalList,
   LegalPage,
   LegalSection,
@@ -182,5 +183,58 @@ describe('ContactLink', () => {
 
   it('throws when it has no address to link to', () => {
     expect(() => renderToString(<ContactLink />)).toThrow(/ContactLink needs/);
+  });
+});
+
+describe('LegalFooter', () => {
+  const links = [
+    { href: '/terms', label: 'Terms of Service' },
+    { href: '/privacy', label: 'Privacy Policy' },
+  ];
+
+  it('links every legal page in order inside a labelled nav', () => {
+    render(
+      <LegalFooter links={links} classNames={{ link: 'link-class' }}>
+        <span>WebbPulse Terraform</span>
+      </LegalFooter>
+    );
+    const nav = screen.getByRole('navigation', { name: 'Legal' });
+    const anchors = nav.querySelectorAll('a');
+    expect(Array.from(anchors, (a) => a.getAttribute('href'))).toEqual([
+      '/terms',
+      '/privacy',
+    ]);
+    expect(
+      screen.getByRole('link', { name: 'Terms of Service' }).className
+    ).toBe('link-class');
+    expect(screen.getByRole('contentinfo').textContent).toContain(
+      'WebbPulse Terraform'
+    );
+  });
+
+  it('draws each link through renderLink and takes a nav label', () => {
+    render(
+      <LegalFooter
+        links={links}
+        navLabel="Policies"
+        classNames={{ link: 'routed' }}
+        renderLink={(link, className) => (
+          <a href={`#${link.href}`} className={className} data-routed="yes">
+            {link.label}
+          </a>
+        )}
+      />
+    );
+    const terms = screen.getByRole('link', { name: 'Terms of Service' });
+    expect(terms.getAttribute('href')).toBe('#/terms');
+    expect(terms.getAttribute('data-routed')).toBe('yes');
+    expect(terms.className).toBe('routed');
+    expect(screen.getByRole('navigation', { name: 'Policies' })).toBeTruthy();
+  });
+
+  it('renders on a server without a router', () => {
+    const html = renderToString(<LegalFooter links={links} />);
+    expect(html).toContain('href="/privacy"');
+    expect(html).toContain('aria-label="Legal"');
   });
 });
