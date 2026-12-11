@@ -7,7 +7,7 @@
  * @packageDocumentation
  */
 
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, Fragment, useContext, type ReactNode } from 'react';
 
 /**
  * A record that a person accepted one version of a legal document. Products
@@ -112,6 +112,44 @@ export interface ContactLinkProps {
   children?: ReactNode;
 }
 
+/** One link in a {@link LegalFooter}. */
+export interface LegalFooterLink {
+  /** Where the link goes, such as `/terms`. */
+  href: string;
+  /** The link text, such as `Terms of Service`. */
+  label: ReactNode;
+}
+
+/** Class names for each part of {@link LegalFooter}, all optional. */
+export interface LegalFooterClassNames {
+  /** The `<footer>`. */
+  footer?: string;
+  /** The `<nav>` around the links. */
+  nav?: string;
+  /** Each link. */
+  link?: string;
+}
+
+/** Props for {@link LegalFooter}. */
+export interface LegalFooterProps {
+  /** The legal pages to link to, in order. */
+  links: readonly LegalFooterLink[];
+  /** The accessible name of the `<nav>`. Defaults to `Legal`. */
+  navLabel?: string;
+  /** Drawn before the links, such as the product name or a copyright line. */
+  children?: ReactNode;
+  /** Class names for each part of the footer. */
+  classNames?: LegalFooterClassNames;
+  /**
+   * Draws one link, such as a router `<Link>` for client-side navigation.
+   * Each link is a plain `<a href>` when omitted.
+   */
+  renderLink?: (
+    link: LegalFooterLink,
+    className: string | undefined
+  ) => ReactNode;
+}
+
 /** Carries the page's contact address down to every {@link ContactLink}. */
 const ContactEmailContext = createContext<string | undefined>(undefined);
 
@@ -214,5 +252,48 @@ export function ContactLink(props: ContactLinkProps): ReactNode {
     <a href={`mailto:${email}`} className={props.className}>
       {props.children ?? email}
     </a>
+  );
+}
+
+/**
+ * Draws one footer link as a plain anchor.
+ *
+ * @param link - Where the link goes and its text.
+ * @param className - Class names for the `<a>`.
+ * @returns The anchor.
+ */
+function anchorLink(
+  link: LegalFooterLink,
+  className: string | undefined
+): ReactNode {
+  return (
+    <a href={link.href} className={className}>
+      {link.label}
+    </a>
+  );
+}
+
+/**
+ * Renders a footer that links to the product's legal pages inside a labelled
+ * `<nav>`. It touches no browser globals and no router, so it renders the same
+ * on the server, and `renderLink` lets a product route the links itself.
+ *
+ * @param props - The links, what comes before them, styling and link drawing.
+ * @returns The footer.
+ */
+export function LegalFooter(props: LegalFooterProps): ReactNode {
+  const classNames = props.classNames ?? {};
+  const renderLink = props.renderLink ?? anchorLink;
+  return (
+    <footer className={classNames.footer}>
+      {props.children}
+      <nav aria-label={props.navLabel ?? 'Legal'} className={classNames.nav}>
+        {props.links.map((link) => (
+          <Fragment key={link.href}>
+            {renderLink(link, classNames.link)}
+          </Fragment>
+        ))}
+      </nav>
+    </footer>
   );
 }
