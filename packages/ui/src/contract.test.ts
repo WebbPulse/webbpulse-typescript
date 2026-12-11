@@ -141,6 +141,8 @@ describe('theme', () => {
           'outline',
           'ghost',
           'destructive',
+          'destructive-outline',
+          'inverse',
           'link',
         ] as const
       ).map((variant) => buttonVariants({ variant })),

@@ -97,6 +97,30 @@
   background-color: var(--wp-color-destructive-hover);
 }
 
+.wp-button--destructive-outline {
+  border-color: var(--wp-color-destructive-border);
+  background-color: var(--wp-color-surface);
+  color: var(--wp-color-destructive);
+}
+
+.wp-button--destructive-outline:hover {
+  background-color: var(--wp-color-destructive-soft);
+}
+
+.wp-button--inverse {
+  background-color: transparent;
+  color: var(--wp-color-inverse-muted-foreground);
+}
+
+.wp-button--inverse:hover {
+  background-color: var(--wp-color-inverse-hover);
+  color: var(--wp-color-inverse-foreground);
+}
+
+.wp-button--inverse:focus-visible {
+  outline-color: var(--wp-color-inverse-foreground);
+}
+
 .wp-button--link {
   background-color: transparent;
   color: var(--wp-color-primary);
@@ -110,6 +134,7 @@
 .wp-button--sm {
   height: var(--wp-control-height-sm);
   padding: 0 var(--wp-space-3);
+  font-size: var(--wp-font-size-xs);
 }
 
 .wp-button--md {
@@ -120,6 +145,7 @@
 .wp-button--lg {
   height: var(--wp-control-height-lg);
   padding: 0 var(--wp-space-6);
+  font-size: var(--wp-font-size-md);
 }
 
 .wp-button--icon {
@@ -144,6 +170,11 @@
   font-size: var(--wp-font-size-sm);
 }
 
+.wp-button .wp-spinner-status {
+  color: inherit;
+  font-size: inherit;
+}
+
 .wp-spinner-label {
   color: var(--wp-color-foreground);
 }
@@ -152,7 +183,7 @@
   display: inline-block;
   flex-shrink: 0;
   border: 2px solid var(--wp-color-border);
-  border-top-color: currentColor;
+  border-top-color: var(--wp-spinner-indicator);
   border-radius: var(--wp-radius-full);
   animation: wp-spin var(--wp-spinner-duration) linear infinite;
 }
@@ -879,6 +910,14 @@
 
 .wp-table-cell--end {
   text-align: end;
+}
+
+.wp-table-cell--top {
+  vertical-align: top;
+}
+
+.wp-table-cell--bottom {
+  vertical-align: bottom;
 }
 
 .wp-table-empty {

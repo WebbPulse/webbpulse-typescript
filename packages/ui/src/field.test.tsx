@@ -30,6 +30,30 @@ describe('Field', () => {
     expect(described).toEqual(['Lowercase letters only.', 'Already taken.']);
   });
 
+  it('announces the error as an alert', () => {
+    render(
+      <Field label="Slug" error="Already taken.">
+        {(control) => <Input {...control} />}
+      </Field>
+    );
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toBe('Already taken.');
+    expect(
+      screen
+        .getByRole('textbox', { name: 'Slug' })
+        .getAttribute('aria-describedby')
+    ).toBe(alert.id);
+  });
+
+  it('shows no alert without an error', () => {
+    render(
+      <Field label="Slug" hint="Lowercase letters only.">
+        {(control) => <Input {...control} />}
+      </Field>
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('describes the control by the hint alone when there is no error', () => {
     render(
       <Field label="Slug" hint="Lowercase letters only." error={null}>

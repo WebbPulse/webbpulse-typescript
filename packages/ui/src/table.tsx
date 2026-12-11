@@ -13,6 +13,9 @@ export interface TableSort {
   direction: SortDirection;
 }
 
+/** Where a column's body cells sit vertically. */
+export type TableVerticalAlign = 'top' | 'middle' | 'bottom';
+
 /** A value a sortable column orders its rows by. */
 export type SortValue = string | number;
 
@@ -26,6 +29,14 @@ interface TableColumnBase<Row> {
   cell: (row: Row) => React.ReactNode;
   /** Right-align the column, as for numbers. Defaults to the start edge. */
   align?: 'start' | 'end';
+  /** Where the column's body cells sit vertically. Defaults to `middle`. */
+  verticalAlign?: TableVerticalAlign;
+  /** The column's width, as a CSS length such as `12rem` or `30%`, set on its header cell. */
+  width?: string;
+  /** Extra classes for the column's header cell and every body cell, appended after their own. */
+  className?: string;
+  /** Extra classes for one row's cell in this column, appended after `className`. */
+  cellClassName?: (row: Row) => string | undefined;
 }
 
 /** A column whose header sorts the rows by `sortValue` when activated. */
@@ -110,6 +121,20 @@ function sortRows<Row>(
 }
 
 /**
+ * The modifier class for a column's vertical alignment, or none for the default.
+ *
+ * @param verticalAlign - The column's vertical alignment.
+ * @returns The modifier class, or undefined for `middle`.
+ */
+function verticalAlignClass(
+  verticalAlign: TableVerticalAlign | undefined
+): string | undefined {
+  return verticalAlign === 'top' || verticalAlign === 'bottom'
+    ? `wp-table-cell--${verticalAlign}`
+    : undefined;
+}
+
+/**
  * The sort that activating a column's header leads to: ascending first, then
  * flipping direction on each activation.
  *
@@ -168,8 +193,14 @@ export function Table<Row>({
                   scope="col"
                   className={cn(
                     'wp-table-head',
-                    column.align === 'end' && 'wp-table-cell--end'
+                    column.align === 'end' && 'wp-table-cell--end',
+                    column.className
                   )}
+                  style={
+                    column.width === undefined
+                      ? undefined
+                      : { width: column.width }
+                  }
                   {...(column.sortable === true
                     ? { 'aria-sort': direction ?? 'none' }
                     : {})}
@@ -214,7 +245,10 @@ export function Table<Row>({
                     key={column.key}
                     className={cn(
                       'wp-table-cell',
-                      column.align === 'end' && 'wp-table-cell--end'
+                      column.align === 'end' && 'wp-table-cell--end',
+                      verticalAlignClass(column.verticalAlign),
+                      column.className,
+                      column.cellClassName?.(row)
                     )}
                   >
                     {column.cell(row)}

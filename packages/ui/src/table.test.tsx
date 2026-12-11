@@ -255,4 +255,53 @@ describe('Table', () => {
       'wp-table-wrapper extra'
     );
   });
+
+  it('applies column width, classes, vertical alignment and per-cell classes', () => {
+    const columns: readonly TableColumn<Scope>[] = [
+      {
+        key: 'name',
+        header: 'Name',
+        cell: (row) => row.name,
+        width: '12rem',
+        className: 'name-col',
+        verticalAlign: 'top',
+        cellClassName: (row) => (row.owner === 'sec' ? 'is-sec' : undefined),
+      },
+      {
+        key: 'agents',
+        header: 'Agents',
+        cell: (row) => row.agents,
+        align: 'end',
+        verticalAlign: 'bottom',
+      },
+      {
+        key: 'owner',
+        header: 'Owner',
+        cell: (row) => row.owner,
+        verticalAlign: 'middle',
+      },
+    ];
+    render(
+      <Table
+        label="Scopes"
+        columns={columns}
+        rows={ROWS}
+        rowKey={(row) => row.id}
+      />
+    );
+    const [nameHead, agentsHead] = screen.getAllByRole('columnheader');
+    expect(nameHead?.className).toBe('wp-table-head name-col');
+    expect(nameHead?.style.width).toBe('12rem');
+    expect(agentsHead?.hasAttribute('style')).toBe(false);
+    const [, billing, auth] = screen.getAllByRole('row');
+    const billingCells = within(billing ?? document.body).getAllByRole('cell');
+    expect(billingCells.map((cell) => cell.className)).toEqual([
+      'wp-table-cell wp-table-cell--top name-col',
+      'wp-table-cell wp-table-cell--end wp-table-cell--bottom',
+      'wp-table-cell',
+    ]);
+    expect(
+      within(auth ?? document.body).getAllByRole('cell')[0]?.className
+    ).toBe('wp-table-cell wp-table-cell--top name-col is-sec');
+  });
 });

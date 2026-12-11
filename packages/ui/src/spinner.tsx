@@ -41,7 +41,9 @@ export interface SpinnerProps extends Omit<
 }
 
 /**
- * A loading indicator announced as a polite live status with its label.
+ * A loading indicator announced as a polite live status with its label. The
+ * ring's moving arc takes the `--wp-spinner-indicator` colour, which defaults
+ * to the current text colour.
  *
  * @param props - The spinner's size, label and span attributes.
  * @returns The status element with its ring and label.

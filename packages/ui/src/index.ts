@@ -88,6 +88,7 @@ export {
   type TableColumn,
   type TableProps,
   type TableSort,
+  type TableVerticalAlign,
 } from './table';
 export { Tabs, type TabItem, type TabsProps } from './tabs';
 export {
