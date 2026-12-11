@@ -586,9 +586,11 @@ describe('useBilling', () => {
       usage: [],
     });
     await waitFor(() => {
+      expect(calls.gets).toEqual([url]);
+    });
+    await waitFor(() => {
       expect(screen.getByTestId('plan').textContent).toBe('none');
     });
-    expect(calls.gets).toEqual([url]);
   });
 
   it('surfaces a body that breaks the contract', async () => {
