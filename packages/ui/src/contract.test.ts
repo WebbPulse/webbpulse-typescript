@@ -3,7 +3,12 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { badgeVariants, buttonVariants, spinnerVariants } from './index';
+import {
+  badgeVariants,
+  buttonVariants,
+  inputVariants,
+  spinnerVariants,
+} from './index';
 
 /** The fields of the package manifest this contract reads. */
 interface Manifest {
@@ -149,7 +154,10 @@ describe('theme', () => {
       ...(['sm', 'md', 'lg', 'icon'] as const).map((size) =>
         buttonVariants({ size })
       ),
-      ...(['sm', 'md', 'lg'] as const).map((size) => spinnerVariants({ size })),
+      ...(['xs', 'sm', 'md', 'lg', 'xl'] as const).map((size) =>
+        spinnerVariants({ size })
+      ),
+      inputVariants({ multiline: true }),
       ...(
         [
           'neutral',

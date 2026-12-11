@@ -12,7 +12,15 @@ export {
   type ButtonVariant,
 } from './button';
 export { Checkbox, type CheckboxProps } from './checkbox';
-export { cn, type ClassValue } from './cn';
+export {
+  cn,
+  createCn,
+  type ClassArray,
+  type ClassDictionary,
+  type ClassJoiner,
+  type ClassMerger,
+  type ClassValue,
+} from './cn';
 export {
   Combobox,
   ComboboxList,
@@ -49,16 +57,26 @@ export {
 } from './dialog';
 export { EmptyState, type EmptyStateProps } from './empty-state';
 export { Field, type FieldControlProps, type FieldProps } from './field';
-export { Input, type InputProps } from './input';
+export {
+  Input,
+  inputVariants,
+  Textarea,
+  type InputProps,
+  type TextareaProps,
+} from './input';
 export { LoadError, type LoadErrorProps } from './load-error';
 export {
   Menu,
+  MenuCheckboxItem,
   MenuItem,
   MenuLabel,
   MenuSeparator,
+  MenuSub,
+  type MenuCheckboxItemProps,
   type MenuItemProps,
   type MenuLabelProps,
   type MenuProps,
+  type MenuSubProps,
 } from './menu';
 export {
   OfflineBanner,
@@ -90,7 +108,14 @@ export {
   type TableSort,
   type TableVerticalAlign,
 } from './table';
-export { Tabs, type TabItem, type TabsProps } from './tabs';
+export {
+  Tabs,
+  type TabItem,
+  type TabListItem,
+  type TabsListOnlyProps,
+  type TabsPanelsProps,
+  type TabsProps,
+} from './tabs';
 export {
   ThemeToggle,
   type ThemeToggleMode,

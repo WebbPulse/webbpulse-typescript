@@ -54,8 +54,10 @@ with the button's classes and props merged onto it.
 ## Spinner
 
 A `role="status"` live region named by `label` (default `Loading`). The label is
-visually hidden unless `showLabel` is set. `size` is `sm`, `md` (the default) or
-`lg`. The ring is hidden from assistive technology. Its moving arc takes
+visually hidden unless `showLabel` is set. `size` is `xs`, `sm`, `md` (the
+default), `lg` or `xl`. The ring is hidden from assistive technology, and
+`decorative` renders the ring alone, with no status role or label, for a spinner
+beside text that already says what is loading. Its moving arc takes
 `--wp-spinner-indicator`, the current text colour by default; set it to, say,
 `var(--wp-color-primary)` to colour the ring.
 
@@ -73,7 +75,9 @@ uncontrolled with a `trigger` element (and `defaultOpen`). `title` names the
 dialog and `description` describes it; `hideTitle` keeps the name but hides it
 visually. `size` is `sm`, `md` (the default), `lg` or `xl`. `footer` holds the
 actions, and `DialogClose` wraps one so it closes the dialog. `hideClose` drops
-the corner button and `closeLabel` renames it.
+the corner button and `closeLabel` renames it. `modal={false}` drops the
+overlay and the focus trap and leaves the page behind interactive. Other DOM
+attributes, such as `data-testid` or `id`, go to the panel.
 
 ```tsx
 <Dialog
@@ -103,7 +107,11 @@ disable until it settles, the dialog closes when it resolves and stays open when
 it rejects, so the caller can show its error. `onCancel` runs on Cancel, Escape
 or an outside click. `confirmation` asks the user to type a phrase first; the
 confirm button stays disabled until it matches, ignoring surrounding space and,
-with `ignoreCase`, case.
+with `ignoreCase`, case. `loading` holds it busy from outside, for a caller
+that tracks the action itself: the confirm button shows its spinner, both
+buttons disable and the dialog cannot be dismissed. `loadingLabel` replaces the
+confirm text while busy, `error` shows an alert above the buttons, and
+`data-testid` goes to the panel.
 
 ```tsx
 <ConfirmDialog
@@ -176,10 +184,11 @@ so it is announced when it appears:
 </Field>
 ```
 
-`Input` is a native input. `Select` is Radix Select behind one component:
+`Input` is a native input and `Textarea` a native textarea with the same look,
+both built from `inputVariants` (`multiline` adds the textarea's height). `Select` is Radix Select behind one component:
 `options` (`{ value, label, disabled }`, with non-empty values), `value` or
 `defaultValue`, `onValueChange`, `placeholder`, `name`, `required` and
-`disabled`. `Switch` (`role="switch"`) and `Checkbox` (`role="checkbox"`, with
+`disabled`, and its listbox's `open` with `onOpenChange`, or `defaultOpen`. `Switch` (`role="switch"`) and `Checkbox` (`role="checkbox"`, with
 `indeterminate`) are Radix Switch and Checkbox and take their props:
 `checked` or `defaultChecked`, `onCheckedChange`, `disabled`, `name` and `id`.
 Each works controlled or uncontrolled.
@@ -251,7 +260,9 @@ popover or command palette of an application's own. It takes `selected` and
 label, content, count, disabled }`, plus a required `label` for the tablist. It
 works controlled (`value`, `onValueChange`) or uncontrolled (`defaultValue`,
 which defaults to the first tab). The arrow keys, Home and End move between
-tabs and select as they go, skipping disabled ones.
+tabs and select as they go, skipping disabled ones. With `listOnly` it renders
+the tab list alone, from tabs without `content`, for a filter whose results the
+page renders itself.
 
 ```tsx
 <Tabs
@@ -301,7 +312,10 @@ so an icon-only button still needs its own `aria-label`.
 `Menu` is a dropdown menu on Radix DropdownMenu. It takes a `trigger` element,
 a required `label`, `align` (`start` or `end`) and an optional controlled
 `open` with `onOpenChange`. Its children are `MenuItem` (`onSelect`,
-`disabled`, `destructive`, `textValue`), `MenuLabel` and `MenuSeparator`. The
+`disabled`, `destructive`, `textValue`), `MenuCheckboxItem` (`checked`,
+`onCheckedChange`, `keepOpen` to stay open after a toggle), `MenuSub` (a nested
+menu under a `label` item, opened with hover, a click or the right arrow),
+`MenuLabel` and `MenuSeparator`. The
 trigger opens it with a click, Enter, Space or the down arrow; the arrow keys,
 Home, End and typeahead move through the items; Escape closes it and returns
 focus to the trigger.
@@ -309,6 +323,13 @@ focus to the trigger.
 ```tsx
 <Menu label="Issue actions" trigger={<Button variant="ghost">Actions</Button>}>
   <MenuItem onSelect={rename}>Rename</MenuItem>
+  <MenuCheckboxItem checked={pinned} onCheckedChange={setPinned}>
+    Pinned
+  </MenuCheckboxItem>
+  <MenuSub label="Priority">
+    <MenuItem onSelect={() => setPriority('high')}>High</MenuItem>
+    <MenuItem onSelect={() => setPriority('low')}>Low</MenuItem>
+  </MenuSub>
   <MenuSeparator />
   <MenuItem destructive onSelect={remove}>
     Delete
@@ -369,9 +390,21 @@ to follow `navigator.onLine` through `useBrowserOnline`.
 
 ## cn
 
-`cn(...values)` joins class names with single spaces and drops falsy values. It
-does not merge conflicting Tailwind utilities; a class passed through
-`className` is appended after the component's own classes.
+`cn(...values)` joins class names as clsx does: strings, truthy numbers,
+dictionary keys whose values are truthy (`{ 'is-active': active }`) and nested
+arrays, with falsy values and booleans dropped. It does not merge conflicting
+Tailwind utilities, so the package stays free of a CSS framework dependency; a
+class passed through `className` is appended after the component's own classes.
+
+A product that composes Tailwind classes builds its own merging `cn` from it in
+one line, instead of keeping a local clsx and tailwind-merge helper:
+
+```ts
+import { createCn } from '@webbpulse/ui';
+import { twMerge } from 'tailwind-merge';
+
+export const cn = createCn(twMerge);
+```
 
 ## Theme
 

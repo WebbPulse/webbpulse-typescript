@@ -188,4 +188,42 @@ describe('Dialog', () => {
     expect(dialogVariants({})).toBe('wp-dialog wp-dialog--md');
     expect(dialogVariants({ size: 'sm' })).toBe('wp-dialog wp-dialog--sm');
   });
+  it('passes data-testid and other DOM attributes through to the panel', () => {
+    render(
+      <Dialog
+        defaultOpen
+        title="Details"
+        data-testid="details-dialog"
+        id="details"
+        aria-describedby="outside"
+      />
+    );
+    const dialog = screen.getByTestId('details-dialog');
+    expect(dialog.getAttribute('role')).toBe('dialog');
+    expect(dialog.id).toBe('details');
+    expect(dialog.getAttribute('aria-describedby')).toBe('outside');
+  });
+
+  it('draws no overlay and leaves the page interactive when not modal', async () => {
+    const user = userEvent.setup();
+    const outside = vi.fn();
+    const { baseElement } = render(
+      <>
+        <Button onClick={outside}>Outside</Button>
+        <Dialog defaultOpen modal={false} title="Filters" />
+      </>
+    );
+    expect(screen.getByRole('dialog', { name: 'Filters' })).toBeDefined();
+    expect(baseElement.querySelector('.wp-dialog-overlay')).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Outside' }).closest('[aria-hidden]')
+    ).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Outside' }));
+    expect(outside).toHaveBeenCalledOnce();
+  });
+
+  it('draws an overlay when modal, the default', () => {
+    const { baseElement } = render(<Dialog defaultOpen title="Modal" />);
+    expect(baseElement.querySelector('.wp-dialog-overlay')).not.toBeNull();
+  });
 });
