@@ -4,8 +4,10 @@
  *
  * Shared reads live at module scope, so every client on the page shares one
  * cache and any write from any client empties it. A read is shared only with a
- * request that would have been byte for byte the same: same URL, method,
- * credentials mode and headers, bar the per request correlation headers.
+ * request for the same URL, credentials mode and headers, bar the per request
+ * correlation headers and the conditional ones. A caller whose validators
+ * differ from the shared request's takes its 200, which answers any
+ * validators, and sends its own request only when the answer is a 304.
  */
 
 /** Options for sharing identical GETs, set as `shareReads` on the client. */
@@ -60,9 +62,24 @@ export const DEFAULT_PASS_THROUGH_CODES: readonly string[] = [
   'TOO_MANY_ATTEMPTS',
 ];
 
+/** The headers that make a read conditional, left out of its shared key. */
+const CONDITIONAL_HEADERS: ReadonlySet<string> = new Set([
+  'if-none-match',
+  'if-modified-since',
+]);
+
+/** Names a read for sharing: its key, and the validators it carries. */
+export interface ReadIdentity {
+  /** URL, credentials mode and headers, without the conditional headers. */
+  key: string;
+  /** The conditional headers the request carries, serialised. */
+  validators: string;
+}
+
 /** One read, shared by every caller that asks for it while it is live. */
 interface SharedRead {
   response: Promise<Response>;
+  validators: string;
   controller: AbortController;
   subscribers: number;
   settledAt: number | null;
@@ -149,18 +166,21 @@ function prune(now: number): void {
  * the reuse window; any other answer, or a failure, is forgotten on arrival.
  *
  * @param key - The read's cache key.
+ * @param validators - The conditional headers the request carries.
  * @param freshMs - The reuse window for a successful answer.
  * @param send - Sends the request under the given signal.
  * @returns The registered shared read.
  */
 function startRead(
   key: string,
+  validators: string,
   freshMs: number,
   send: (signal: AbortSignal) => Promise<Response>
 ): SharedRead {
   const controller = new AbortController();
   const read: SharedRead = {
     controller,
+    validators,
     subscribers: 0,
     settledAt: null,
     freshMs,
@@ -266,52 +286,98 @@ function joinRead(
 }
 
 /**
- * Sends a GET through the shared read cache: joins the live read under `key`,
- * or starts one with `send`.
+ * Joins the live read under `key`, or starts one with `send`.
  *
- * @param key - Names the request; see {@link sharedReadKey}.
+ * @param key - The read's cache key.
+ * @param validators - The conditional headers the caller's request carries.
  * @param freshMs - How long a successful answer is reused.
- * @param send - Sends the request under the shared read's own signal.
+ * @param send - Sends the caller's request under the given signal.
+ * @param signal - The caller's signal, which detaches only this caller.
+ * @returns The shared read joined, and a copy of its answer.
+ */
+function joinOrStart(
+  key: string,
+  validators: string,
+  freshMs: number,
+  send: (signal: AbortSignal) => Promise<Response>,
+  signal: AbortSignal
+): { read: SharedRead; response: Promise<Response> } {
+  prune(Date.now());
+  const read = reads.get(key) ?? startRead(key, validators, freshMs, send);
+  return { read, response: joinRead(key, read, signal) };
+}
+
+/**
+ * Sends a GET through the shared read cache: joins the live read for the same
+ * request, or starts one with `send`. A caller joining a read sent with other
+ * validators keeps its 200, and on a 304, which answers only the validators
+ * that were sent, reads again with its own, shared with callers holding the
+ * same ones.
+ *
+ * @param identity - Names the request; see {@link sharedReadKey}.
+ * @param freshMs - How long a successful answer is reused.
+ * @param send - Sends the caller's request under the shared read's signal.
  * @param signal - The caller's signal, which detaches only this caller.
  * @returns A copy of the answer, for this caller alone.
  */
 export function fetchShared(
-  key: string,
+  identity: ReadIdentity,
   freshMs: number,
   send: (signal: AbortSignal) => Promise<Response>,
   signal: AbortSignal
 ): Promise<Response> {
-  prune(Date.now());
-  const read = reads.get(key) ?? startRead(key, freshMs, send);
-  return joinRead(key, read, signal);
+  const { key, validators } = identity;
+  const joined = joinOrStart(key, validators, freshMs, send, signal);
+  if (joined.read.validators === validators) {
+    return joined.response;
+  }
+  return joined.response.then((response) =>
+    response.status === 304
+      ? joinOrStart(
+          JSON.stringify([key, validators]),
+          validators,
+          freshMs,
+          send,
+          signal
+        ).response
+      : response
+  );
 }
 
 /**
  * Names a read by everything the API answers on: URL, credentials mode and
  * headers, minus the ones that differ per request without changing the
- * answer. An `Authorization` or `If-None-Match` header keeps one caller's
- * answer from reaching a caller without it.
+ * answer. An `Authorization` header keeps one caller's answer from reaching a
+ * caller without it. The conditional headers are kept apart as validators, so
+ * callers holding different ETags for one URL still share a read.
  *
  * @param url - The absolute request URL.
  * @param credentials - The request's credentials mode.
  * @param headers - The request headers.
  * @param ignored - Lower case header names left out of the key.
- * @returns The cache key.
+ * @returns The read's key and validators.
  */
 export function sharedReadKey(
   url: string,
   credentials: RequestCredentials,
   headers: Headers,
   ignored: ReadonlySet<string>
-): string {
+): ReadIdentity {
   const parts: string[] = [];
+  const validators: string[] = [];
   headers.forEach((value, name) => {
-    if (!ignored.has(name)) {
+    if (CONDITIONAL_HEADERS.has(name)) {
+      validators.push(`${name}:${value}`);
+    } else if (!ignored.has(name)) {
       parts.push(`${name}:${value}`);
     }
   });
   parts.sort();
-  return JSON.stringify([url, credentials, parts]);
+  validators.sort();
+  return {
+    key: JSON.stringify([url, credentials, parts]),
+    validators: JSON.stringify(validators),
+  };
 }
 
 /**
