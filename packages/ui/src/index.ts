@@ -14,6 +14,18 @@ export {
 export { Checkbox, type CheckboxProps } from './checkbox';
 export { cn, type ClassValue } from './cn';
 export {
+  Combobox,
+  ComboboxList,
+  matchComboboxOption,
+  type ComboboxFilter,
+  type ComboboxListProps,
+  type ComboboxLoader,
+  type ComboboxMultipleProps,
+  type ComboboxOption,
+  type ComboboxProps,
+  type ComboboxSingleProps,
+} from './combobox';
+export {
   CopyButton,
   useCopy,
   type CopyButtonProps,

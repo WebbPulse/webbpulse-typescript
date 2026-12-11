@@ -2,7 +2,7 @@
 
 Accessible React primitives for WebbPulse applications: `Button`, `Spinner`,
 `Badge`, `Dialog`, `ConfirmDialog`, `Table`, `Switch`, `Checkbox`, `Field`,
-`Input`, `Select`, `Tabs`, `ToastProvider` with `useToast`, `Tooltip`,
+`Input`, `Select`, `Combobox` with `ComboboxList`, `Tabs`, `ToastProvider` with `useToast`, `Tooltip`,
 `Menu`, `ThemeToggle`, `CopyButton` with `useCopy`, `Skeleton`, `EmptyState`,
 `LoadError` and `OfflineBanner`, a `cn` class name helper, and a theme of CSS variables. The components
 emit plain `wp-*` class names that `styles.css` styles from the variables alone,
@@ -171,6 +171,67 @@ wire them together through a render function:
 `indeterminate`) are Radix Switch and Checkbox and take their props:
 `checked` or `defaultChecked`, `onCheckedChange`, `disabled`, `name` and `id`.
 Each works controlled or uncontrolled.
+
+## Combobox and ComboboxList
+
+`Combobox` is a searchable select on Radix Popover. Its trigger is a button
+that opens a popover holding a search field and a listbox in the ARIA combobox
+pattern: the field is `role="combobox"`, owns the `role="listbox"` through
+`aria-controls`, and marks the active option with `aria-activedescendant`
+while focus stays in the field. Typing filters; the up and down arrows move,
+wrapping and skipping disabled options; Home and End jump; Enter picks; Escape
+closes and returns focus to the trigger.
+
+It chooses one value (`value` or `defaultValue` as a string or `null`,
+`onValueChange`, and `clearable` to let a second pick clear it) or, with
+`multiple`, several (`value` or `defaultValue` as a list; picking toggles and
+the popover stays open). `open`, `defaultOpen` and `onOpenChange` control the
+popover. `name` renders a hidden input per chosen value for form submission,
+and the trigger takes `id`, `aria-describedby`, `aria-invalid` and
+`aria-required` from a `Field`.
+
+Options are `{ value, label }` plus optional `icon`, `detail`, `group`,
+`keywords`, `shortcut`, `disabled`, `indent` and `exclusive`. The default
+filter, `matchComboboxOption`, matches the label, detail, group and keywords
+without regard to case; pass `filter` to replace it, or `false` to keep every
+option. `onCreate` adds a create row for text that matches no label.
+
+```tsx
+<Field label="Category">
+  {(control) => (
+    <Combobox
+      {...control}
+      label="Category"
+      options={categories}
+      value={categoryId}
+      onValueChange={setCategoryId}
+      placeholder="Pick a category"
+    />
+  )}
+</Field>
+```
+
+For options read from a server, pass `loadOptions(query, signal)` instead of
+filtering client side. It runs when the popover opens and again `loadDelay`
+milliseconds (200 by default) after typing stops; the previous request's
+`signal` is aborted. A rejection shows `errorMessage`. `options` given
+alongside it name the initially chosen values.
+
+```tsx
+<Combobox
+  label="Manufacturer"
+  loadOptions={(query, signal) => searchManufacturers(query, { signal })}
+  onCreate={createManufacturer}
+  value={manufacturerId}
+  onValueChange={setManufacturerId}
+/>
+```
+
+`ComboboxList` is the search field and listbox alone, for a picker inside a
+popover or command palette of an application's own. It takes `selected` and
+`onSelect` rather than a value, and adds `onSelectOnly` (an Alt pick),
+`leadOption` (an option read from the search text, such as a typed date),
+`onQueryChange`, `loading`, `error` and `footer`.
 
 ## Tabs
 
@@ -367,4 +428,4 @@ vendoring fails CI here rather than in the copy.
 ## Radix
 
 The components use `@radix-ui/react-slot`, `-dialog`, `-select`, `-switch`,
-`-checkbox`, `-tabs`, `-toast`, `-tooltip` and `-dropdown-menu`.
+`-checkbox`, `-tabs`, `-toast`, `-tooltip`, `-dropdown-menu` and `-popover`.
