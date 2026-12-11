@@ -14,7 +14,10 @@ import { AuthProvider, type AnyAuthClient } from './react.js';
 import {
   RequireAuth,
   RequireGuest,
+  identityHandOff,
   resolveReturnPath,
+  useIdentityHandOff,
+  type IdentityHandOffOptions,
   useRequireAuth,
   useRequireGuest,
   type GuardDecision,
@@ -477,5 +480,129 @@ describe('resolveReturnPath', () => {
       '/home'
     );
     expect(resolveReturnPath(null, null, '/home', '/login')).toBe('/home');
+  });
+});
+
+describe('identityHandOff', () => {
+  const OPTIONS: IdentityHandOffOptions = {
+    handOffPaths: [AUTHORIZE_PATH, DEVICE_PATH],
+    identityOrigin: IDENTITY_ORIGIN,
+    pageOrigin: PAGE_ORIGIN,
+  };
+
+  /** A sign-in query string carrying `returnTo` and any extra parameters. */
+  function query(returnTo: string, extra: Record<string, string> = {}): string {
+    return `?${new URLSearchParams({ returnTo, ...extra }).toString()}`;
+  }
+
+  it('reads an allowed hand-off with its query', () => {
+    const url = `${IDENTITY_ORIGIN}${DEVICE_PATH}?user_code=XY`;
+    expect(identityHandOff(query(url), OPTIONS)).toEqual({
+      returnTo: url,
+      reauthenticate: false,
+    });
+  });
+
+  it('reads a search without its leading ?', () => {
+    const url = `${IDENTITY_ORIGIN}${AUTHORIZE_PATH}?client_id=c`;
+    expect(identityHandOff(query(url).slice(1), OPTIONS)?.returnTo).toBe(url);
+  });
+
+  it('flags prompt=login as a fresh sign-in', () => {
+    const url = `${IDENTITY_ORIGIN}${AUTHORIZE_PATH}?client_id=c`;
+    expect(identityHandOff(query(url, { prompt: 'login' }), OPTIONS)).toEqual({
+      returnTo: url,
+      reauthenticate: true,
+    });
+  });
+
+  it('ignores any other prompt', () => {
+    const url = `${IDENTITY_ORIGIN}${AUTHORIZE_PATH}`;
+    expect(
+      identityHandOff(query(url, { prompt: 'consent' }), OPTIONS)
+        ?.reauthenticate
+    ).toBe(false);
+  });
+
+  it('honours the page origin when the identity origin is empty', () => {
+    const url = `${PAGE_ORIGIN}${DEVICE_PATH}`;
+    expect(
+      identityHandOff(query(url), { ...OPTIONS, identityOrigin: '' })
+    ).toEqual({ returnTo: url, reauthenticate: false });
+  });
+
+  it.each([
+    ['an off-origin URL', `https://evil.example.test${DEVICE_PATH}`],
+    ['the page origin', `${PAGE_ORIGIN}${DEVICE_PATH}`],
+    ['another identity path', `${IDENTITY_ORIGIN}/api/auth/logout`],
+    ['a path prefix', `${IDENTITY_ORIGIN}${DEVICE_PATH}/extra`],
+    ['credentials', `https://user:pw@id.example.test${DEVICE_PATH}`],
+    ['a fragment', `${IDENTITY_ORIGIN}${DEVICE_PATH}#x`],
+    ['a relative path', DEVICE_PATH],
+    ['a javascript: URL', 'javascript:alert(1)'],
+  ])('refuses %s', (_label, url) => {
+    expect(identityHandOff(query(url, { prompt: 'login' }), OPTIONS)).toBe(
+      null
+    );
+  });
+
+  it('answers null without a returnTo or any allowed path', () => {
+    const url = `${IDENTITY_ORIGIN}${DEVICE_PATH}`;
+    expect(identityHandOff('?prompt=login', OPTIONS)).toBe(null);
+    expect(
+      identityHandOff(query(url), {
+        identityOrigin: IDENTITY_ORIGIN,
+        pageOrigin: PAGE_ORIGIN,
+      })
+    ).toBe(null);
+  });
+
+  it('useIdentityHandOff reads the current URL', () => {
+    const url = `${IDENTITY_ORIGIN}${DEVICE_PATH}?user_code=XY`;
+
+    /** Prints the hand-off as JSON. */
+    function Probe(): ReactNode {
+      return (
+        <span data-testid="handoff">
+          {JSON.stringify(useIdentityHandOff(OPTIONS))}
+        </span>
+      );
+    }
+
+    render(
+      <MemoryRouter
+        initialEntries={[`/login${query(url, { prompt: 'login' })}`]}
+      >
+        <Probe />
+      </MemoryRouter>
+    );
+    expect(JSON.parse(screen.getByTestId('handoff').textContent ?? '')).toEqual(
+      { returnTo: url, reauthenticate: true }
+    );
+  });
+
+  it('useIdentityHandOff keeps one object across renders', () => {
+    const url = `${IDENTITY_ORIGIN}${DEVICE_PATH}`;
+    const seen: unknown[] = [];
+
+    /** Records each render's hand-off. */
+    function Probe({ tick }: { tick: number }): ReactNode {
+      seen.push(useIdentityHandOff(OPTIONS));
+      return <span>{tick}</span>;
+    }
+
+    const { rerender } = render(
+      <MemoryRouter initialEntries={[`/login${query(url)}`]}>
+        <Probe tick={1} />
+      </MemoryRouter>
+    );
+    rerender(
+      <MemoryRouter initialEntries={[`/login${query(url)}`]}>
+        <Probe tick={2} />
+      </MemoryRouter>
+    );
+    expect(seen).toHaveLength(2);
+    expect(seen[0]).not.toBe(null);
+    expect(seen[1]).toBe(seen[0]);
   });
 });

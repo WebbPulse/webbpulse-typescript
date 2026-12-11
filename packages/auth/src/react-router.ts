@@ -8,6 +8,7 @@
 import {
   createElement,
   useEffect,
+  useMemo,
   useRef,
   type ReactElement,
   type ReactNode,
@@ -197,6 +198,84 @@ export function useRequireAuth(options: RequireAuthOptions): GuardDecision {
   return { kind: 'render' };
 }
 
+/** What an identity hand-off on a sign-in URL asks for. */
+export interface IdentityHandOff {
+  /** The identity route to send the browser back to once signed in. */
+  returnTo: string;
+  /** Whether `prompt=login` asks for a fresh sign-in over a live session. */
+  reauthenticate: boolean;
+}
+
+/** Options for {@link identityHandOff} and {@link useIdentityHandOff}. */
+export type IdentityHandOffOptions = Pick<
+  RequireGuestOptions,
+  'handOffPaths' | 'identityOrigin' | 'pageOrigin'
+>;
+
+/**
+ * The identity hand-off a sign-in URL carries, or null.
+ *
+ * An identity route, such as the MCP authorize endpoint or the device approval
+ * page, sends a browser to sign in with `?returnTo=` naming itself, and with
+ * `prompt=login` when it needs a fresh sign-in. The return is honoured only
+ * when {@link identityReturnUrl} accepts it for one of `handOffPaths`, so the
+ * parameter cannot bounce a visitor to any other page or site.
+ *
+ * @param search - The sign-in page's query string, with or without its `?`.
+ * @param options - The allowed identity paths and origins.
+ * @returns The hand-off, or null when the URL carries no acceptable one.
+ */
+export function identityHandOff(
+  search: string,
+  options: IdentityHandOffOptions
+): IdentityHandOff | null {
+  const params = new URLSearchParams(search);
+  const value = params.get(RETURN_TO_PARAM);
+  for (const path of options.handOffPaths ?? []) {
+    const returnTo = identityReturnUrl(value, {
+      identityOrigin: options.identityOrigin,
+      path,
+      ...(options.pageOrigin === undefined
+        ? {}
+        : { pageOrigin: options.pageOrigin }),
+    });
+    if (returnTo !== null) {
+      return {
+        returnTo,
+        reauthenticate: params.get('prompt') === FRESH_LOGIN_PROMPT,
+      };
+    }
+  }
+  return null;
+}
+
+/**
+ * The identity hand-off in the current URL, or null. The sign-in page calls it
+ * so that, after a fresh sign-in `prompt=login` asked for, it can send the
+ * browser back to `returnTo` itself, since {@link RequireGuest} keeps the form
+ * up for that request. Memoised on the query string and the options, so pass
+ * a stable `handOffPaths` array and effects keyed on the result run once per
+ * hand-off.
+ *
+ * @param options - The allowed identity paths and origins.
+ * @returns The hand-off, or null.
+ */
+export function useIdentityHandOff(
+  options: IdentityHandOffOptions
+): IdentityHandOff | null {
+  const { search } = useLocation();
+  const { handOffPaths, identityOrigin, pageOrigin } = options;
+  return useMemo(
+    () =>
+      identityHandOff(search, {
+        identityOrigin,
+        ...(handOffPaths === undefined ? {} : { handOffPaths }),
+        ...(pageOrigin === undefined ? {} : { pageOrigin }),
+      }),
+    [search, handOffPaths, identityOrigin, pageOrigin]
+  );
+}
+
 /**
  * Decides a signed-out route, such as the sign-in page: `loading` until the
  * session first settles, `render` for a visitor with no session or with a
@@ -223,22 +302,13 @@ export function useRequireGuest(options: RequireGuestOptions): GuardDecision {
   if (!isAuthenticated || isBusy) {
     return { kind: 'render' };
   }
-  const params = new URLSearchParams(location.search);
-  const returnTo = params.get(RETURN_TO_PARAM);
-  for (const path of options.handOffPaths ?? []) {
-    const url = identityReturnUrl(returnTo, {
-      identityOrigin: options.identityOrigin,
-      path,
-      ...(options.pageOrigin === undefined
-        ? {}
-        : { pageOrigin: options.pageOrigin }),
-    });
-    if (url !== null) {
-      return params.get('prompt') === FRESH_LOGIN_PROMPT
-        ? { kind: 'render' }
-        : { kind: 'handoff', url };
-    }
+  const handOff = identityHandOff(location.search, options);
+  if (handOff !== null) {
+    return handOff.reauthenticate
+      ? { kind: 'render' }
+      : { kind: 'handoff', url: handOff.returnTo };
   }
+  const returnTo = new URLSearchParams(location.search).get(RETURN_TO_PARAM);
   return {
     kind: 'redirect',
     to: resolveReturnPath(
