@@ -74,3 +74,16 @@ describe('joinUrl', () => {
     );
   });
 });
+
+describe('joinUrl trailing slashes', () => {
+  it('strips every trailing slash from the base', () => {
+    expect(joinUrl('https://api.example.com///', 'users')).toBe(
+      'https://api.example.com/users'
+    );
+  });
+
+  it('returns quickly on a base with a long run of slashes not at its end', () => {
+    const base = `https://api.example.com${'/'.repeat(200_000)}x`;
+    expect(joinUrl(base, 'users')).toBe(`${base}/users`);
+  });
+});

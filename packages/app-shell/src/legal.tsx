@@ -161,12 +161,32 @@ const ContactEmailContext = createContext<string | undefined>(undefined);
  * @returns The anchor id, such as `1-who-runs-it` for `1. Who runs it`.
  */
 export function legalSectionId(heading: string): string {
-  return heading
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
+  return trimHyphens(
+    heading
+      .normalize('NFKD')
+      .replace(/[̀-ͯ]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+  );
+}
+
+/**
+ * Removes every leading and trailing hyphen. It walks in from both ends
+ * instead of using a regular expression, so it runs in linear time.
+ *
+ * @param value - The string to trim.
+ * @returns The string without hyphens at either end.
+ */
+function trimHyphens(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value[start] === '-') {
+    start += 1;
+  }
+  while (end > start && value[end - 1] === '-') {
+    end -= 1;
+  }
+  return value.slice(start, end);
 }
 
 /**

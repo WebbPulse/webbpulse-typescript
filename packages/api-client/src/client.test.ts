@@ -618,3 +618,21 @@ describe('conditional requests', () => {
     );
   });
 });
+
+describe('ApiClient baseUrl trailing slashes', () => {
+  it('strips every trailing slash from the base URL', () => {
+    const fetchImpl: typeof globalThis.fetch = () =>
+      Promise.resolve(new Response(null, { status: 204 }));
+    expect(
+      new ApiClient({ baseUrl: 'https://api.example.com///', fetch: fetchImpl })
+        .baseUrl
+    ).toBe('https://api.example.com');
+  });
+
+  it('returns quickly on a base URL with a long run of slashes not at its end', () => {
+    const fetchImpl: typeof globalThis.fetch = () =>
+      Promise.resolve(new Response(null, { status: 204 }));
+    const baseUrl = `https://api.example.com${'/'.repeat(200_000)}x`;
+    expect(new ApiClient({ baseUrl, fetch: fetchImpl }).baseUrl).toBe(baseUrl);
+  });
+});
