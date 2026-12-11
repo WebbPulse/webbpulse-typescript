@@ -77,7 +77,18 @@ falls back to `providerLabel` when the server sent no name.
 `providerLabel` takes the two baseline ids from `GOOGLE_PROVIDER` and
 `GITHUB_PROVIDER` in `@webbpulse/auth` rather than restating the strings, so the
 label table and the provider constants cannot drift apart. That is the whole
-reason this package depends on `@webbpulse/auth`.
+reason this package needs `@webbpulse/auth`.
+
+`@webbpulse/auth` is a peer dependency, accepted from 0.37.0 up to the next
+major, so install it alongside this package:
+
+```bash
+npm install @webbpulse/discovery @webbpulse/auth
+```
+
+A peer keeps one copy of auth in the app. As a regular dependency, an auth
+minor release outside discovery's caret range made npm nest a second copy, with
+its own `AuthClient` class and React context, under discovery.
 
 ## React
 
