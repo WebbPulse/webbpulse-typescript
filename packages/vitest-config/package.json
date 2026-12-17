@@ -43,6 +43,11 @@
       "@webbpulse/source": "./src/jsdom.ts",
       "types": "./dist/jsdom.d.ts",
       "import": "./dist/jsdom.js"
+    },
+    "./pending": {
+      "@webbpulse/source": "./src/pending.ts",
+      "types": "./dist/pending.d.ts",
+      "import": "./dist/pending.js"
     }
   },
   "scripts": {
