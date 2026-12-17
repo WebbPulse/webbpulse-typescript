@@ -68,7 +68,13 @@ export {
   type EmptyStateProps,
   type EmptyStateSize,
 } from './empty-state';
-export { Field, type FieldControlProps, type FieldProps } from './field';
+export {
+  Field,
+  InlineField,
+  type FieldControlProps,
+  type FieldProps,
+  type InlineFieldProps,
+} from './field';
 export {
   Input,
   inputVariants,

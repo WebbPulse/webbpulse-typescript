@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { Field, Input, Switch } from './index';
+import { Checkbox, Field, InlineField, Input, Switch } from './index';
 
 afterEach(cleanup);
 
@@ -74,10 +74,28 @@ describe('Field', () => {
         {(control) => <Input type="email" {...control} />}
       </Field>
     );
-    const input = screen.getByRole('textbox', { name: /Email/ });
+    const input = screen.getByRole('textbox', { name: 'Email' });
     expect(input.id).toBe('email');
     expect(input.getAttribute('aria-required')).toBe('true');
     expect(input.parentElement?.className).toBe('wp-field extra');
+  });
+
+  it('keeps the required asterisk out of the accessible name and the label text', () => {
+    render(
+      <Field label="Name" required>
+        {(control) => <Input {...control} />}
+      </Field>
+    );
+    const input = screen.getByRole('textbox', { name: 'Name' });
+    expect(screen.getByLabelText('Name')).toBe(input);
+    expect(input.getAttribute('aria-required')).toBe('true');
+    expect(screen.getByText('*').getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it("renders the label as the wrapper's first child when not required", () => {
+    render(<Field label="Name">{(control) => <Input {...control} />}</Field>);
+    expect(screen.getByText('Name').parentElement?.className).toBe('wp-field');
+    expect(screen.queryByText('*')).toBeNull();
   });
 
   it('labels a Switch so clicking the label toggles it', async () => {
@@ -91,6 +109,84 @@ describe('Field', () => {
         .getByRole('switch', { name: 'Enabled' })
         .getAttribute('aria-checked')
     ).toBe('true');
+  });
+});
+
+describe('InlineField', () => {
+  it('names a Checkbox by its label and toggles it when the label is clicked', async () => {
+    const user = userEvent.setup();
+    render(
+      <InlineField label="Accept terms">
+        {(control) => <Checkbox {...control} />}
+      </InlineField>
+    );
+    const checkbox = screen.getByRole('checkbox', { name: 'Accept terms' });
+    expect(screen.getByLabelText('Accept terms')).toBe(checkbox);
+    await user.click(screen.getByText('Accept terms'));
+    expect(checkbox.getAttribute('aria-checked')).toBe('true');
+    await user.click(screen.getByText('Accept terms'));
+    expect(checkbox.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('puts the control and its label on one row', () => {
+    render(
+      <InlineField label="Notify me" className="extra">
+        {(control) => <Switch {...control} />}
+      </InlineField>
+    );
+    const control = screen.getByRole('switch', { name: 'Notify me' });
+    const row = control.parentElement;
+    expect(row?.className).toBe('wp-inline-field-row');
+    expect(row?.parentElement?.className).toBe('wp-field extra');
+    expect(screen.getByText('Notify me').parentElement).toBe(row);
+  });
+
+  it('toggles a Switch when its label is clicked', async () => {
+    const user = userEvent.setup();
+    render(
+      <InlineField label="Notify me">
+        {(control) => <Switch {...control} />}
+      </InlineField>
+    );
+    await user.click(screen.getByText('Notify me'));
+    expect(
+      screen
+        .getByRole('switch', { name: 'Notify me' })
+        .getAttribute('aria-checked')
+    ).toBe('true');
+  });
+
+  it('marks a required control without the asterisk in its name', () => {
+    render(
+      <InlineField label="Accept terms" required id="terms">
+        {(control) => <Checkbox {...control} />}
+      </InlineField>
+    );
+    const checkbox = screen.getByRole('checkbox', { name: 'Accept terms' });
+    expect(checkbox.id).toBe('terms');
+    expect(checkbox.getAttribute('aria-required')).toBe('true');
+    expect(screen.getByLabelText('Accept terms')).toBe(checkbox);
+    expect(screen.getByText('*').getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('describes the control by its hint and error and marks it invalid', () => {
+    render(
+      <InlineField
+        label="Accept terms"
+        hint="Required to continue."
+        error="Tick to continue."
+      >
+        {(control) => <Checkbox {...control} />}
+      </InlineField>
+    );
+    const checkbox = screen.getByRole('checkbox', { name: 'Accept terms' });
+    expect(checkbox.getAttribute('aria-invalid')).toBe('true');
+    expect(checkbox.hasAttribute('aria-required')).toBe(false);
+    const described = (checkbox.getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent);
+    expect(described).toEqual(['Required to continue.', 'Tick to continue.']);
+    expect(screen.getByRole('alert').textContent).toBe('Tick to continue.');
   });
 });
 
