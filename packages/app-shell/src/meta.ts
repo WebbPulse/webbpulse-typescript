@@ -98,13 +98,25 @@ interface HeadSnapshot {
 }
 
 /**
+ * Removes trailing slashes, in linear time on any input.
+ *
+ * @param value - The path or origin.
+ * @returns The value without trailing slashes, possibly empty.
+ */
+function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) end -= 1;
+  return value.slice(0, end);
+}
+
+/**
  * Removes trailing slashes from a URL path, keeping a bare root.
  *
  * @param path - The path.
  * @returns The path without trailing slashes, or `/`.
  */
 function trimTrailingSlashes(path: string): string {
-  const trimmed = path.replace(/\/+$/, '');
+  const trimmed = stripTrailingSlashes(path);
   return trimmed === '' ? '/' : trimmed;
 }
 
@@ -190,7 +202,7 @@ function writeTag(tag: HeadTag, value: string | null): void {
  * @returns The hook, the sink context and the helpers.
  */
 export function createDocumentMeta(site: DocumentMetaSite): DocumentMetaKit {
-  const origin = site.origin.replace(/\/+$/, '');
+  const origin = stripTrailingSlashes(site.origin);
   const restore = site.restoreOnUnmount ?? false;
   const usePathname = site.usePathname;
   const DocumentMetaSink = createContext<MetaSink | null>(null);
