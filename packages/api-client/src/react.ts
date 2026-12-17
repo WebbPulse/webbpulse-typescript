@@ -2776,6 +2776,7 @@ export {
   useAllPages,
   usePagedList,
   type AllPagesOptions,
+  type AllPagesReasonOptions,
   type AllPagesResult,
   type CursorPage,
   type FullFetchReason,
