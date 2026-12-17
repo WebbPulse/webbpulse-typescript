@@ -209,6 +209,74 @@ stub, so spy on the ones the component calls. `client.moveTo({ user })` and
 `act` once a tree is mounted. `stubAuthState(session)` gives the full
 `AuthState` for a hook or reducer test.
 
+### Driving a real client through a stubbed `fetch`
+
+When the test should exercise the client's own state machine (a refresh that
+fails, a passkey ceremony, the exact request a flow sends), build a real
+client over a stubbed `fetch` instead. The helpers are runner agnostic too:
+spies record their calls in plain arrays rather than returning a runner's mock.
+
+```tsx
+import {
+  createAuthWrapper,
+  mockFetch,
+  signedInAuthClient,
+  stubAuthClient,
+  stubAuthenticator,
+  unauthorizedResponse,
+} from '@webbpulse/auth/testing';
+
+const api = mockFetch({
+  'POST /api/auth/refresh': { body: { access_token: 't', expires_in: 600 } },
+  'GET /api/things': (request) => ({ body: { q: request.query.get('q') } }),
+});
+const client = stubAuthClient<User>({ fetch: api.fetch, user });
+render(<Page />, {
+  wrapper: createAuthWrapper(client, { initializeOnMount: true }),
+});
+expect(api.requests.map((r) => `${r.method} ${r.path}`)).toContain(
+  'POST /api/auth/refresh'
+);
+
+const signedOut = stubAuthClient<User>({
+  fetch: () => Promise.resolve(unauthorizedResponse()),
+});
+const signedIn = signedInAuthClient(user);
+const authenticator = stubAuthenticator('cred-1');
+const withPasskeys = stubAuthClient<User>({
+  fetch: api.fetch,
+  webAuthn: authenticator,
+});
+```
+
+- `stubAuthClient(options)` is `createAuthClient` with retries and the
+  proactive refresh timer off, `baseUrl` `https://api.test`
+  (`STUB_API_BASE_URL`), and `loadUser` answering `options.user`. Every other
+  client option passes through. Without a `fetch` every request answers 401,
+  so the client settles anonymous.
+- `signedInAuthClient(user)` answers every request with a live token
+  (`STUB_ACCESS_TOKEN`), so it reports `user` once initialized.
+- The client starts unsettled: wrap it with
+  `createAuthWrapper(client, { initializeOnMount: true })`, or
+  `await client.initialize()` before rendering.
+- `mockFetch(routes, options)` serves a route table keyed
+  `"<METHOD> <path>"`. A route answers with `{ status, body }`, a `Response`,
+  or a function of the recorded request. `requests` holds every request
+  (method, url, path, query, parsed body, headers) in order and `unrouted` the
+  ones no route matched; `route(key, response)` adds or replaces a route
+  mid-test. An unknown route answers a 404 envelope naming it, or rejects with
+  `{ unrouted: 'reject' }`.
+- `stubAuthenticator(credentialId)` stands in for `navigator.credentials`,
+  answering every ceremony with one credential and recording the options of
+  each call in `createCalls` and `getCalls`.
+- `jsonResponse(body, status)`, `tokenResponse(token, expiresIn)`,
+  `unauthorizedResponse(message)` and `errorResponse(status, message)` build
+  the responses the identity service sends.
+
+There is deliberately no `renderWithAuth`: compose `createAuthWrapper` with
+your runner's `render` and your router's `MemoryRouter`, so this entry stays
+free of any test runner, testing library or router.
+
 A hand-written object stub still works for the untyped hooks: `AuthProvider`
 calls `initialize` on mount and `useAuthState` calls `getState` and
 `subscribe`, so those three are the floor, and every other method is bound on
@@ -1237,7 +1305,13 @@ deprecated `SessionProvider`, `createSessionContext`, `useSession`,
 
 `createStubAuthClient`, `createAuthWrapper`, `stubAuthState`, `StubAuthClient`
 and `STUB_ACCESS_TOKEN`, with `StubAuthSession`, `AuthWrapper` and
-`AuthWrapperOptions`.
+`AuthWrapperOptions`. The fetch-driven helpers: `stubAuthClient`,
+`signedInAuthClient`, `stubAuthenticator`, `mockFetch`, `jsonResponse`,
+`tokenResponse`, `unauthorizedResponse`, `errorResponse`, `STUB_API_BASE_URL`
+and `STUB_REQUEST_ID`, with `StubAuthClientOptions`, `StubAuthenticator`,
+`MockFetch`, `MockFetchOptions`, `RecordedRequest`, `RouteAnswer`,
+`RouteResponse`, `RouteTable`, `RouteKey`, `HttpMethod` and
+`UnroutedBehavior`.
 
 `@webbpulse/auth/panels`
 

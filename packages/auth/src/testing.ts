@@ -10,15 +10,38 @@
 import { createElement, type ReactNode } from 'react';
 import { AuthClient, type AuthState } from './auth-client.js';
 import { AuthProvider, type AuthProviderProps } from './react.js';
+import { STUB_ACCESS_TOKEN } from './testing-fetch.js';
+
+export {
+  STUB_ACCESS_TOKEN,
+  STUB_API_BASE_URL,
+  STUB_REQUEST_ID,
+  errorResponse,
+  jsonResponse,
+  mockFetch,
+  signedInAuthClient,
+  stubAuthClient,
+  stubAuthenticator,
+  tokenResponse,
+  unauthorizedResponse,
+  type HttpMethod,
+  type MockFetch,
+  type MockFetchOptions,
+  type RecordedRequest,
+  type RouteAnswer,
+  type RouteKey,
+  type RouteResponse,
+  type RouteTable,
+  type StubAuthClientOptions,
+  type StubAuthenticator,
+  type UnroutedBehavior,
+} from './testing-fetch.js';
 
 /**
  * The session a stub client starts in: a signed-in user, signed out, or a
  * session still being restored, which every guard answers with its fallback.
  */
 export type StubAuthSession<TUser> = { user: TUser } | 'signed-out' | 'loading';
-
-/** The access token a signed-in stub client hands out. */
-export const STUB_ACCESS_TOKEN = 'stub-access-token';
 
 const STUB_BASE_URL = 'https://auth-stub.invalid';
 
@@ -217,19 +240,26 @@ export interface AuthWrapperOptions<TUser> {
    * `createAuthContext`. Defaults to the untyped {@link AuthProvider}.
    */
   provider?: (props: AuthProviderProps<TUser>) => ReactNode;
+  /**
+   * Whether the provider restores the session on mount. Defaults to false,
+   * which suits {@link createStubAuthClient}; pass true for a fetch-driven
+   * client from {@link stubAuthClient} so its stubbed refresh settles it.
+   */
+  initializeOnMount?: boolean;
 }
 
 /** A component that renders its children beneath an auth provider. */
 export type AuthWrapper = (props: { children?: ReactNode }) => ReactNode;
 
 /**
- * Creates a wrapper component that puts a client in an auth provider without
- * the silent refresh on mount, for a test renderer's `wrapper` option or to
+ * Creates a wrapper component that puts a client in an auth provider, without
+ * the silent refresh on mount unless asked, for a test renderer's `wrapper` option or to
  * wrap a tree by hand.
  *
  * @param client - The client to provide, usually from
  *   {@link createStubAuthClient}.
- * @param options - The provider to render.
+ * @param options - The provider to render, and whether it initializes on
+ *   mount.
  * @returns The wrapper component.
  */
 export function createAuthWrapper<TUser>(
@@ -237,10 +267,11 @@ export function createAuthWrapper<TUser>(
   options: AuthWrapperOptions<TUser> = {}
 ): AuthWrapper {
   const Provider = options.provider ?? AuthProvider;
+  const initializeOnMount = options.initializeOnMount ?? false;
   return function AuthTestWrapper({ children }): ReactNode {
     return createElement(Provider, {
       client,
-      initializeOnMount: false,
+      initializeOnMount,
       children,
     });
   };

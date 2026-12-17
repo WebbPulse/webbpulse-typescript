@@ -5,6 +5,11 @@ import { describe, expect, it, vi, type Mock } from 'vitest';
 import { createAuthClient, type AuthClient } from './auth-client.js';
 import { AuthSessionEndedError } from './errors.js';
 import { useSessionEnded, createAuthContext } from './react.js';
+import {
+  errorResponse,
+  tokenResponse,
+  unauthorizedResponse,
+} from './testing.js';
 
 interface User {
   id: string;
@@ -15,39 +20,8 @@ const typed = createAuthContext<User>();
 
 const ALICE: User = { id: 'u_1', email: 'alice@example.test' };
 
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json' },
-  });
-}
-
-function tokenResponse(token = 'a1'): Response {
-  return jsonResponse({ access_token: token, expires_in: 600 });
-}
-
-function unauthorizedResponse(): Response {
-  return jsonResponse(
-    {
-      success: false,
-      status: 401,
-      message: 'Session expired.',
-      request_id: 'r',
-    },
-    401
-  );
-}
-
 function serverErrorResponse(): Response {
-  return jsonResponse(
-    {
-      success: false,
-      status: 500,
-      message: 'Upstream exploded.',
-      request_id: 'r',
-    },
-    500
-  );
+  return errorResponse(500, 'Upstream exploded.');
 }
 
 function clientWith(responses: (call: number) => Response): {
