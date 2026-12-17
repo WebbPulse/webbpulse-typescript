@@ -3,6 +3,7 @@ import {
   childrenOf,
   isFunction,
   ownNodes,
+  referencedNames,
   resolveLocalFunction,
 } from '../analysis.js';
 
@@ -130,9 +131,89 @@ function isWithin(node, container) {
 }
 
 /**
+ * Whether an expression awaits, outside any nested function.
+ *
+ * @param {RuleContext} context the rule context.
+ * @param {Node} node the expression.
+ * @returns {boolean} true when it contains an await.
+ */
+function containsAwait(context, node) {
+  if (node.type === 'AwaitExpression') {
+    return true;
+  }
+  if (isFunction(node)) {
+    return false;
+  }
+  return childrenOf(context, node).some((child) =>
+    containsAwait(context, child)
+  );
+}
+
+/**
+ * Whether a statement leaves the loop: a `break`, a `return`, or a block
+ * whose statements include one.
+ *
+ * @param {Node | null | undefined} statement the statement.
+ * @returns {boolean} true when it exits.
+ */
+function exitsLoop(statement) {
+  if (!statement) {
+    return false;
+  }
+  if (
+    (statement.type === 'BreakStatement' && !statement.label) ||
+    statement.type === 'ReturnStatement'
+  ) {
+    return true;
+  }
+  return (
+    statement.type === 'BlockStatement' &&
+    statement.body.some((child) => exitsLoop(child))
+  );
+}
+
+/**
+ * Whether a loop's body follows a cursor whatever its condition: it
+ * reassigns a cursor-named binding from an awaited page, and leaves the loop
+ * through a `break` or `return` guarded by a cursor-named check.
+ *
+ * @param {RuleContext} context the rule context.
+ * @param {Node[]} nodes the loop's own nodes, without a `for` initialiser.
+ * @returns {boolean} true when the body drains a cursor.
+ */
+function bodyDrainsCursor(context, nodes) {
+  const assignments = assignmentsIn(nodes);
+  /** @type {Set<string>} */
+  const awaited = new Set();
+  for (const { targets, value, declared } of assignments) {
+    if (declared && containsAwait(context, value)) {
+      targets.forEach((target) => awaited.add(target));
+    }
+  }
+  const followsCursor = assignments.some(
+    ({ targets, value, declared }) =>
+      !declared &&
+      targets.some((target) => DRAIN_NAME.test(target)) &&
+      (containsAwait(context, value) ||
+        [...referencedNames(context, value)].some((name) => awaited.has(name)))
+  );
+  if (!followsCursor) {
+    return false;
+  }
+  return nodes.some(
+    (node) =>
+      node.type === 'IfStatement' &&
+      (exitsLoop(node.consequent) || exitsLoop(node.alternate)) &&
+      cursorBindingsIn(context, node.test).size > 0
+  );
+}
+
+/**
  * Reports frontend code that follows a cursor until it runs out: a loop whose
  * condition reads a cursor or `hasMore` value that the loop reassigns from an
- * awaited page, or a function that calls itself with the next cursor. The
+ * awaited page, a loop under any condition (a page cap, `while (true)`) whose
+ * body reassigns a cursor from an awaited page and exits on a cursor check,
+ * or a function that calls itself with the next cursor. The
  * page then waits on every page of the collection.
  *
  * @type {import('eslint').Rule.RuleModule}
@@ -158,13 +239,6 @@ export const noFullDrain = {
      * @returns {void}
      */
     const checkLoop = (loop) => {
-      if (!loop.test) {
-        return;
-      }
-      const bindings = cursorBindingsIn(context, loop.test);
-      if (bindings.size === 0) {
-        return;
-      }
       const init = loop.type === 'ForStatement' ? loop.init : null;
       const nodes = ownNodes(context, loop).filter(
         (node) => !isWithin(node, init)
@@ -172,11 +246,15 @@ export const noFullDrain = {
       if (!nodes.some((node) => node.type === 'AwaitExpression')) {
         return;
       }
+      /** @type {Set<string>} */
+      const bindings = loop.test
+        ? cursorBindingsIn(context, loop.test)
+        : new Set();
       const reassigned = assignmentsIn(nodes).some(
         ({ targets, declared }) =>
           !declared && targets.some((target) => bindings.has(target))
       );
-      if (reassigned) {
+      if (reassigned || bodyDrainsCursor(context, nodes)) {
         context.report({ node: loop, messageId: 'drainLoop' });
       }
     };
