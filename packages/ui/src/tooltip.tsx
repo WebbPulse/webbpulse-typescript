@@ -1,6 +1,8 @@
 import type * as React from 'react';
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 
+import { cn } from './cn';
+
 /** Props for Tooltip: the text and the one control it describes. */
 export interface TooltipProps {
   /** The tooltip's text. */
@@ -17,6 +19,8 @@ export interface TooltipProps {
   defaultOpen?: boolean;
   /** Called with the next open state. */
   onOpenChange?: (open: boolean) => void;
+  /** Extra classes for the bubble, appended after its own. */
+  className?: string | undefined;
 }
 
 /**
@@ -25,7 +29,7 @@ export interface TooltipProps {
  * control through a `role="tooltip"` element. It carries its own provider, so
  * it needs no setup.
  *
- * @param props - The text, the control, the side and the open state.
+ * @param props - The text, the control, the side, the open state and extra classes.
  * @returns The control, and the bubble in a portal while open.
  */
 export function Tooltip({
@@ -33,6 +37,7 @@ export function Tooltip({
   children,
   side = 'top',
   delayDuration = 300,
+  className,
   ...state
 }: TooltipProps): React.JSX.Element {
   return (
@@ -41,7 +46,7 @@ export function Tooltip({
         <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
         <TooltipPrimitive.Portal>
           <TooltipPrimitive.Content
-            className="wp-tooltip"
+            className={cn('wp-tooltip', className)}
             side={side}
             sideOffset={4}
           >

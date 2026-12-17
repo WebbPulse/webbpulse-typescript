@@ -58,6 +58,8 @@ export interface ConfirmDialogProps {
   error?: React.ReactNode;
   /** A test id for the dialog panel. */
   'data-testid'?: string | undefined;
+  /** Extra classes for the dialog panel, appended after its own. */
+  className?: string | undefined;
 }
 
 /**
@@ -102,6 +104,7 @@ export function ConfirmDialog({
   loadingLabel,
   error,
   'data-testid': testId,
+  className,
 }: ConfirmDialogProps): React.JSX.Element {
   const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen);
   const [typed, setTyped] = React.useState('');
@@ -162,6 +165,7 @@ export function ConfirmDialog({
       size="sm"
       hideClose
       data-testid={testId}
+      className={className}
       footer={
         <>
           <Button

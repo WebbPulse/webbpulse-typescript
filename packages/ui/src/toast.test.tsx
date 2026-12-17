@@ -2,7 +2,13 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { Button, ToastProvider, useToast, type ToastApi } from './index';
+import {
+  Button,
+  ToastProvider,
+  useToast,
+  type ToastApi,
+  type ToastProviderProps,
+} from './index';
 
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
@@ -17,7 +23,7 @@ afterEach(cleanup);
  * @param props - Provider overrides.
  * @returns The toast functions.
  */
-function setup(props: { duration?: number; limit?: number } = {}): ToastApi {
+function setup(props: Omit<ToastProviderProps, 'children'> = {}): ToastApi {
   let captured: ToastApi | null = null;
 
   /**
@@ -94,6 +100,25 @@ describe('ToastProvider and useToast', () => {
       ).toBe(true);
     });
     expect(document.querySelector('.wp-toast--error')).not.toBeNull();
+  });
+
+  it('merges classNames onto the region, every toast and one toast', () => {
+    const toast = setup({
+      viewportClassName: 'corner',
+      toastClassName: 'card',
+    });
+    act(() => {
+      toast.show('Saved');
+      toast.error('Failed', { className: 'loud' });
+    });
+    expect(document.querySelector('.wp-toast-viewport')?.className).toBe(
+      'wp-toast-viewport corner'
+    );
+    expect(
+      Array.from(document.querySelectorAll('.wp-toast'), (element) =>
+        element.className.trim()
+      )
+    ).toEqual(['wp-toast card', 'wp-toast wp-toast--error card loud']);
   });
 
   it('closes from its Dismiss button', async () => {

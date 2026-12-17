@@ -87,6 +87,22 @@ describe('ComboboxList', () => {
     expect(activeOption()).toBe('Apple');
   });
 
+  it('merges a className onto the root and the listbox after their own', () => {
+    render(
+      <ComboboxList
+        label="Fruit"
+        options={FRUIT}
+        selected={[]}
+        onSelect={vi.fn()}
+        className="root"
+        listboxClassName="rows"
+      />
+    );
+    const listbox = screen.getByRole('listbox', { name: 'Fruit' });
+    expect(listbox.className).toBe('wp-combobox-listbox rows');
+    expect(listbox.parentElement?.className).toBe('wp-combobox root');
+  });
+
   it('filters as the user types, matching keywords and detail', async () => {
     const user = userEvent.setup();
     render(
@@ -306,6 +322,29 @@ describe('ComboboxList', () => {
 });
 
 describe('Combobox', () => {
+  it('merges classNames onto the trigger, the popover panel and the listbox', () => {
+    render(
+      <Combobox
+        label="Fruit"
+        aria-label="Fruit"
+        options={FRUIT}
+        defaultOpen
+        className="trigger"
+        contentClassName="panel"
+        listboxClassName="rows"
+      />
+    );
+    expect(screen.getByRole('button', { name: 'Fruit' }).className).toBe(
+      'wp-combobox-trigger trigger'
+    );
+    expect(document.querySelector('.wp-combobox-content')?.className).toBe(
+      'wp-combobox-content panel'
+    );
+    expect(screen.getByRole('listbox').className).toBe(
+      'wp-combobox-listbox rows'
+    );
+  });
+
   it('opens from the trigger, focuses the search, picks with the keyboard and closes', async () => {
     const user = userEvent.setup();
     const onValueChange = vi.fn();

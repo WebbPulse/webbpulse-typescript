@@ -265,4 +265,21 @@ describe('Menu', () => {
     await user.keyboard('{ArrowRight}');
     expect(screen.getByRole('menu', { name: 'Flags' })).toBeDefined();
   });
+
+  it('merges a className onto a label and a separator after their own', async () => {
+    const user = userEvent.setup();
+    render(
+      <Menu label="Issue actions" trigger={<Button>Actions</Button>}>
+        <MenuLabel className="heading">Issue</MenuLabel>
+        <MenuItem>Rename</MenuItem>
+        <MenuSeparator className="rule" />
+        <MenuItem>Delete</MenuItem>
+      </Menu>
+    );
+    await user.click(screen.getByRole('button', { name: 'Actions' }));
+    expect(screen.getByText('Issue').className).toBe('wp-menu-label heading');
+    expect(screen.getByRole('separator').className).toBe(
+      'wp-menu-separator rule'
+    );
+  });
 });

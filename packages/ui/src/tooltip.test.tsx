@@ -62,4 +62,14 @@ describe('Tooltip', () => {
     );
     expect(screen.getByRole('tooltip').textContent).toBe('Hello');
   });
+
+  it('merges a className onto the bubble after its own', () => {
+    render(
+      <Tooltip text="Hello" defaultOpen className="extra">
+        <Button>Hi</Button>
+      </Tooltip>
+    );
+    const bubble = document.querySelector('.wp-tooltip');
+    expect(bubble?.className).toContain('wp-tooltip extra');
+  });
 });

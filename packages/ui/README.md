@@ -111,7 +111,7 @@ with `ignoreCase`, case. `loading` holds it busy from outside, for a caller
 that tracks the action itself: the confirm button shows its spinner, both
 buttons disable and the dialog cannot be dismissed. `loadingLabel` replaces the
 confirm text while busy, `error` shows an alert above the buttons, and
-`data-testid` goes to the panel.
+`data-testid` and `className` go to the panel.
 
 ```tsx
 <ConfirmDialog
@@ -252,7 +252,10 @@ alongside it name the initially chosen values.
 popover or command palette of an application's own. It takes `selected` and
 `onSelect` rather than a value, and adds `onSelectOnly` (an Alt pick),
 `leadOption` (an option read from the search text, such as a typed date),
-`onQueryChange`, `loading`, `error` and `footer`.
+`onQueryChange`, `loading`, `error` and `footer`. `className` goes to its root
+and `listboxClassName` to the listbox. On `Combobox`, `className` goes to the
+trigger, `contentClassName` to the popover panel and `listboxClassName` to the
+listbox inside it.
 
 ## Tabs
 
@@ -280,10 +283,11 @@ Mount one `ToastProvider` near the root, then raise toasts from anywhere
 beneath it with `useToast()`, which returns `show(message, options)`,
 `error(message, options)`, `dismiss(id)` and `dismissAll()`. The options are
 `tone` (`info` or `error`), `description`, `action` (`{ label, onClick }`) and
-`duration`. Info toasts are announced politely and error toasts assertively.
+`duration`, plus `className` for that one toast. Info toasts are announced politely and error toasts assertively.
 F8 moves focus to the toast region, and a toast pauses its timer while hovered
 or focused. The provider takes `duration` (default 5000), `limit` (default 3)
-and `label` for the region (default `Notifications`).
+and `label` for the region (default `Notifications`), and `viewportClassName`
+and `toastClassName` for extra classes on the region and on every toast.
 
 ```tsx
 const toast = useToast();
@@ -295,8 +299,8 @@ toast.error('Save failed');
 
 `Tooltip` wraps one focusable element and opens when it is hovered or gains
 keyboard focus, closing on Escape, blur or pointer leave. It takes `text`,
-`side`, `delayDuration` (default 300) and an optional controlled `open` with
-`onOpenChange`. It carries its own provider. A tooltip describes its control,
+`side`, `delayDuration` (default 300), `className` for the bubble and an
+optional controlled `open` with `onOpenChange`. It carries its own provider. A tooltip describes its control,
 so an icon-only button still needs its own `aria-label`.
 
 ```tsx
@@ -315,8 +319,8 @@ a required `label`, `align` (`start` or `end`) and an optional controlled
 `disabled`, `destructive`, `textValue`), `MenuCheckboxItem` (`checked`,
 `onCheckedChange`, `keepOpen` to stay open after a toggle), `MenuSub` (a nested
 menu under a `label` item, opened with hover, a click or the right arrow),
-`MenuLabel` and `MenuSeparator`. The
-trigger opens it with a click, Enter, Space or the down arrow; the arrow keys,
+`MenuLabel` and `MenuSeparator`. `Menu`, each item, `MenuSub`, `MenuLabel`
+and `MenuSeparator` take `className`. The trigger opens it with a click, Enter, Space or the down arrow; the arrow keys,
 Home, End and typeahead move through the items; Escape closes it and returns
 focus to the trigger.
 
