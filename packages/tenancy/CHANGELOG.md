@@ -1,5 +1,12 @@
 # @webbpulse/tenancy
 
+## 0.2.13
+
+### Patch Changes
+
+- Updated dependencies [4b97642]
+  - @webbpulse/api-client@0.34.0
+
 ## 0.2.12
 
 ### Patch Changes
