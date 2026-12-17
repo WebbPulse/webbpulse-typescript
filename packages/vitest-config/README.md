@@ -106,3 +106,44 @@ export default defineConfig({
 
 `installJsdomShims` and `InertResizeObserver` are exported from that entry for
 tests that remove and reinstall them.
+
+## Empty-value text while pending
+
+`@webbpulse/vitest-config/pending` catches a component that says its data is
+empty, such as "No project" or "Unknown", before the data has arrived
+(PLAT-736). It is opt-in: it runs only in the tests that call it.
+
+```tsx
+import { expectNoPlaceholderWhilePending } from '@webbpulse/vitest-config/pending';
+
+it('shows a loading state until the projects arrive', async () => {
+  await expectNoPlaceholderWhilePending(<ProjectPicker />, {
+    renderOptions: { wrapper: Providers },
+  });
+});
+```
+
+`expectNoPlaceholderWhilePending` replaces the global `fetch` with one that
+never settles (it rejects only when the request is aborted), renders the
+component, waits past the 150 ms loading-indicator show delay, and fails if any
+element's whole text is empty-value text. It advances Vitest's fake timers when
+the test has them installed, and waits in real time otherwise. The global
+`fetch` is restored before it returns. It intercepts `fetch` only, so it works
+with any client built on it.
+
+`reportPlaceholderWhilePending` does the same but logs each match with
+`console.warn` and returns `{ matches, result }` instead of failing, for
+sweeping a page before making the check a gate. `findPlaceholderText` runs the
+match on an element you already rendered.
+
+| Option          | What it does                                                      |
+| --------------- | ----------------------------------------------------------------- |
+| `pendingText`   | Patterns that replace `DEFAULT_PLACEHOLDER_PATTERNS`.             |
+| `extraText`     | Exact strings that also count, case-sensitive.                    |
+| `cellDash`      | Whether a cell holding only a dash counts. Defaults to true.      |
+| `showDelayMs`   | The show delay to wait past. Defaults to `DEFAULT_SHOW_DELAY_MS`. |
+| `renderOptions` | Passed to Testing Library's `render`, such as `wrapper`.          |
+
+By default it flags an element whose whole text is "No" followed by one to
+three words ("No project", "No open issues"), "Unknown", "None", "N/A", or a
+table, grid or description cell holding only a dash.
