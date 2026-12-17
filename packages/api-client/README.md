@@ -612,6 +612,69 @@ keys as an array holding at least one array key, `[['jobs', 1], 'counts']`.
 walks away from a write. A write still in flight at the reset settles for its
 caller as usual, but no longer writes to the hook's state.
 
+## Paged lists, from `@webbpulse/api-client/react`
+
+A list view draws page one the moment it arrives and reads later pages only
+when the user asks for them. `usePagedList` is that contract: it makes exactly
+one request on mount, and page two goes out only when `fetchNext` is called,
+typically from a "Load more" button or a scroll sentinel.
+
+```ts
+import { usePagedList } from '@webbpulse/api-client/react';
+
+const { items, hasMore, isLoading, isFetchingNext, error, fetchNext } =
+  usePagedList({
+    queryKey: ['issues', teamId],
+    fetchPage: async (cursor, { signal }) => {
+      const { data } = await client.get<IssuePage>('/issues/', {
+        query: { team_id: teamId, cursor },
+        signal,
+      });
+      return { items: data.issues, nextCursor: data.next_cursor };
+    },
+  });
+```
+
+The fetcher maps the backend's body into a `CursorPage`: `items` and the
+`next_cursor` the API returned. A null, undefined or empty cursor ends the
+list, and so does a page that hands back the cursor it was read with. `items`
+is null until page one resolves and then holds every row read so far, in
+order. `hasMore` is true while another page can be read. A failed later page
+keeps the rows already read and sets `error`; calling `fetchNext` again retries
+it. A second `fetchNext` while one is in flight does nothing.
+
+`queryKey` names the list and every filter the fetcher closes over. Changing it
+starts again from page one without showing the previous key's rows, and
+invalidating it with `invalidateQueries` or `useMutationWithRefetch` reloads
+from page one. `refetch()` does the same on demand. `enabled: false` reads
+nothing.
+
+Reading every page is an explicit opt-in. `useAllPages` drains the list one
+page after another and returns `items` only once the last page has arrived, so
+it costs a request per page before anything draws. It requires a `reason` from
+the closed `FullFetchReason` union; omitting it or passing any other string
+fails type-check:
+
+| Reason                  | When                                                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `export`                | Writing the whole set to a file or the clipboard.                                                             |
+| `bulk-edit`             | Applying one change to every matching row.                                                                    |
+| `client-side-aggregate` | A count, sum or chart the backend cannot compute.                                                             |
+| `completeness-critical` | A view that is wrong, not merely short, when rows are missing, such as a picker that must offer every option. |
+
+```ts
+import { useAllPages } from '@webbpulse/api-client/react';
+
+const { items, isLoading, error } = useAllPages({
+  reason: 'export',
+  queryKey: ['issues', teamId, 'export'],
+  fetchPage: readIssuePage,
+});
+```
+
+A new reason is a change to this package, reviewed like any other, rather than
+a string a call site can invent.
+
 ## Persisting the cache, from `@webbpulse/api-client/react`
 
 `persistPolledQueryCache` keeps the shared `usePolledQuery` cache in IndexedDB,
@@ -837,7 +900,10 @@ and `QUERY_CACHE_DATABASE_NAME` with the types `PersistedQuery`,
 `QueryCacheStore` and `IndexedDbQueryStoreOptions`.
 
 `@webbpulse/api-client/react` adds `usePolledQuery` and
-`useMutationWithRefetch`, the constants `DEFAULT_POLL_INTERVAL_MS`,
+`useMutationWithRefetch`, the paged list hooks `usePagedList` and
+`useAllPages` with the types `CursorPage`, `PageFetcher`, `PageFetchContext`,
+`PagedListOptions`, `PagedListResult`, `AllPagesOptions`, `AllPagesResult` and
+`FullFetchReason`, the constants `DEFAULT_POLL_INTERVAL_MS`,
 `DEFAULT_MAX_BACKOFF_MS`, `DEFAULT_ATTEMPT_TIMEOUT_MS`, `DEFAULT_IDLE_AFTER_MS`,
 `DEFAULT_MAX_IDLE_INTERVAL_MS`, `DEFAULT_IDLE_BACKOFF_MULTIPLIER`,
 `DEFAULT_CACHE_TIME_MS` and `IF_NONE_MATCH_HEADER`, the cache controls
