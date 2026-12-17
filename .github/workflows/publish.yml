@@ -46,6 +46,7 @@ jobs:
           - api-client
           - config
           - qrcode
+          - bundle-budget
           - app-shell
           - error-reporting
           - ui
