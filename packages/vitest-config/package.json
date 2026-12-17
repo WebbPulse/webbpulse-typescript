@@ -1,0 +1,69 @@
+{
+  "name": "@webbpulse/vitest-config",
+  "version": "0.0.0",
+  "description": "A shared Vitest preset for WebbPulse frontends, with a jest-dom setup and the jsdom shims the @webbpulse/ui controls need.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/WebbPulse/webbpulse-typescript.git",
+    "directory": "packages/vitest-config"
+  },
+  "publishConfig": {
+    "access": "restricted"
+  },
+  "sideEffects": [
+    "./dist/setup.js",
+    "./dist/jsdom.js",
+    "./src/setup.ts",
+    "./src/jsdom.ts"
+  ],
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.test.ts",
+    "!src/**/*.test.tsx",
+    "README.md"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "@webbpulse/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./setup": {
+      "@webbpulse/source": "./src/setup.ts",
+      "types": "./dist/setup.d.ts",
+      "import": "./dist/setup.js"
+    },
+    "./jsdom": {
+      "@webbpulse/source": "./src/jsdom.ts",
+      "types": "./dist/jsdom.d.ts",
+      "import": "./dist/jsdom.js"
+    }
+  },
+  "scripts": {
+    "build": "tsup && tsc -p tsconfig.json --emitDeclarationOnly",
+    "type-check": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.0",
+    "@webbpulse/tsconfig": "0.13.0",
+    "vitest": "^5.1.2"
+  },
+  "peerDependencies": {
+    "@testing-library/jest-dom": "^7.0.0 || ^8.0.0",
+    "@testing-library/react": "^16.0.0",
+    "@vitest/coverage-v8": "^5.0.0",
+    "vitest": "^5.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@vitest/coverage-v8": {
+      "optional": true
+    }
+  }
+}

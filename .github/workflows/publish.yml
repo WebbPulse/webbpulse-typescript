@@ -49,6 +49,7 @@ jobs:
           - app-shell
           - error-reporting
           - ui
+          - vitest-config
     uses: WebbPulse/.github/.github/workflows/codeartifact-publish-npm.yml@v3
     permissions:
       id-token: write
