@@ -1,5 +1,13 @@
 # @webbpulse/billing
 
+## 0.2.3
+
+### Patch Changes
+
+- Updated dependencies [fbd1d17]
+  - @webbpulse/api-client@0.30.0
+  - @webbpulse/tenancy@0.2.9
+
 ## 0.2.2
 
 ### Patch Changes
