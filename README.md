@@ -19,6 +19,7 @@ problem rather than two.
 | [`@webbpulse/qrcode`](packages/qrcode)                   | Dependency free byte mode QR encoder.                        |
 | [`@webbpulse/tenancy`](packages/tenancy)                 | Org context, org switching and permission gated rendering.   |
 | [`@webbpulse/ui`](packages/ui)                           | Accessible primitives themed by CSS variables.               |
+| [`@webbpulse/vitest-config`](packages/vitest-config)     | Shared Vitest preset, jest-dom setup and jsdom shims.        |
 | [`@webbpulse/eslint-config`](packages/eslint-config)     | Shared flat ESLint configurations, and the Prettier options. |
 | [`@webbpulse/tsconfig`](packages/tsconfig)               | Shared compiler configurations.                              |
 

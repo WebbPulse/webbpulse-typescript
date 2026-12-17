@@ -29,6 +29,12 @@ const WORKSPACE_SOURCE_ALIAS = {
   '@webbpulse/tenancy': fileURLToPath(
     new URL('./packages/tenancy/src/index.ts', import.meta.url)
   ),
+  '@webbpulse/ui': fileURLToPath(
+    new URL('./packages/ui/src/index.ts', import.meta.url)
+  ),
+  '@webbpulse/vitest-config/setup': fileURLToPath(
+    new URL('./packages/vitest-config/src/setup.ts', import.meta.url)
+  ),
 };
 
 /**
