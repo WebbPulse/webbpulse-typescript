@@ -16,6 +16,7 @@
     "base.js",
     "react.js",
     "index.js",
+    "perf/",
     "prettier.json",
     "README.md"
   ],
@@ -24,6 +25,10 @@
     ".": "./index.js",
     "./base": "./base.js",
     "./react": "./react.js",
+    "./perf": {
+      "types": "./perf/index.d.ts",
+      "default": "./perf/index.js"
+    },
     "./prettier": "./prettier.json"
   },
   "peerDependencies": {
