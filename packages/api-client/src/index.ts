@@ -17,6 +17,12 @@ export {
   type ResponseSchema,
 } from './parse.js';
 export {
+  pagedResponseParser,
+  parsePagedResponse,
+  type PagedResponse,
+} from './paged-response.js';
+export { formatCount, type CountState } from './count.js';
+export {
   clearSharedReads,
   DEFAULT_PASS_THROUGH_CODES,
   rateLimitWaitMs,

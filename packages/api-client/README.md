@@ -764,6 +764,92 @@ It accepts a TanStack Query result, the same flags by hand
 or a `usePagedList` or `useAllPages` result, whose rows are the data. Pass
 `{ isEmpty, delayMs }` as the second argument for any of them.
 
+## Infinite lists and the "N+" count
+
+A WebbPulse list endpoint answers with one body shape, the TypeScript half of
+Python's `webbpulse.listing.PagedResponse[T]`:
+
+```ts
+interface PagedResponse<T> {
+  items: readonly T[];
+  next_cursor: string | null;
+  total: number | null;
+  total_is_lower_bound: boolean;
+}
+```
+
+`pagedResponseParser(itemParser)` validates it at the boundary, every row
+included, for `client.get`'s `parse` option; `parsePagedResponse(value,
+itemParser)` does the same on a value in hand. `total` and
+`total_is_lower_bound` may be absent on the wire and read as null and false.
+The server counts only on page one, the request with no cursor, and sends a
+null `total` on every later page.
+
+`useInfiniteList`, from `@webbpulse/api-client/react`, is `usePagedList` with
+the paging wired to scroll. Its `fetchPage` returns the parsed body as is:
+
+```tsx
+import { pagedResponseParser } from '@webbpulse/api-client';
+import { Count, useInfiniteList } from '@webbpulse/api-client/react';
+
+const list = useInfiniteList({
+  queryKey: ['issues', teamId],
+  fetchPage: async (cursor, { signal }) =>
+    (
+      await client.get('/issues/', {
+        query: { team_id: teamId, cursor },
+        signal,
+        parse: pagedResponseParser(IssueSchema),
+      })
+    ).data,
+});
+
+return (
+  <>
+    <h2>
+      Issues (<Count {...list} placeholder="…" />)
+    </h2>
+    {list.items?.map((issue) => (
+      <IssueRow key={issue.id} issue={issue} />
+    ))}
+    {list.error !== null && <button onClick={list.retry}>Retry</button>}
+    {list.hasMore && <div ref={list.sentinelRef} />}
+  </>
+);
+```
+
+- `sentinelRef` is a callback ref for an element at the end of the list. The
+  hook watches it with an IntersectionObserver, with `rootMargin` (default
+  `400px`) and an optional `root`, and reads the next page whenever it is in
+  view, page after page while it stays there.
+- A virtualiser that never mounts a sentinel calls `onRangeChange(endIndex)`
+  with the last rendered row's index instead. The next page is read once that
+  index is within `rangeThreshold` rows (default 10) of the end.
+- At most one request is in flight. A trigger that arrives meanwhile is
+  ignored, and unmounting or changing `queryKey` aborts the read in flight.
+- A failure sets `error` and stops automatic loading. Nothing retries on its
+  own: `retry()` re-reads whatever failed, page one or the next page, and
+  resumes. `fetchNext()` reads the next page on demand, error or not.
+- `total` and `totalIsLowerBound` come from page one and stay while later
+  pages report null. `loadedCount` is the rows read so far.
+- `refetchInterval` and `getKey` work exactly as for `usePagedList`, with
+  `getKey` required whenever the interval is set.
+- The hook renders nothing and carries no styles.
+
+`formatCount({ total, totalIsLowerBound, loadedCount, hasMore }, locale?)`,
+from `@webbpulse/api-client`, formats the count with `Intl.NumberFormat`:
+
+| State                         | Example  |
+| ----------------------------- | -------- |
+| `total` is a lower bound      | `1,000+` |
+| `total` is exact              | `1,234`  |
+| no `total`, more pages remain | `50+`    |
+| no `total`, fully loaded      | `50`     |
+
+`<Count>` renders that string as a bare text node, with no element and no
+classes, or its `placeholder` (nothing by default) while `isLoading` is true.
+A `useInfiniteList` result spreads straight into either.
+
 ## Persisting the cache, from `@webbpulse/api-client/react`
 
 `persistPolledQueryCache` keeps the shared `usePolledQuery` cache in IndexedDB,
@@ -974,7 +1060,9 @@ Register the file under `test.setupFiles` in the vitest config.
 policies `clearSharedReads` and `DEFAULT_PASS_THROUGH_CODES` with the types
 `SharedReadsOptions` and `RateLimitOptions`, the gateway denial
 `GatewayDenialError` with `isGatewayDenial` and `isGatewayDenialBody`, the URL helpers `joinUrl` and
-`serializeQuery`, the opt in envelope layer `toEnvelope`,
+`serializeQuery`, the paged body schema `parsePagedResponse` and
+`pagedResponseParser` with the type `PagedResponse`, the count formatter
+`formatCount` with the type `CountState`, the opt in envelope layer `toEnvelope`,
 `createEnvelopeClient` with the types `ApiEnvelope`, `EnvelopeClient` and
 `EnvelopeOptions`, and the refetch bus `invalidateQueries`,
 `subscribeToRefetch` and `serializeQueryKey` with the types `QueryKey`,
@@ -994,7 +1082,10 @@ and `QUERY_CACHE_DATABASE_NAME` with the types `PersistedQuery`,
 `LoadStateIdlePending`, `LoadStateLoading`, `LoadStateError`,
 `LoadStateEmpty`, `LoadStateReady`, `LoadStateOptions`, `LoadStateInput`,
 `LoadSource`, `QueryLoadSource`, `PolledLoadSource` and `PagedLoadSource`, the paged list hooks `usePagedList` and
-`useAllPages` with the types `CursorPage`, `PageFetcher`, `PageFetchContext`,
+`useAllPages`, the infinite list `useInfiniteList` with `Count`,
+`DEFAULT_INFINITE_ROOT_MARGIN`, `DEFAULT_INFINITE_RANGE_THRESHOLD` and the
+types `InfiniteListOptions`, `InfiniteListBaseOptions`, `InfiniteListResult`,
+`InfinitePageFetcher` and `CountProps`, the paged list types `CursorPage`, `PageFetcher`, `PageFetchContext`,
 `PagedListOptions`, `PagedListBaseOptions`, `PagedListPollingOptions`,
 `PagedListStaticOptions`, `PagedListResult`, `AllPagesOptions`, `AllPagesReasonOptions`, `AllPagesResult` and
 `FullFetchReason`, the constants `DEFAULT_POLL_INTERVAL_MS`,
