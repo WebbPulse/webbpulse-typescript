@@ -429,6 +429,27 @@ for dark surfaces), the spinner's indicator colour, radii (`--wp-radius-*`), typ
 (`--wp-control-height-*`), the touch target, the focus ring, the disabled
 opacity and the motion durations.
 
+`styles.css` hard-codes no length, line height or opacity: each is one of these
+tokens, so a product theme can set every one. The defaults are the values the
+stylesheet used before it was tokenized, so the fallback look is unchanged.
+
+| Token                         | Default                 | Sets                                                           |
+| ----------------------------- | ----------------------- | -------------------------------------------------------------- |
+| `--wp-border-width`           | `1px`                   | Every border, and the menu separator's thickness               |
+| `--wp-line-height-none`       | `1`                     | The line height of buttons, checkbox marks and the toast close |
+| `--wp-icon-size`              | `1rem`                  | Icons in buttons, the theme toggle and the menu indicator slot |
+| `--wp-icon-size-lg`           | `1.5rem`                | The empty-state icon                                           |
+| `--wp-input-border-hover`     | `var(--wp-color-input)` | The input border on hover, unless disabled or invalid          |
+| `--wp-textarea-min-height`    | `5rem`                  | The multiline input's minimum height                           |
+| `--wp-badge-height`           | `1.25rem`               | The badge height                                               |
+| `--wp-spinner-size-xs` … `xl` | `0.75rem` … `3rem`      | The spinner sizes: `0.75rem`, `1rem`, `1.5rem`, `2rem`, `3rem` |
+| `--wp-spinner-stroke-width`   | `2px`                   | The spinner ring's thickness                                   |
+| `--wp-switch-thumb-offset`    | `1px`                   | The gap between the switch thumb and its track                 |
+| `--wp-tabs-indicator-width`   | `2px`                   | The active tab's underline                                     |
+| `--wp-skeleton-meta-width`    | `4rem`                  | The trailing block of a skeleton row                           |
+| `--wp-skeleton-pulse-opacity` | `0.5`                   | The skeleton's opacity at the bottom of its pulse              |
+| `--wp-empty-state-max-width`  | `24rem`                 | The empty-state message's maximum width                        |
+
 ### With Tailwind
 
 The class names and variables are the same with Tailwind. Map the variables into
