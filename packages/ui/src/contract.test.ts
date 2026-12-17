@@ -121,6 +121,82 @@ function themeBlocks(css: string): Set<string>[] {
   );
 }
 
+/** The colour tokens that carry meaning rather than brand, and so may keep a hue. */
+const SEMANTIC_COLOR = /^--wp-color-(destructive|success|warning)(-|$)/;
+
+/**
+ * Reads the hue, saturation and lightness of every `hsl()` colour a token's value names.
+ *
+ * @param value - The token's value.
+ * @returns One `[hue, saturation, lightness]` triple per colour.
+ */
+function hslColors(value: string): [number, number, number][] {
+  return Array.from(
+    value.matchAll(/hsl\(\s*([\d.]+)\s+([\d.]+)%\s+([\d.]+)%/g),
+    (match): [number, number, number] => [
+      Number(match[1]),
+      Number(match[2]),
+      Number(match[3]),
+    ]
+  );
+}
+
+/**
+ * Reads the values each theme block of a tokens stylesheet declares.
+ *
+ * @param css - The tokens stylesheet text.
+ * @returns One map of property to value per block, light first.
+ */
+function themeValues(css: string): Map<string, string>[] {
+  return Array.from(
+    css.matchAll(/\{([^{}]*)\}/g),
+    (block) =>
+      new Map(
+        Array.from(
+          (block[1] ?? '').matchAll(/(--wp-[\w-]+)\s*:\s*([^;]+);/g),
+          (match): [string, string] => [match[1] ?? '', (match[2] ?? '').trim()]
+        )
+      )
+  );
+}
+
+/**
+ * Computes the WCAG contrast ratio of two opaque grays.
+ *
+ * @param first - The lightness of one gray, from 0 to 100.
+ * @param second - The lightness of the other gray, from 0 to 100.
+ * @returns The contrast ratio, from 1 to 21.
+ */
+function grayContrast(first: number, second: number): number {
+  const luminance = (lightness: number): number => {
+    const channel = lightness / 100;
+    return channel <= 0.04045
+      ? channel / 12.92
+      : ((channel + 0.055) / 1.055) ** 2.4;
+  };
+  const [high, low] = [luminance(first), luminance(second)].sort(
+    (a, b) => b - a
+  );
+  return ((high ?? 0) + 0.05) / ((low ?? 0) + 0.05);
+}
+
+/**
+ * Reads the lightness of a token's single opaque gray.
+ *
+ * @param block - The values a theme block declares.
+ * @param name - The token's name.
+ * @returns The gray's lightness, from 0 to 100.
+ * @throws Error when the token is not one opaque gray.
+ */
+function grayLightness(block: Map<string, string>, name: string): number {
+  const value = block.get(name) ?? '';
+  const [color, ...rest] = hslColors(value);
+  if (!color || rest.length > 0 || color[1] !== 0 || value.includes('/')) {
+    throw new Error(`${name} is not one opaque gray: ${value}`);
+  }
+  return color[2];
+}
+
 /**
  * Lists the component source files next to this test, leaving out the tests.
  *
@@ -344,5 +420,69 @@ describe('theme', () => {
     const styled = properties(styles, /\.(wp-[\w-]+)/g);
     expect(named.size).toBeGreaterThan(0);
     expect([...named].filter((name) => !styled.has(name))).toEqual([]);
+  });
+});
+
+describe('neutral fallback', () => {
+  const tokens = readLocal('tokens.css');
+  const blocks = themeValues(tokens);
+
+  it('scopes the tokens to the wp-tokens layer so an unlayered product theme wins', () => {
+    expect(tokens.trimStart().startsWith('@layer wp-tokens {')).toBe(true);
+    expect(tokens.trimEnd().endsWith('}')).toBe(true);
+    expect(blocks).toHaveLength(2);
+  });
+
+  it('gives primary, ring and info no hue in light or dark', () => {
+    const hued = blocks.flatMap((block) =>
+      [...block]
+        .filter(([name]) => /^--wp-color-(primary|ring|info)(-|$)/.test(name))
+        .filter(([, value]) => hslColors(value).some(([, s]) => s !== 0))
+        .map(([name, value]) => `${name}: ${value}`)
+    );
+    expect(blocks.map((block) => block.has('--wp-color-primary'))).toEqual([
+      true,
+      true,
+    ]);
+    expect(hued).toEqual([]);
+  });
+
+  it('keeps a hue only on the semantic colours', () => {
+    const hued = blocks.flatMap((block) =>
+      [...block]
+        .filter(([name]) => !SEMANTIC_COLOR.test(name))
+        .filter(([, value]) => hslColors(value).some(([, s]) => s !== 0))
+        .map(([name]) => name)
+    );
+    expect(hued).toEqual([]);
+  });
+
+  it('keeps primary text at 4.5:1 and the ring at 3:1 against the background', () => {
+    for (const block of blocks) {
+      const background = grayLightness(block, '--wp-color-background');
+      expect(
+        grayContrast(
+          grayLightness(block, '--wp-color-primary'),
+          grayLightness(block, '--wp-color-primary-foreground')
+        )
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        grayContrast(grayLightness(block, '--wp-color-ring'), background)
+      ).toBeGreaterThanOrEqual(3);
+    }
+  });
+});
+
+describe('theme contract', () => {
+  const tokens = readLocal('tokens.css');
+  const readme = readLocal('../README.md');
+  const contract = /^## Theme contract\n([\s\S]*?)(?=^## )/m.exec(readme)?.[1];
+
+  it('lists every token tokens.css defines, and no other', () => {
+    expect(contract).toBeDefined();
+    const declared = properties(tokens, /(--wp-[\w-]+)\s*:/g);
+    const listed = properties(contract ?? '', /^- `(--wp-[\w-]+)`:/gm);
+    expect([...declared].filter((name) => !listed.has(name))).toEqual([]);
+    expect([...listed].filter((name) => !declared.has(name))).toEqual([]);
   });
 });

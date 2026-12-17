@@ -481,58 +481,47 @@ export const cn = createCn(twMerge);
 
 ## Theme
 
-`tokens.css` declares every `--wp-*` variable on `:root` and
-`[data-theme='light']`, and overrides the colours on `[data-theme='dark']` and
-`.dark`. The theme store in `@webbpulse/app-shell/theme` writes `data-theme`, so
-the two work together. To restyle, override the variables after importing the
-stylesheet:
+The package provides behaviour and accessibility; every visual value comes from a
+`--wp-*` token, and each product ships its own theme. `tokens.css` is a neutral
+grayscale fallback, not a brand: the primary, ring and info colours are grays,
+and only the destructive, success and warning tones keep a hue, because they
+carry meaning.
+
+`tokens.css` declares every token on `:root` and `[data-theme='light']`, and
+overrides the colours on `[data-theme='dark']` and `.dark`. The theme store in
+`@webbpulse/app-shell/theme` writes `data-theme`, so the two work together.
+
+Both blocks sit in the `wp-tokens` cascade layer, so any unlayered rule a
+product writes beats them, whatever its selector. A product theme:
+
+1. Sets its light values on `:root`, without a layer.
+2. Sets its dark values on its dark selector (`[data-theme='dark']`, `.dark`, or
+   both), without a layer. A token the theme sets on `:root` keeps that value in
+   dark mode unless the dark selector sets it again; the package's dark palette
+   no longer shows through.
+3. Puts its theme in a layer only if that layer is declared after `wp-tokens`,
+   for example `@layer wp-tokens, theme;`.
 
 ```css
+@import '@webbpulse/ui/styles.css';
+
 :root {
-  --wp-color-primary: hsl(160 84% 39%);
+  --wp-color-primary: hsl(160 84% 30%);
+  --wp-color-primary-foreground: hsl(0 0% 100%);
+  --wp-color-ring: hsl(160 84% 30%);
   --wp-radius-md: 0.5rem;
+}
+
+[data-theme='dark'],
+.dark {
+  --wp-color-primary: hsl(160 70% 45%);
+  --wp-color-primary-foreground: hsl(0 0% 4%);
+  --wp-color-ring: hsl(160 70% 45%);
 }
 ```
 
-The variables are colours (`--wp-color-*`: background, foreground, muted, border,
-input, ring, primary, secondary, accent, destructive, success, warning, info,
-with their foreground, hover, soft and border variants, and the inverse colours
-for dark surfaces), the spinner's indicator colour, radii (`--wp-radius-*`), type
-(`--wp-font-*`), spacing (`--wp-space-*`), control heights
-(`--wp-control-height-*`), the touch target, the focus ring, the disabled
-opacity and the motion durations.
-
-`styles.css` hard-codes no length, line height or opacity: each is one of these
-tokens, so a product theme can set every one. The defaults are the values the
-stylesheet used before it was tokenized, so the fallback look is unchanged.
-
-| Token                                    | Default                                  | Sets                                                           |
-| ---------------------------------------- | ---------------------------------------- | -------------------------------------------------------------- |
-| `--wp-border-width`                      | `1px`                                    | Every border, and the menu separator's thickness               |
-| `--wp-line-height-none`                  | `1`                                      | The line height of buttons, checkbox marks and the toast close |
-| `--wp-icon-size`                         | `1rem`                                   | Icons in buttons, the theme toggle and the menu indicator slot |
-| `--wp-icon-size-lg`                      | `1.5rem`                                 | The empty-state icon                                           |
-| `--wp-input-border-hover`                | `var(--wp-color-input)`                  | The input border on hover, unless disabled or invalid          |
-| `--wp-textarea-min-height`               | `5rem`                                   | The multiline input's minimum height                           |
-| `--wp-badge-height`                      | `1.25rem`                                | The badge height                                               |
-| `--wp-spinner-size-xs` … `xl`            | `0.75rem` … `3rem`                       | The spinner sizes: `0.75rem`, `1rem`, `1.5rem`, `2rem`, `3rem` |
-| `--wp-spinner-stroke-width`              | `2px`                                    | The spinner ring's thickness                                   |
-| `--wp-switch-thumb-offset`               | `1px`                                    | The gap between the switch thumb and its track                 |
-| `--wp-switch-width-sm`, `-lg`            | `1.75rem`, `2.75rem`                     | The `sm` and `lg` switch track widths                          |
-| `--wp-switch-height-sm`, `-lg`           | `1rem`, `1.5rem`                         | The `sm` and `lg` switch track heights                         |
-| `--wp-switch-thumb-size-sm`, `-lg`       | `0.75rem`, `1.25rem`                     | The `sm` and `lg` switch thumbs                                |
-| `--wp-checkbox-size-sm`, `-lg`           | `0.875rem`, `1.25rem`                    | The `sm` and `lg` checkboxes                                   |
-| `--wp-tabs-indicator-width`              | `2px`                                    | The active tab's underline                                     |
-| `--wp-skeleton-meta-width`               | `4rem`                                   | The trailing block of a skeleton row                           |
-| `--wp-skeleton-pulse-opacity`            | `0.5`                                    | The skeleton's opacity at the bottom of its pulse              |
-| `--wp-empty-state-max-width`             | `24rem`                                  | The empty-state message's maximum width                        |
-| `--wp-empty-state-padding-y-sm`, `-lg`   | `var(--wp-space-4)`, `4rem`              | The `sm` and `lg` empty states' vertical padding               |
-| `--wp-tabs-pill-radius`                  | `var(--wp-radius-md)`                    | The corners of a `pills` tab                                   |
-| `--wp-tabs-pill-active-background`       | `var(--wp-color-muted)`                  | The fill of the selected `pills` tab                           |
-| `--wp-tabs-pill-active-foreground`       | `var(--wp-color-foreground)`             | The text of the selected `pills` tab                           |
-| `--wp-table-compact-padding-y`, `-x`     | `var(--wp-space-1)`, `var(--wp-space-2)` | A `compact` table's cell padding                               |
-| `--wp-menu-compact-item-padding-y`, `-x` | `var(--wp-space-1)`, `var(--wp-space-2)` | A `compact` menu's item padding                                |
-| `--wp-skeleton-circle-size`              | `2rem`                                   | A `circle` skeleton's diameter                                 |
+`styles.css` hard-codes no colour, length, line height or opacity: each is one
+of these tokens, so a product theme can set every one.
 
 ### With Tailwind
 
@@ -557,6 +546,157 @@ the theme to get utilities such as `bg-primary` that match the components:
 `buttonVariants`, `spinnerVariants` and `badgeVariants` return the class names
 for given variants, so Tailwind markup of an application's own can take the same
 look.
+
+## Theme contract
+
+These are every token `tokens.css` defines. A product theme sets the ones its
+brand needs on `:root` and on its dark selector; the rest fall back to the
+neutral defaults. `src/contract.test.ts` fails when a token is added to
+`tokens.css` without a line here.
+
+### Color
+
+Set these on both `:root` and the dark selector.
+
+- `--wp-color-background`: the page and control background.
+- `--wp-color-foreground`: body text and icons.
+- `--wp-color-muted`: skeletons, hovered rows and other quiet fills.
+- `--wp-color-muted-foreground`: hints, placeholders and secondary text.
+- `--wp-color-border`: borders of surfaces, tables, menus and dialogs.
+- `--wp-color-input`: borders of inputs, selects, checkboxes and switches.
+- `--wp-input-border-hover`: the input border on hover, unless disabled or invalid.
+- `--wp-tabs-pill-active-background`: the fill of the selected `pills` tab.
+- `--wp-tabs-pill-active-foreground`: the text of the selected `pills` tab.
+- `--wp-color-ring`: the focus outline; keep it at 3:1 against the background.
+- `--wp-color-primary`: primary buttons, checked controls and links.
+- `--wp-color-primary-foreground`: text on primary; keep it at 4.5:1 against primary.
+- `--wp-color-primary-hover`: primary buttons on hover.
+- `--wp-color-primary-soft`: the primary badge background.
+- `--wp-color-secondary`: secondary buttons.
+- `--wp-color-secondary-foreground`: text on secondary buttons.
+- `--wp-color-secondary-hover`: secondary buttons on hover.
+- `--wp-color-accent`: highlighted menu, select and combobox items.
+- `--wp-color-accent-foreground`: text on highlighted items.
+- `--wp-color-destructive`: destructive buttons, errors and invalid borders.
+- `--wp-color-destructive-foreground`: text on destructive buttons.
+- `--wp-color-destructive-hover`: destructive buttons on hover.
+- `--wp-color-destructive-soft`: error banners and the destructive badge background.
+- `--wp-color-destructive-border`: borders of error banners.
+- `--wp-color-success`: success text and toast borders.
+- `--wp-color-success-soft`: success badge and toast backgrounds.
+- `--wp-color-warning`: warning text and borders.
+- `--wp-color-warning-soft`: warning badge, toast and banner backgrounds.
+- `--wp-color-info`: info badge text.
+- `--wp-color-info-soft`: info badge background.
+- `--wp-color-overlay`: the dialog backdrop.
+- `--wp-color-surface`: raised surfaces: dialogs, menus, toasts and popovers.
+- `--wp-color-inverse-foreground`: text of the `inverse` button on dark surfaces.
+- `--wp-color-inverse-muted-foreground`: the resting `inverse` button text.
+- `--wp-color-inverse-hover`: the `inverse` button background on hover.
+- `--wp-spinner-indicator`: the spinner's moving arc.
+
+### Font
+
+- `--wp-font-sans`: the font family of every component.
+- `--wp-font-size-xs`: badges, hints and small labels.
+- `--wp-font-size-sm`: controls, menus, tables and most text.
+- `--wp-font-size-md`: dialog titles and large controls.
+- `--wp-font-weight-medium`: labels, buttons and titles.
+- `--wp-font-weight-semibold`: dialog titles.
+- `--wp-line-height-normal`: running text.
+- `--wp-line-height-none`: buttons, checkbox marks and the toast close.
+
+### Radius
+
+- `--wp-radius-sm`: checkboxes, skeletons and menu items.
+- `--wp-radius-md`: buttons, inputs and banners.
+- `--wp-radius-lg`: dialogs, tables and toasts.
+- `--wp-radius-full`: badges, switches and circles.
+
+### Spacing
+
+- `--wp-space-1`: the tightest gaps, inside badges and menu items.
+- `--wp-space-2`: gaps between a control and its label or icon.
+- `--wp-space-3`: control and cell padding.
+- `--wp-space-4`: surface padding and gaps between fields.
+- `--wp-space-6`: dialog and empty-table padding.
+- `--wp-space-8`: the largest padding and the toast offset.
+
+### Control sizes
+
+- `--wp-control-height-sm`: `sm` buttons, inputs, selects and comboboxes.
+- `--wp-control-height-md`: the default control height.
+- `--wp-control-height-lg`: `lg` controls.
+- `--wp-touch-target`: the minimum hit area on coarse pointers.
+- `--wp-border-width`: every border, and the menu separator's thickness.
+- `--wp-focus-ring-width`: the focus outline's thickness.
+- `--wp-focus-ring-offset`: the gap between a control and its focus outline.
+- `--wp-disabled-opacity`: the opacity of disabled controls and items.
+- `--wp-icon-size`: icons in buttons, the theme toggle and the menu indicator slot.
+- `--wp-icon-size-lg`: the empty-state icon.
+
+### Shadows
+
+Set this on both `:root` and the dark selector.
+
+- `--wp-shadow-overlay`: dialogs, menus, popovers, toasts and the offline banner.
+
+### Motion
+
+- `--wp-transition-duration`: hover, focus and switch transitions.
+- `--wp-spinner-duration`: one spinner turn.
+- `--wp-skeleton-duration`: one skeleton pulse.
+- `--wp-skeleton-pulse-opacity`: the skeleton's opacity at the bottom of its pulse.
+
+### Z-index
+
+- `--wp-z-overlay`: dialogs, menus, popovers and tooltips.
+- `--wp-z-toast`: the toast viewport and offline banner, above overlays.
+
+### Component dimensions
+
+- `--wp-spinner-stroke-width`: the spinner ring's thickness.
+- `--wp-spinner-size-xs`: the `xs` spinner.
+- `--wp-spinner-size-sm`: the `sm` spinner.
+- `--wp-spinner-size-md`: the `md` spinner.
+- `--wp-spinner-size-lg`: the `lg` spinner.
+- `--wp-spinner-size-xl`: the `xl` spinner.
+- `--wp-skeleton-height`: a `bar` skeleton's height.
+- `--wp-skeleton-meta-width`: the trailing block of a skeleton row.
+- `--wp-skeleton-circle-size`: a `circle` skeleton's diameter.
+- `--wp-switch-width`: the default switch track width.
+- `--wp-switch-height`: the default switch track height.
+- `--wp-switch-thumb-size`: the default switch thumb.
+- `--wp-switch-width-sm`: the `sm` switch track width.
+- `--wp-switch-height-sm`: the `sm` switch track height.
+- `--wp-switch-thumb-size-sm`: the `sm` switch thumb.
+- `--wp-switch-width-lg`: the `lg` switch track width.
+- `--wp-switch-height-lg`: the `lg` switch track height.
+- `--wp-switch-thumb-size-lg`: the `lg` switch thumb.
+- `--wp-switch-thumb-offset`: the gap between the switch thumb and its track.
+- `--wp-checkbox-size`: the default checkbox.
+- `--wp-checkbox-size-sm`: the `sm` checkbox.
+- `--wp-checkbox-size-lg`: the `lg` checkbox.
+- `--wp-inline-field-gap`: the gap between an `InlineField` control and its label.
+- `--wp-badge-height`: the badge height.
+- `--wp-textarea-min-height`: the multiline input's minimum height.
+- `--wp-tabs-indicator-width`: the active tab's underline.
+- `--wp-tabs-pill-radius`: the corners of a `pills` tab.
+- `--wp-empty-state-max-width`: the empty-state message's maximum width.
+- `--wp-empty-state-padding-y-sm`: the `sm` empty state's vertical padding.
+- `--wp-empty-state-padding-y-lg`: the `lg` empty state's vertical padding.
+- `--wp-table-compact-padding-y`: a `compact` table's vertical cell padding.
+- `--wp-table-compact-padding-x`: a `compact` table's horizontal cell padding.
+- `--wp-menu-compact-item-padding-y`: a `compact` menu's vertical item padding.
+- `--wp-menu-compact-item-padding-x`: a `compact` menu's horizontal item padding.
+- `--wp-select-max-height`: the tallest a select or combobox list grows.
+- `--wp-menu-min-width`: the narrowest a menu shrinks.
+- `--wp-tooltip-max-width`: the widest a tooltip grows.
+- `--wp-toast-width`: the toast viewport's width.
+- `--wp-dialog-width-sm`: the `sm` dialog's maximum width.
+- `--wp-dialog-width-md`: the `md` dialog's maximum width.
+- `--wp-dialog-width-lg`: the `lg` dialog's maximum width.
+- `--wp-dialog-width-xl`: the `xl` dialog's maximum width.
 
 ## Vendoring contract
 
