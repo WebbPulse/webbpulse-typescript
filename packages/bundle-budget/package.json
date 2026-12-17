@@ -1,6 +1,6 @@
 {
   "name": "@webbpulse/bundle-budget",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Per-chunk JavaScript and CSS size budgets for WebbPulse Vite frontends: a Vite plugin that records the build and a CLI that gates it.",
   "license": "UNLICENSED",
   "type": "module",
