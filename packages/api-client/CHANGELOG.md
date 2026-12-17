@@ -1,5 +1,13 @@
 # @webbpulse/api-client
 
+## 0.28.0
+
+### Minor Changes
+
+- 855e007: `usePolledQuery` refetches on focus, visibility, reconnect and the first activity after idle only when the key's data is older than `staleTimeMs` (default `intervalMs`, 30 seconds at the default interval), was invalidated, or the last attempt failed. `refetchOnFocus`, `refetchOnVisible` and the new `refetchOnReconnect` take `'always'` to read on every trigger as before. Several queries on one key now share a single follow-up read after an invalidation during a read.
+- 9144512: `shareReads` now merges GETs in flight for the same URL, credentials mode and headers even when they carry different `If-None-Match` or `If-Modified-Since` values, so polled queries under different keys reading one URL send one request. A 200 answers every caller; a 304 answers only callers that sent the same validators, and the rest read again together. Different bearer tokens still never share.
+- a21b7cd: Add `setPolledQueryData(key, dataOrUpdater, { updatedAt?, cacheTimeMs? })` and `getPolledQueryData(key, parse?)` to `@webbpulse/api-client/react`, so a list response can seed detail entries and a mutation's answer can be written without a refetch. `usePolledQuery` takes `initialData` (with `initialDataUpdatedAt`), which counts as fresh by `staleTimeMs`, and `placeholderData`, which is shown but never cached and is reported by the new `isPlaceholderData` result field.
+
 ## 0.27.1
 
 ### Patch Changes
