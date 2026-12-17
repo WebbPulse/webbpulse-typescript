@@ -3,7 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { Tabs, type TabItem, type TabListItem } from './index';
+import {
+  Tabs,
+  type TabItem,
+  type TabListItem,
+  type TabsVariant,
+} from './index';
 
 afterEach(cleanup);
 
@@ -129,4 +134,23 @@ describe('Tabs', () => {
     expect(onValueChange).toHaveBeenCalledWith('open');
     expect(open.getAttribute('aria-selected')).toBe('true');
   });
+
+  it.each([
+    [undefined, 'wp-tabs extra'],
+    ['underline', 'wp-tabs extra'],
+    ['pills', 'wp-tabs wp-tabs--pills extra'],
+  ] as const satisfies readonly (readonly [TabsVariant | undefined, string])[])(
+    'draws the %s style and merges a className after it',
+    (variant, classes) => {
+      const { container } = render(
+        <Tabs
+          label="Issue views"
+          tabs={TABS}
+          variant={variant}
+          className="extra"
+        />
+      );
+      expect(container.firstElementChild?.className).toBe(classes);
+    }
+  );
 });

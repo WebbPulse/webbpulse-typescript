@@ -2,7 +2,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { Button, Tooltip } from './index';
+import { Button, Tooltip, type TooltipVariant } from './index';
 
 afterEach(cleanup);
 
@@ -72,4 +72,25 @@ describe('Tooltip', () => {
     const bubble = document.querySelector('.wp-tooltip');
     expect(bubble?.className).toContain('wp-tooltip extra');
   });
+
+  it.each([
+    [undefined, 'wp-tooltip extra'],
+    ['inverted', 'wp-tooltip extra'],
+    ['surface', 'wp-tooltip wp-tooltip--surface extra'],
+  ] as const satisfies readonly (readonly [
+    TooltipVariant | undefined,
+    string,
+  ])[])(
+    'draws the %s style on the bubble and merges a className after it',
+    (variant, classes) => {
+      render(
+        <Tooltip text="Hello" defaultOpen variant={variant} className="extra">
+          <Button>Hi</Button>
+        </Tooltip>
+      );
+      expect(document.querySelector('.wp-tooltip')?.className).toContain(
+        classes
+      );
+    }
+  );
 });

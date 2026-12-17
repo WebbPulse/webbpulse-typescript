@@ -1,6 +1,29 @@
 import type * as React from 'react';
+import { cva, type VariantProps } from 'class-variance-authority';
 
 import { cn } from './cn';
+
+/**
+ * The class names for an empty state, by size. `sm` fits a panel or a menu,
+ * `md` a list, and `lg` a whole page.
+ */
+export const emptyStateVariants = cva('wp-empty-state', {
+  variants: {
+    size: {
+      sm: 'wp-empty-state--sm',
+      md: '',
+      lg: 'wp-empty-state--lg',
+    },
+  },
+  defaultVariants: {
+    size: 'md',
+  },
+});
+
+/** The sizes an EmptyState can take. */
+export type EmptyStateSize = NonNullable<
+  VariantProps<typeof emptyStateVariants>['size']
+>;
 
 /** Props for EmptyState: the message, an optional title, icon and action, and div attributes. */
 export interface EmptyStateProps extends Omit<
@@ -15,6 +38,8 @@ export interface EmptyStateProps extends Omit<
   icon?: React.ReactNode;
   /** The control that fills the space, such as a button creating the first item. */
   action?: React.ReactNode;
+  /** How much room the state takes. Defaults to `md`. */
+  size?: EmptyStateSize | undefined;
   /** A ref to the container. */
   ref?: React.Ref<HTMLDivElement>;
 }
@@ -23,7 +48,7 @@ export interface EmptyStateProps extends Omit<
  * The quiet, centred state a list or page shows when it has nothing in it,
  * with room for the action that fills it.
  *
- * @param props - The message, title, icon, action and div attributes.
+ * @param props - The message, title, icon, action, size and div attributes.
  * @returns The empty state.
  */
 export function EmptyState({
@@ -31,12 +56,17 @@ export function EmptyState({
   title,
   icon,
   action,
+  size,
   className,
   ref,
   ...props
 }: EmptyStateProps): React.JSX.Element {
   return (
-    <div ref={ref} className={cn('wp-empty-state', className)} {...props}>
+    <div
+      ref={ref}
+      className={cn(emptyStateVariants({ size }), className)}
+      {...props}
+    >
       {icon !== undefined && (
         <span aria-hidden="true" className="wp-empty-state-icon">
           {icon}

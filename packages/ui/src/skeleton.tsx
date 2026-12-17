@@ -1,12 +1,36 @@
 import type * as React from 'react';
+import { cva, type VariantProps } from 'class-variance-authority';
 
 import { cn } from './cn';
 
-/** Props for Skeleton: span attributes, sized through a class or style. */
+/**
+ * The class names for a skeleton, by shape. `bar` stands in for a line of
+ * text; `circle` for an avatar or icon.
+ */
+export const skeletonVariants = cva('wp-skeleton', {
+  variants: {
+    shape: {
+      bar: '',
+      circle: 'wp-skeleton--circle',
+    },
+  },
+  defaultVariants: {
+    shape: 'bar',
+  },
+});
+
+/** The shapes a Skeleton can take. */
+export type SkeletonShape = NonNullable<
+  VariantProps<typeof skeletonVariants>['shape']
+>;
+
+/** Props for Skeleton: a shape and span attributes, sized through a class or style. */
 export interface SkeletonProps extends Omit<
   React.HTMLAttributes<HTMLSpanElement>,
   'children'
 > {
+  /** What the placeholder stands in for. Defaults to `bar`. */
+  shape?: SkeletonShape | undefined;
   /** A ref to the bar element. */
   ref?: React.Ref<HTMLSpanElement>;
 }
@@ -15,10 +39,11 @@ export interface SkeletonProps extends Omit<
  * One pulsing placeholder bar. Decorative on its own, so it is hidden from
  * assistive technology; the container it sits in carries the spoken label.
  *
- * @param props - The bar's class, style and span attributes.
+ * @param props - The shape, class, style and span attributes.
  * @returns The bar.
  */
 export function Skeleton({
+  shape,
   className,
   ref,
   ...props
@@ -27,7 +52,7 @@ export function Skeleton({
     <span
       ref={ref}
       aria-hidden="true"
-      className={cn('wp-skeleton', className)}
+      className={cn(skeletonVariants({ shape }), className)}
       {...props}
     />
   );

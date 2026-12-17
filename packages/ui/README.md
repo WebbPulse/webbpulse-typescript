@@ -138,7 +138,10 @@ then flips direction, with `aria-sort` on its header cell. Sorting works
 uncontrolled (`defaultSort`) or controlled (`sort` and `onSortChange`). `rowKey`
 gives each row a stable key, `label` names the table, and `emptyState` replaces
 `Nothing to show.` when there are no rows. Every row renders; there is no
-virtualisation.
+virtualisation. `density` is `comfortable` (the default) or `compact`, which
+pads the header and body cells from `--wp-table-compact-padding-y` and
+`--wp-table-compact-padding-x`; the classes come from `tableVariants`, and the
+type is `TableDensity`.
 
 ```tsx
 <Table
@@ -286,7 +289,11 @@ works controlled (`value`, `onValueChange`) or uncontrolled (`defaultValue`,
 which defaults to the first tab). The arrow keys, Home and End move between
 tabs and select as they go, skipping disabled ones. With `listOnly` it renders
 the tab list alone, from tabs without `content`, for a filter whose results the
-page renders itself.
+page renders itself. `variant` is `underline` (the default), a bar under the
+selected tab, or `pills`, which drops the list's rule and fills the selected tab
+from `--wp-tabs-pill-active-background` and `--wp-tabs-pill-active-foreground`,
+rounded by `--wp-tabs-pill-radius`. The classes come from `tabsVariants`, and
+the type is `TabsVariant`.
 
 ```tsx
 <Tabs
@@ -303,8 +310,13 @@ page renders itself.
 Mount one `ToastProvider` near the root, then raise toasts from anywhere
 beneath it with `useToast()`, which returns `show(message, options)`,
 `error(message, options)`, `dismiss(id)` and `dismissAll()`. The options are
-`tone` (`info` or `error`), `description`, `action` (`{ label, onClick }`) and
-`duration`, plus `className` for that one toast. Info toasts are announced politely and error toasts assertively.
+`tone` (`info`, `success`, `warning` or `error`), `description`, `action`
+(`{ label, onClick }`) and `duration`, plus `className` for that one toast.
+`info` is the plain look; `success`, `warning` and `error` tint the border and
+background from `--wp-color-success`, `--wp-color-warning` and
+`--wp-color-destructive` and their `-soft` pairs. Error toasts are announced
+assertively and every other tone politely. The classes come from
+`toastVariants`, and the type is `ToastTone`.
 F8 moves focus to the toast region, and a toast pauses its timer while hovered
 or focused. The provider takes `duration` (default 5000), `limit` (default 3)
 and `label` for the region (default `Notifications`), and `viewportClassName`
@@ -313,6 +325,7 @@ and `toastClassName` for extra classes on the region and on every toast.
 ```tsx
 const toast = useToast();
 toast.show('Issue archived', { action: { label: 'Undo', onClick: restore } });
+toast.show('Settings saved', { tone: 'success' });
 toast.error('Save failed');
 ```
 
@@ -321,7 +334,10 @@ toast.error('Save failed');
 `Tooltip` wraps one focusable element and opens when it is hovered or gains
 keyboard focus, closing on Escape, blur or pointer leave. It takes `text`,
 `side`, `delayDuration` (default 300), `className` for the bubble and an
-optional controlled `open` with `onOpenChange`. It carries its own provider. A tooltip describes its control,
+optional controlled `open` with `onOpenChange`. `variant` is `inverted` (the
+default), drawn in the foreground colour, or `surface`, drawn like a menu on the
+surface colour with a border and shadow; the classes come from
+`tooltipVariants`, and the type is `TooltipVariant`. It carries its own provider. A tooltip describes its control,
 so an icon-only button still needs its own `aria-label`.
 
 ```tsx
@@ -341,7 +357,10 @@ a required `label`, `align` (`start` or `end`) and an optional controlled
 `onCheckedChange`, `keepOpen` to stay open after a toggle), `MenuSub` (a nested
 menu under a `label` item, opened with hover, a click or the right arrow),
 `MenuLabel` and `MenuSeparator`. `Menu`, each item, `MenuSub`, `MenuLabel`
-and `MenuSeparator` take `className`. The trigger opens it with a click, Enter, Space or the down arrow; the arrow keys,
+and `MenuSeparator` take `className`. `Menu` and `MenuSub` take `density`,
+`comfortable` (the default) or `compact`, which pads the items from
+`--wp-menu-compact-item-padding-y` and `--wp-menu-compact-item-padding-x`; the
+classes come from `menuVariants`, and the type is `MenuDensity`. The trigger opens it with a click, Enter, Space or the down arrow; the arrow keys,
 Home, End and typeahead move through the items; Escape closes it and returns
 focus to the trigger.
 
@@ -399,6 +418,19 @@ with a `Retry` button calling `onRetry`, busy while `retrying`. `OfflineBanner`
 is a polite status fixed at the foot of the window, shown only while offline:
 pass `online` from `@webbpulse/api-client`'s confirmed signal, or leave it out
 to follow `navigator.onLine` through `useBrowserOnline`.
+
+Each takes a variant, and each default is the look above. `Skeleton` takes
+`shape`, `bar` or `circle` (a `--wp-skeleton-circle-size` round placeholder for
+an avatar). `EmptyState` takes `size`, `sm`, `md` or `lg`, which sets its
+vertical padding from `--wp-empty-state-padding-y-sm`, `--wp-space-8` or
+`--wp-empty-state-padding-y-lg`. `LoadError` takes `variant`, `banner` (boxed in
+the destructive tint) or `inline` (the text and button with no box).
+`OfflineBanner` takes `tone`, `neutral` (the surface colour with a warning
+title) or `warning` (tinted with `--wp-color-warning` and
+`--wp-color-warning-soft`). The classes come from `skeletonVariants`,
+`emptyStateVariants`, `loadErrorVariants` and `offlineBannerVariants`, and the
+types are `SkeletonShape`, `EmptyStateSize`, `LoadErrorVariant` and
+`OfflineBannerTone`.
 
 ```tsx
 {
@@ -458,26 +490,33 @@ opacity and the motion durations.
 tokens, so a product theme can set every one. The defaults are the values the
 stylesheet used before it was tokenized, so the fallback look is unchanged.
 
-| Token                              | Default                 | Sets                                                           |
-| ---------------------------------- | ----------------------- | -------------------------------------------------------------- |
-| `--wp-border-width`                | `1px`                   | Every border, and the menu separator's thickness               |
-| `--wp-line-height-none`            | `1`                     | The line height of buttons, checkbox marks and the toast close |
-| `--wp-icon-size`                   | `1rem`                  | Icons in buttons, the theme toggle and the menu indicator slot |
-| `--wp-icon-size-lg`                | `1.5rem`                | The empty-state icon                                           |
-| `--wp-input-border-hover`          | `var(--wp-color-input)` | The input border on hover, unless disabled or invalid          |
-| `--wp-textarea-min-height`         | `5rem`                  | The multiline input's minimum height                           |
-| `--wp-badge-height`                | `1.25rem`               | The badge height                                               |
-| `--wp-spinner-size-xs` … `xl`      | `0.75rem` … `3rem`      | The spinner sizes: `0.75rem`, `1rem`, `1.5rem`, `2rem`, `3rem` |
-| `--wp-spinner-stroke-width`        | `2px`                   | The spinner ring's thickness                                   |
-| `--wp-switch-thumb-offset`         | `1px`                   | The gap between the switch thumb and its track                 |
-| `--wp-switch-width-sm`, `-lg`      | `1.75rem`, `2.75rem`    | The `sm` and `lg` switch track widths                          |
-| `--wp-switch-height-sm`, `-lg`     | `1rem`, `1.5rem`        | The `sm` and `lg` switch track heights                         |
-| `--wp-switch-thumb-size-sm`, `-lg` | `0.75rem`, `1.25rem`    | The `sm` and `lg` switch thumbs                                |
-| `--wp-checkbox-size-sm`, `-lg`     | `0.875rem`, `1.25rem`   | The `sm` and `lg` checkboxes                                   |
-| `--wp-tabs-indicator-width`        | `2px`                   | The active tab's underline                                     |
-| `--wp-skeleton-meta-width`         | `4rem`                  | The trailing block of a skeleton row                           |
-| `--wp-skeleton-pulse-opacity`      | `0.5`                   | The skeleton's opacity at the bottom of its pulse              |
-| `--wp-empty-state-max-width`       | `24rem`                 | The empty-state message's maximum width                        |
+| Token                                    | Default                                  | Sets                                                           |
+| ---------------------------------------- | ---------------------------------------- | -------------------------------------------------------------- |
+| `--wp-border-width`                      | `1px`                                    | Every border, and the menu separator's thickness               |
+| `--wp-line-height-none`                  | `1`                                      | The line height of buttons, checkbox marks and the toast close |
+| `--wp-icon-size`                         | `1rem`                                   | Icons in buttons, the theme toggle and the menu indicator slot |
+| `--wp-icon-size-lg`                      | `1.5rem`                                 | The empty-state icon                                           |
+| `--wp-input-border-hover`                | `var(--wp-color-input)`                  | The input border on hover, unless disabled or invalid          |
+| `--wp-textarea-min-height`               | `5rem`                                   | The multiline input's minimum height                           |
+| `--wp-badge-height`                      | `1.25rem`                                | The badge height                                               |
+| `--wp-spinner-size-xs` … `xl`            | `0.75rem` … `3rem`                       | The spinner sizes: `0.75rem`, `1rem`, `1.5rem`, `2rem`, `3rem` |
+| `--wp-spinner-stroke-width`              | `2px`                                    | The spinner ring's thickness                                   |
+| `--wp-switch-thumb-offset`               | `1px`                                    | The gap between the switch thumb and its track                 |
+| `--wp-switch-width-sm`, `-lg`            | `1.75rem`, `2.75rem`                     | The `sm` and `lg` switch track widths                          |
+| `--wp-switch-height-sm`, `-lg`           | `1rem`, `1.5rem`                         | The `sm` and `lg` switch track heights                         |
+| `--wp-switch-thumb-size-sm`, `-lg`       | `0.75rem`, `1.25rem`                     | The `sm` and `lg` switch thumbs                                |
+| `--wp-checkbox-size-sm`, `-lg`           | `0.875rem`, `1.25rem`                    | The `sm` and `lg` checkboxes                                   |
+| `--wp-tabs-indicator-width`              | `2px`                                    | The active tab's underline                                     |
+| `--wp-skeleton-meta-width`               | `4rem`                                   | The trailing block of a skeleton row                           |
+| `--wp-skeleton-pulse-opacity`            | `0.5`                                    | The skeleton's opacity at the bottom of its pulse              |
+| `--wp-empty-state-max-width`             | `24rem`                                  | The empty-state message's maximum width                        |
+| `--wp-empty-state-padding-y-sm`, `-lg`   | `var(--wp-space-4)`, `4rem`              | The `sm` and `lg` empty states' vertical padding               |
+| `--wp-tabs-pill-radius`                  | `var(--wp-radius-md)`                    | The corners of a `pills` tab                                   |
+| `--wp-tabs-pill-active-background`       | `var(--wp-color-muted)`                  | The fill of the selected `pills` tab                           |
+| `--wp-tabs-pill-active-foreground`       | `var(--wp-color-foreground)`             | The text of the selected `pills` tab                           |
+| `--wp-table-compact-padding-y`, `-x`     | `var(--wp-space-1)`, `var(--wp-space-2)` | A `compact` table's cell padding                               |
+| `--wp-menu-compact-item-padding-y`, `-x` | `var(--wp-space-1)`, `var(--wp-space-2)` | A `compact` menu's item padding                                |
+| `--wp-skeleton-circle-size`              | `2rem`                                   | A `circle` skeleton's diameter                                 |
 
 ### With Tailwind
 

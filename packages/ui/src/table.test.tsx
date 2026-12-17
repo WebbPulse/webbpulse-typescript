@@ -2,7 +2,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { Table, type TableColumn } from './index';
+import { Table, type TableColumn, type TableDensity } from './index';
 
 afterEach(cleanup);
 
@@ -304,4 +304,28 @@ describe('Table', () => {
       within(auth ?? document.body).getAllByRole('cell')[0]?.className
     ).toBe('wp-table-cell wp-table-cell--top name-col is-sec');
   });
+
+  it.each([
+    [undefined, 'wp-table-wrapper extra'],
+    ['comfortable', 'wp-table-wrapper extra'],
+    ['compact', 'wp-table-wrapper wp-table-wrapper--compact extra'],
+  ] as const satisfies readonly (readonly [
+    TableDensity | undefined,
+    string,
+  ])[])(
+    'draws the %s density and merges a className after it',
+    (density, classes) => {
+      render(
+        <Table
+          label="Scopes"
+          columns={COLUMNS}
+          rows={ROWS}
+          rowKey={(row) => row.name}
+          density={density}
+          className="extra"
+        />
+      );
+      expect(screen.getByRole('table').parentElement?.className).toBe(classes);
+    }
+  );
 });

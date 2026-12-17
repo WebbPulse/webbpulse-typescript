@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { cva, type VariantProps } from 'class-variance-authority';
 
 import { cn } from './cn';
 
@@ -57,6 +58,27 @@ export interface StaticTableColumn<Row> extends TableColumnBase<Row> {
 export type TableColumn<Row> =
   SortableTableColumn<Row> | StaticTableColumn<Row>;
 
+/**
+ * The class names for a Table's scrolling wrapper, by density. `compact`
+ * tightens the header and cell padding for dense data.
+ */
+export const tableVariants = cva('wp-table-wrapper', {
+  variants: {
+    density: {
+      comfortable: '',
+      compact: 'wp-table-wrapper--compact',
+    },
+  },
+  defaultVariants: {
+    density: 'comfortable',
+  },
+});
+
+/** The densities a Table can take. */
+export type TableDensity = NonNullable<
+  VariantProps<typeof tableVariants>['density']
+>;
+
 /** Props for Table: the columns, the rows, the sort state and the empty state. */
 export interface TableProps<Row> {
   /** The columns, in display order. */
@@ -75,6 +97,8 @@ export interface TableProps<Row> {
   onSortChange?: (sort: TableSort) => void;
   /** What the body shows when there are no rows. Defaults to `Nothing to show.` */
   emptyState?: React.ReactNode;
+  /** How tightly the cells are padded. Defaults to `comfortable`. */
+  density?: TableDensity | undefined;
   /** Extra classes for the scrolling wrapper, appended after its own. */
   className?: string;
 }
@@ -166,6 +190,7 @@ export function Table<Row>({
   defaultSort = null,
   onSortChange,
   emptyState = 'Nothing to show.',
+  density,
   className,
 }: TableProps<Row>): React.JSX.Element {
   const [uncontrolledSort, setUncontrolledSort] =
@@ -180,7 +205,7 @@ export function Table<Row>({
   };
 
   return (
-    <div className={cn('wp-table-wrapper', className)}>
+    <div className={cn(tableVariants({ density }), className)}>
       <table className="wp-table" aria-label={label}>
         <thead>
           <tr>

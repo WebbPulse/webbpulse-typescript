@@ -1,5 +1,6 @@
 import type * as React from 'react';
 import { useSyncExternalStore } from 'react';
+import { cva, type VariantProps } from 'class-variance-authority';
 
 import { cn } from './cn';
 
@@ -50,6 +51,28 @@ export function useBrowserOnline(): boolean {
   );
 }
 
+/**
+ * The class names for an offline banner, by tone. `neutral` sits on the surface
+ * colour with only its title in the warning colour; `warning` tints the whole
+ * banner.
+ */
+export const offlineBannerVariants = cva('wp-offline-banner', {
+  variants: {
+    tone: {
+      neutral: '',
+      warning: 'wp-offline-banner--warning',
+    },
+  },
+  defaultVariants: {
+    tone: 'neutral',
+  },
+});
+
+/** The tones an OfflineBanner can take. */
+export type OfflineBannerTone = NonNullable<
+  VariantProps<typeof offlineBannerVariants>['tone']
+>;
+
 /** Props for OfflineBanner: the online state, its text and div attributes. */
 export interface OfflineBannerProps extends Omit<
   React.HTMLAttributes<HTMLDivElement>,
@@ -66,6 +89,8 @@ export interface OfflineBannerProps extends Omit<
   title?: string;
   /** What being offline means here. */
   message?: React.ReactNode;
+  /** How loudly the banner is tinted. Defaults to `neutral`. */
+  tone?: OfflineBannerTone | undefined;
   /** A ref to the banner. */
   ref?: React.Ref<HTMLDivElement>;
 }
@@ -75,13 +100,14 @@ export interface OfflineBannerProps extends Omit<
  * connection. It is a polite status, shown only while offline and gone as soon
  * as the connection is back.
  *
- * @param props - The online state, text and div attributes.
+ * @param props - The online state, text, tone and div attributes.
  * @returns The banner while offline, otherwise nothing.
  */
 export function OfflineBanner({
   online,
   title = 'Offline',
   message = 'Changes will not save until you reconnect.',
+  tone,
   className,
   ref,
   ...props
@@ -95,7 +121,7 @@ export function OfflineBanner({
       ref={ref}
       role="status"
       aria-live="polite"
-      className={cn('wp-offline-banner', className)}
+      className={cn(offlineBannerVariants({ tone }), className)}
       {...props}
     >
       <span className="wp-offline-banner-title">{title}</span>

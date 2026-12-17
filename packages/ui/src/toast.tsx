@@ -1,10 +1,32 @@
 import * as React from 'react';
 import * as ToastPrimitive from '@radix-ui/react-toast';
+import { cva, type VariantProps } from 'class-variance-authority';
 
 import { cn } from './cn';
 
-/** How a toast reads: a plain confirmation, or a failure announced assertively. */
-export type ToastTone = 'info' | 'error';
+/**
+ * The class names for a toast, by tone. `info` is the plain look; `success`,
+ * `warning` and `error` tint the border and background.
+ */
+export const toastVariants = cva('wp-toast', {
+  variants: {
+    tone: {
+      info: '',
+      success: 'wp-toast--success',
+      warning: 'wp-toast--warning',
+      error: 'wp-toast--error',
+    },
+  },
+  defaultVariants: {
+    tone: 'info',
+  },
+});
+
+/**
+ * How a toast reads: a plain notice, a success, a warning, or a failure, which
+ * alone is announced assertively.
+ */
+export type ToastTone = NonNullable<VariantProps<typeof toastVariants>['tone']>;
 
 /** A button a toast carries, such as Undo. */
 export interface ToastAction {
@@ -132,8 +154,7 @@ export function ToastProvider({
           <ToastPrimitive.Root
             key={toast.id}
             className={cn(
-              'wp-toast',
-              toast.tone === 'error' && 'wp-toast--error',
+              toastVariants({ tone: toast.tone }),
               toastClassName,
               toast.className
             )}
