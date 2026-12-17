@@ -14,6 +14,7 @@ export declare const perfRules: {
   'no-fetch-in-effect': Rule.RuleModule;
   'no-full-drain': Rule.RuleModule;
   'no-interval-polling': Rule.RuleModule;
+  'no-length-as-total': Rule.RuleModule;
   'no-serial-pagination': Rule.RuleModule;
   'prefer-parallel-reads': Rule.RuleModule;
 };
@@ -21,7 +22,10 @@ export declare const perfRules: {
 /** The `webbpulse-perf` plugin. */
 export declare const perfPlugin: ESLint.Plugin;
 
-/** Every `webbpulse-perf` rule at `error`. */
+/** The report-only rules, off in every preset until a product opts in. */
+export declare const PERF_REPORT_ONLY_RULES: ReadonlySet<string>;
+
+/** Every `webbpulse-perf` rule at `error`, except the report-only ones at `off`. */
 export declare const PERF_RULES: Linter.RulesRecord;
 
 export default perfPlugin;
