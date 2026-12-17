@@ -2773,6 +2773,18 @@ export {
   type QueryCacheStore,
 } from './persist.js';
 export {
+  useAllPages,
+  usePagedList,
+  type AllPagesOptions,
+  type AllPagesResult,
+  type CursorPage,
+  type FullFetchReason,
+  type PagedListOptions,
+  type PagedListResult,
+  type PageFetchContext,
+  type PageFetcher,
+} from './paged-list.js';
+export {
   invalidateQueries,
   serializeQueryKey,
   subscribeToRefetch,

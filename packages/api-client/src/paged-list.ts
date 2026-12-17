@@ -1,0 +1,361 @@
+/**
+ * Cursor paged lists for React. A list view draws page one the moment it
+ * arrives and reads later pages only when asked; draining every page is a
+ * separate, explicit hook that has to say why it needs the whole set.
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import {
+  serializeQueryKey,
+  subscribeToRefetch,
+  type QueryKey,
+} from './refetch-registry.js';
+
+/** What a page fetcher receives alongside the cursor. */
+export interface PageFetchContext {
+  /**
+   * Aborts when the list is superseded by a key change, a refetch or unmount.
+   * Pass it straight to the client.
+   */
+  signal: AbortSignal;
+}
+
+/**
+ * One page of a cursor paged list. Map the backend's body into it, for
+ * example `{ items: body.issues, nextCursor: body.next_cursor }`. A null,
+ * undefined or empty `nextCursor` means this was the last page.
+ */
+export interface CursorPage<T> {
+  /** The rows on this page, in order. */
+  items: readonly T[];
+  /** The cursor that reads the page after this one, or nothing at the end. */
+  nextCursor: string | null | undefined;
+}
+
+/**
+ * Reads one page. `cursor` is undefined for page one and the previous page's
+ * `nextCursor` after that.
+ */
+export type PageFetcher<T> = (
+  cursor: string | undefined,
+  context: PageFetchContext
+) => Promise<CursorPage<T>>;
+
+/** Options shared by {@link usePagedList} and {@link useAllPages}. */
+export interface PagedListOptions<T> {
+  /** Reads one page. Read through a ref, so an inline closure is fine. */
+  fetchPage: PageFetcher<T>;
+  /**
+   * The key naming the list, with every filter the fetcher closes over, as
+   * `['issues', teamId, status]`. Changing it starts again from page one, and
+   * invalidating it with `invalidateQueries` or `useMutationWithRefetch`
+   * reloads from page one. Compared by its serialisation, so an inline array
+   * does not restart anything.
+   */
+  queryKey: QueryKey;
+  /** When false, nothing is read and the list holds no items. Defaults to true. */
+  enabled?: boolean;
+}
+
+/** What {@link usePagedList} returns. */
+export interface PagedListResult<T> {
+  /**
+   * Every row read so far, page one first, or null until page one arrives.
+   * Never holds a previous key's rows.
+   */
+  items: readonly T[] | null;
+  /** True while a later page can still be read with `fetchNext`. */
+  hasMore: boolean;
+  /** True while page one is in flight. */
+  isLoading: boolean;
+  /** True while a later page is in flight. */
+  isFetchingNext: boolean;
+  /**
+   * The last failure, or null. A failed later page keeps the rows already
+   * read and `hasMore`, so calling `fetchNext` again retries it.
+   */
+  error: unknown;
+  /** How many pages have been read for the current key. */
+  pageCount: number;
+  /**
+   * Reads the next page and appends its rows. Does nothing while page one or
+   * another page is in flight, or when `hasMore` is false.
+   */
+  fetchNext: () => void;
+  /** Drops every page read and reads page one again. */
+  refetch: () => void;
+}
+
+/**
+ * Why a caller needs every page rather than the first. A string literal union
+ * on purpose: adding a reason is a reviewed change to this package, not a
+ * free-text escape hatch at the call site.
+ *
+ * - `export`: writing the whole set to a file or the clipboard.
+ * - `bulk-edit`: applying one change to every matching row.
+ * - `client-side-aggregate`: a count, sum or chart the backend cannot compute.
+ * - `completeness-critical`: a view that is wrong, not merely short, when
+ *   rows are missing, such as a picker that must offer every option.
+ */
+export type FullFetchReason =
+  'export' | 'bulk-edit' | 'client-side-aggregate' | 'completeness-critical';
+
+/** Options for {@link useAllPages}. */
+export interface AllPagesOptions<T> extends PagedListOptions<T> {
+  /** Why this call site must read every page. Required. */
+  reason: FullFetchReason;
+}
+
+/** What {@link useAllPages} returns. */
+export interface AllPagesResult<T> {
+  /** Every row across every page, or null until the last page arrives. */
+  items: readonly T[] | null;
+  /** True until the last page arrives or a page fails. */
+  isLoading: boolean;
+  /** The failure that stopped the drain, or null. */
+  error: unknown;
+  /** How many pages have been read so far for the current key. */
+  pageCount: number;
+  /** Drops every page read and drains again from page one. */
+  refetch: () => void;
+  /** The reason the call site gave, for logging and review. */
+  reason: FullFetchReason;
+}
+
+type PagedStatus = 'disabled' | 'loading' | 'idle' | 'fetching-next';
+
+interface PagedState<T> {
+  key: string;
+  status: PagedStatus;
+  items: readonly T[] | null;
+  cursor: string | undefined;
+  error: unknown;
+  pageCount: number;
+}
+
+/**
+ * The state a key starts in, before its first page is read.
+ *
+ * @param key - The serialised query key.
+ * @param enabled - Whether the list reads at all.
+ * @returns The starting state.
+ */
+function initialState<T>(key: string, enabled: boolean): PagedState<T> {
+  return {
+    key,
+    status: enabled ? 'loading' : 'disabled',
+    items: null,
+    cursor: undefined,
+    error: null,
+    pageCount: 0,
+  };
+}
+
+/**
+ * The cursor to read next, or undefined when the list has ended. A page that
+ * hands back the cursor it was read with also ends the list, so a backend that
+ * repeats itself cannot spin the drain forever.
+ *
+ * @param page - The page just read.
+ * @param usedCursor - The cursor that page was read with.
+ * @returns The next cursor, or undefined at the end.
+ */
+function nextCursorOf<T>(
+  page: CursorPage<T>,
+  usedCursor: string | undefined
+): string | undefined {
+  const next = page.nextCursor;
+  if (typeof next !== 'string' || next === '' || next === usedCursor) {
+    return undefined;
+  }
+  return next;
+}
+
+/**
+ * A cursor paged list that draws page one as soon as it resolves and reads
+ * each later page only when `fetchNext` is called. Page two is never requested
+ * on its own: wire `fetchNext` to a "Load more" button or a scroll sentinel.
+ *
+ * @param options - The page fetcher, the list's key and whether it is enabled.
+ * @example
+ * ```ts
+ * const { items, hasMore, fetchNext } = usePagedList({
+ *   queryKey: ['issues', teamId],
+ *   fetchPage: async (cursor, { signal }) => {
+ *     const { data } = await client.get<IssuePage>('/issues/', {
+ *       query: { team_id: teamId, cursor },
+ *       signal,
+ *     });
+ *     return { items: data.issues, nextCursor: data.next_cursor };
+ *   },
+ * });
+ * ```
+ * @returns The rows read so far and the controls to read more.
+ */
+export function usePagedList<T>(
+  options: PagedListOptions<T>
+): PagedListResult<T> {
+  const { fetchPage, queryKey, enabled = true } = options;
+  const serializedKey = serializeQueryKey(queryKey);
+
+  const fetchPageRef = useRef(fetchPage);
+  fetchPageRef.current = fetchPage;
+
+  const [stored, setStored] = useState<PagedState<T>>(() =>
+    initialState(serializedKey, enabled)
+  );
+  const state =
+    stored.key === serializedKey && (stored.status === 'disabled') === !enabled
+      ? stored
+      : initialState<T>(serializedKey, enabled);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  const controller = useRef<AbortController | undefined>(undefined);
+  const [reloads, setReloads] = useState(0);
+
+  const read = useCallback(
+    async (key: string, cursor: string | undefined): Promise<void> => {
+      controller.current?.abort();
+      const own = new AbortController();
+      controller.current = own;
+      try {
+        const page = await fetchPageRef.current(cursor, {
+          signal: own.signal,
+        });
+        if (own.signal.aborted) {
+          return;
+        }
+        setStored((previous) => {
+          const base =
+            previous.key === key ? previous : initialState<T>(key, true);
+          return {
+            key,
+            status: 'idle',
+            items: [...(base.items ?? []), ...page.items],
+            cursor: nextCursorOf(page, cursor),
+            error: null,
+            pageCount: base.pageCount + 1,
+          };
+        });
+      } catch (thrown) {
+        if (own.signal.aborted) {
+          return;
+        }
+        setStored((previous) => {
+          const base =
+            previous.key === key ? previous : initialState<T>(key, true);
+          return { ...base, key, status: 'idle', error: thrown };
+        });
+      } finally {
+        if (controller.current === own) {
+          controller.current = undefined;
+        }
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!enabled) {
+      setStored(initialState<T>(serializedKey, false));
+      return;
+    }
+    setStored(initialState<T>(serializedKey, true));
+    void read(serializedKey, undefined);
+    return () => {
+      controller.current?.abort();
+      controller.current = undefined;
+    };
+  }, [enabled, serializedKey, reloads, read]);
+
+  const refetch = useCallback((): void => {
+    setReloads((count) => count + 1);
+  }, []);
+
+  useEffect(() => {
+    if (!enabled) {
+      return;
+    }
+    return subscribeToRefetch(serializedKey, refetch);
+  }, [enabled, serializedKey, refetch]);
+
+  const fetchNext = useCallback((): void => {
+    const current = stateRef.current;
+    if (
+      current.status !== 'idle' ||
+      current.items === null ||
+      current.cursor === undefined
+    ) {
+      return;
+    }
+    const cursor = current.cursor;
+    const next: PagedState<T> = { ...current, status: 'fetching-next' };
+    stateRef.current = next;
+    setStored(next);
+    void read(current.key, cursor);
+  }, [read]);
+
+  const { items, status, cursor, error, pageCount } = state;
+  return useMemo(
+    () => ({
+      items,
+      hasMore: items !== null && cursor !== undefined,
+      isLoading: status === 'loading',
+      isFetchingNext: status === 'fetching-next',
+      error,
+      pageCount,
+      fetchNext,
+      refetch,
+    }),
+    [items, cursor, status, error, pageCount, fetchNext, refetch]
+  );
+}
+
+/**
+ * Reads every page of a cursor paged list, one after another, and returns the
+ * rows only once the last page has arrived. This is the one shared way to
+ * drain a list, and it costs a request per page before anything draws, so it
+ * demands a {@link FullFetchReason}. A list view should use
+ * {@link usePagedList} instead.
+ *
+ * @param options - The reason, the page fetcher, the list's key and whether it
+ *   is enabled.
+ * @example
+ * ```ts
+ * const { items } = useAllPages({
+ *   reason: 'export',
+ *   queryKey: ['issues', teamId, 'export'],
+ *   fetchPage: readIssuePage,
+ * });
+ * ```
+ * @returns Every row once the drain completes, and its progress.
+ */
+export function useAllPages<T>(options: AllPagesOptions<T>): AllPagesResult<T> {
+  const { reason, ...listOptions } = options;
+  const list = usePagedList(listOptions);
+  const { items, hasMore, isLoading, isFetchingNext, error, pageCount } = list;
+  const { fetchNext, refetch } = list;
+
+  const draining = error === null && (isLoading || isFetchingNext || hasMore);
+  const complete = error === null && !draining && items !== null;
+
+  useEffect(() => {
+    if (error === null && hasMore && !isFetchingNext) {
+      fetchNext();
+    }
+  }, [error, hasMore, isFetchingNext, fetchNext, pageCount]);
+
+  return useMemo(
+    () => ({
+      items: complete ? items : null,
+      isLoading: draining,
+      error,
+      pageCount,
+      refetch,
+      reason,
+    }),
+    [complete, draining, items, error, pageCount, refetch, reason]
+  );
+}
