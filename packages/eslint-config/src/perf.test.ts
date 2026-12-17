@@ -460,8 +460,81 @@ describe('webbpulse-perf', () => {
         }`,
         filename: SERVICE_FILE,
       },
+      {
+        code: `export async function pollUntilDone(maxAttempts: number) {
+          for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+            const status = await getStatus(jobId);
+            if (status.done) break;
+            await sleep(1000);
+          }
+        }`,
+        filename: SERVICE_FILE,
+      },
+      {
+        code: `export async function firstNonEmpty(cursor: string | null) {
+          for (let attempt = 0; attempt < 3; attempt += 1) {
+            const page = await getPage(cursor);
+            if (page.cursor === null) break;
+            out.push(...page.items);
+          }
+        }`,
+        filename: SERVICE_FILE,
+      },
+      {
+        code: `export function scan(text: string) {
+          let cursor = 0;
+          while (true) {
+            cursor = text.indexOf(' ', cursor) + 1;
+            if (cursor === 0) break;
+          }
+        }`,
+        filename: SERVICE_FILE,
+      },
     ],
     invalid: [
+      {
+        code: `export async function listAll(maxPages: number) {
+          const items: Item[] = [];
+          let cursor: string | undefined;
+          for (let page = 0; page < maxPages; page += 1) {
+            const result = await fetchPage(cursor);
+            items.push(...result.items);
+            if (result.cursor === null) break;
+            cursor = result.cursor;
+          }
+          return items;
+        }`,
+        filename: SERVICE_FILE,
+        errors: [{ messageId: 'drainLoop', line: 4 }],
+      },
+      {
+        code: `export async function all() {
+          let cursor: string | null = null;
+          while (true) {
+            const page = await apiClient.get('/items', { query: { cursor } });
+            out.push(...page.items);
+            if (!page.next_cursor) break;
+            cursor = page.next_cursor;
+          }
+        }`,
+        filename: SERVICE_FILE,
+        errors: [{ messageId: 'drainLoop', line: 3 }],
+      },
+      {
+        code: `export async function all() {
+          let nextCursor: string | undefined;
+          for (;;) {
+            const page = await getPage(nextCursor);
+            out.push(...page.items);
+            if (!page.hasMore) {
+              return out;
+            }
+            nextCursor = page.nextCursor;
+          }
+        }`,
+        filename: SERVICE_FILE,
+        errors: [{ messageId: 'drainLoop', line: 3 }],
+      },
       {
         code: USE_WORKSPACE_PROJECTS,
         filename: 'src/hooks/useWorkspaceProjects.ts',
