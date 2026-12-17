@@ -10,6 +10,7 @@ import {
 } from 'vitest';
 
 import { createApiClient } from './client.js';
+import { clearSharedReads } from './fetch-policies.js';
 import {
   clearPolledQueryCache,
   DEFAULT_CACHE_TIME_MS,
@@ -1850,6 +1851,82 @@ describe('usePolledQuery seeding', () => {
     await settle();
     expect(result.current.data).toBe('full');
     expect(result.current.isPlaceholderData).toBe(false);
+  });
+});
+
+describe('usePolledQuery shared reads across keys', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    setVisibility('visible');
+    clearPolledQueryCache();
+    clearSharedReads();
+  });
+
+  afterEach(() => {
+    clearSharedReads();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('sends one request when three keys read one URL together', async () => {
+    let version = 0;
+    const fetchImpl = vi.fn(() => {
+      version += 1;
+      return Promise.resolve(
+        new Response(JSON.stringify({ version }), {
+          status: 200,
+          headers: {
+            'content-type': 'application/json',
+            etag: `"v${String(version)}"`,
+          },
+        })
+      );
+    });
+    const client = createApiClient({
+      baseUrl: 'https://api.example.com',
+      fetch: fetchImpl,
+      retries: 0,
+      timeoutMs: 0,
+      shareReads: { freshMs: 2000 },
+    });
+    const readStatuses = ({
+      signal,
+      headers,
+    }: PolledQueryContext): Promise<PolledResponse<unknown>> =>
+      client
+        .get('/teams/T1/statuses', { signal, headers })
+        .then(polledResponse);
+    const mount = (key: string) =>
+      renderHook(() =>
+        usePolledQuery(readStatuses, {
+          queryKey: ['statuses', key],
+          intervalMs: 60_000,
+        })
+      );
+
+    const sidebar = mount('sidebar');
+    await settle();
+    await advance(3000);
+    const board = mount('board');
+    const chip = mount('chip');
+    await settle();
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+
+    await advance(3000);
+    await act(async () => {
+      invalidateQueries([
+        ['statuses', 'sidebar'],
+        ['statuses', 'board'],
+        ['statuses', 'chip'],
+      ]);
+      await Promise.resolve();
+    });
+    await settle();
+
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    for (const view of [sidebar, board, chip]) {
+      expect(view.result.current.data).toEqual({ version: 3 });
+    }
   });
 });
 

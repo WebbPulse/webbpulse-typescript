@@ -741,11 +741,16 @@ const client = createApiClient({
 ```
 
 - **`shareReads: { freshMs }`.** Identical GETs in flight together send one
-  request, and a successful answer is reused for `freshMs`. Identical means
-  the same URL, credentials mode and headers, so two bearer tokens or two
-  `If-None-Match` values never share. Any write, from any client on the page,
-  empties the reuse window. A caller that aborts leaves the others waiting;
-  the request itself aborts only once nobody is left on it.
+  request, however long it takes, and a successful answer is reused for
+  `freshMs`. Identical means the same URL, credentials mode and headers, so
+  two bearer tokens never share. The conditional headers (`If-None-Match`,
+  `If-Modified-Since`) are left out, so polled queries under different keys
+  that hold different ETags for one URL still share a read: a 200 answers
+  every caller, and a 304 answers only the callers that sent the same
+  validators, while the rest read again together with their own. Any write,
+  from any client on the page, empties the reuse window. A caller that aborts
+  leaves the others waiting; the request itself aborts only once nobody is
+  left on it.
 - **`rateLimit`.** A 429 is waited out up to `retries` times. The wait comes
   from `Retry-After`, then `RateLimit-Reset`, then `X-RateLimit-Reset`, then
   the `RateLimit` field's `t=`, each read as delta seconds, epoch seconds or

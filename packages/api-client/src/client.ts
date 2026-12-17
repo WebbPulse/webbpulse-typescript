@@ -731,14 +731,14 @@ export class ApiClient {
     if (share === undefined || share === false || init.method !== 'GET') {
       return this.fetchImpl(url, init);
     }
-    const key = sharedReadKey(
+    const identity = sharedReadKey(
       url,
       init.credentials,
       init.headers,
       UNSHARED_HEADERS
     );
     return fetchShared(
-      key,
+      identity,
       share.freshMs,
       (signal) => this.fetchImpl(url, { ...init, signal }),
       init.signal
