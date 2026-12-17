@@ -1,5 +1,13 @@
 # @webbpulse/auth
 
+## 0.43.2
+
+### Patch Changes
+
+- ea3d32d: A TOTP or recovery-code call that fails on the network or times out now resolves to `request-failed` with "Could not reach the server. Check your connection and try again." instead of the api-client's message, which named the URL. `useTotpPanel` accepts `messages.requestFailed` to replace that sentence.
+- Updated dependencies [738a928]
+  - @webbpulse/api-client@0.33.0
+
 ## 0.43.1
 
 ### Patch Changes
