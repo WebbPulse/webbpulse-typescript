@@ -82,8 +82,16 @@
   --wp-switch-width: 2.25rem;
   --wp-switch-height: 1.25rem;
   --wp-switch-thumb-size: 1rem;
+  --wp-switch-width-sm: 1.75rem;
+  --wp-switch-height-sm: 1rem;
+  --wp-switch-thumb-size-sm: 0.75rem;
+  --wp-switch-width-lg: 2.75rem;
+  --wp-switch-height-lg: 1.5rem;
+  --wp-switch-thumb-size-lg: 1.25rem;
   --wp-switch-thumb-offset: 1px;
   --wp-checkbox-size: 1rem;
+  --wp-checkbox-size-sm: 0.875rem;
+  --wp-checkbox-size-lg: 1.25rem;
   --wp-badge-height: 1.25rem;
   --wp-textarea-min-height: 5rem;
   --wp-tabs-indicator-width: 2px;

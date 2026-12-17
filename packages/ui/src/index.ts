@@ -11,7 +11,12 @@ export {
   type ButtonSize,
   type ButtonVariant,
 } from './button';
-export { Checkbox, type CheckboxProps } from './checkbox';
+export {
+  Checkbox,
+  checkboxVariants,
+  type CheckboxProps,
+  type CheckboxSize,
+} from './checkbox';
 export {
   cn,
   createCn,
@@ -24,6 +29,7 @@ export {
 export {
   Combobox,
   ComboboxList,
+  comboboxTriggerVariants,
   matchComboboxOption,
   type ComboboxFilter,
   type ComboboxListProps,
@@ -32,6 +38,7 @@ export {
   type ComboboxOption,
   type ComboboxProps,
   type ComboboxSingleProps,
+  type ComboboxSize,
 } from './combobox';
 export {
   CopyButton,
@@ -62,6 +69,7 @@ export {
   inputVariants,
   Textarea,
   type InputProps,
+  type InputSize,
   type TextareaProps,
 } from './input';
 export { LoadError, type LoadErrorProps } from './load-error';
@@ -84,7 +92,13 @@ export {
   useBrowserOnline,
   type OfflineBannerProps,
 } from './offline-banner';
-export { Select, type SelectOption, type SelectProps } from './select';
+export {
+  Select,
+  selectTriggerVariants,
+  type SelectOption,
+  type SelectProps,
+  type SelectSize,
+} from './select';
 export {
   Skeleton,
   SkeletonRows,
@@ -97,7 +111,12 @@ export {
   type SpinnerProps,
   type SpinnerSize,
 } from './spinner';
-export { Switch, type SwitchProps } from './switch';
+export {
+  Switch,
+  switchVariants,
+  type SwitchProps,
+  type SwitchSize,
+} from './switch';
 export {
   Table,
   type SortableTableColumn,

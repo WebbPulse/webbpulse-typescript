@@ -589,6 +589,25 @@
   cursor: pointer;
 }
 
+.wp-input--sm,
+.wp-select-trigger--sm,
+.wp-combobox-trigger--sm {
+  height: var(--wp-control-height-sm);
+  font-size: var(--wp-font-size-xs);
+}
+
+.wp-input--lg,
+.wp-select-trigger--lg,
+.wp-combobox-trigger--lg {
+  height: var(--wp-control-height-lg);
+  font-size: var(--wp-font-size-md);
+}
+
+.wp-input--multiline.wp-input--sm,
+.wp-input--multiline.wp-input--lg {
+  height: auto;
+}
+
 .wp-combobox-trigger[data-placeholder] {
   color: var(--wp-color-muted-foreground);
 }
@@ -797,6 +816,18 @@
   transition: background-color var(--wp-transition-duration);
 }
 
+.wp-switch--sm {
+  --wp-switch-width: var(--wp-switch-width-sm);
+  --wp-switch-height: var(--wp-switch-height-sm);
+  --wp-switch-thumb-size: var(--wp-switch-thumb-size-sm);
+}
+
+.wp-switch--lg {
+  --wp-switch-width: var(--wp-switch-width-lg);
+  --wp-switch-height: var(--wp-switch-height-lg);
+  --wp-switch-thumb-size: var(--wp-switch-thumb-size-lg);
+}
+
 .wp-switch[data-state='checked'] {
   background-color: var(--wp-color-primary);
 }
@@ -846,6 +877,14 @@
   font-size: var(--wp-font-size-xs);
   line-height: var(--wp-line-height-none);
   cursor: pointer;
+}
+
+.wp-checkbox--sm {
+  --wp-checkbox-size: var(--wp-checkbox-size-sm);
+}
+
+.wp-checkbox--lg {
+  --wp-checkbox-size: var(--wp-checkbox-size-lg);
 }
 
 .wp-checkbox[data-state='checked'],

@@ -1,7 +1,30 @@
 import type * as React from 'react';
 import * as SelectPrimitive from '@radix-ui/react-select';
+import { cva, type VariantProps } from 'class-variance-authority';
 
 import { cn } from './cn';
+
+/**
+ * The class names for a Select trigger. `size` picks the control height and
+ * font size: `sm`, `md` (the default) or `lg`.
+ */
+export const selectTriggerVariants = cva('wp-select-trigger', {
+  variants: {
+    size: {
+      sm: 'wp-select-trigger--sm',
+      md: '',
+      lg: 'wp-select-trigger--lg',
+    },
+  },
+  defaultVariants: {
+    size: 'md',
+  },
+});
+
+/** The control sizes Select takes. */
+export type SelectSize = NonNullable<
+  VariantProps<typeof selectTriggerVariants>['size']
+>;
 
 /** One choice in a Select. */
 export interface SelectOption {
@@ -49,6 +72,8 @@ export interface SelectProps {
   'aria-required'?: boolean | undefined;
   /** Extra classes for the trigger, appended after its own. */
   className?: string;
+  /** The trigger's height and font size. Defaults to `md`. */
+  size?: SelectSize | undefined;
 }
 
 /**
@@ -58,7 +83,7 @@ export interface SelectProps {
  * through `value` and `onValueChange`, or uncontrolled, through `defaultValue`;
  * the listbox's open state is likewise `open` with `onOpenChange`, or `defaultOpen`.
  *
- * @param props - The options, value, placeholder and trigger attributes.
+ * @param props - The options, value, placeholder, size and trigger attributes.
  * @returns The trigger, and the listbox in a portal while open.
  */
 export function Select({
@@ -66,6 +91,7 @@ export function Select({
   placeholder,
   id,
   className,
+  size,
   'aria-label': ariaLabel,
   'aria-describedby': ariaDescribedBy,
   'aria-invalid': ariaInvalid,
@@ -75,7 +101,7 @@ export function Select({
   return (
     <SelectPrimitive.Root {...root}>
       <SelectPrimitive.Trigger
-        className={cn('wp-select-trigger', className)}
+        className={cn(selectTriggerVariants({ size }), className)}
         id={id}
         aria-label={ariaLabel}
         aria-describedby={ariaDescribedBy}

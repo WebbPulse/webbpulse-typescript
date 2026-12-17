@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { Field, Input, inputVariants, Textarea } from './index';
+import { Field, Input, inputVariants, Textarea, type InputSize } from './index';
 
 afterEach(cleanup);
 
@@ -45,5 +45,26 @@ describe('Textarea', () => {
     await user.type(screen.getByRole('textbox', { name: 'Notes' }), 'a\nb');
     expect(ref.current?.value).toBe('a\nb');
     expect(ref.current?.rows).toBe(4);
+  });
+
+  it.each([
+    ['sm', 'wp-input wp-input--multiline wp-input--sm extra'],
+    ['md', 'wp-input wp-input--multiline extra'],
+    ['lg', 'wp-input wp-input--multiline wp-input--lg extra'],
+  ] as const satisfies readonly (readonly [InputSize, string])[])(
+    'draws the %s size and merges a className after it',
+    (size, classes) => {
+      render(<Textarea aria-label="Notes" size={size} className="extra" />);
+      expect(screen.getByRole('textbox', { name: 'Notes' }).className).toBe(
+        classes
+      );
+    }
+  );
+
+  it('drops the multiline look when multiline is false', () => {
+    render(<Textarea aria-label="Notes" multiline={false} size="sm" />);
+    expect(screen.getByRole('textbox', { name: 'Notes' }).className).toBe(
+      'wp-input wp-input--sm'
+    );
   });
 });
