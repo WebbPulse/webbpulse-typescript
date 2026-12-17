@@ -7,3 +7,4 @@ package-lock.json
 CHANGELOG.md
 reports/
 .stryker-tmp/
+.typescript-ci-tooling/
