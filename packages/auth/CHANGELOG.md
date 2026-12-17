@@ -1,5 +1,12 @@
 # @webbpulse/auth
 
+## 0.43.1
+
+### Patch Changes
+
+- Updated dependencies [cd73538]
+  - @webbpulse/api-client@0.32.0
+
 ## 0.43.0
 
 ### Minor Changes
