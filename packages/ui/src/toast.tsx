@@ -24,6 +24,8 @@ export interface ToastOptions {
   action?: ToastAction;
   /** How long the toast stays, in milliseconds, overriding the provider's default. */
   duration?: number;
+  /** Extra classes for this toast, appended after the provider's `toastClassName`. */
+  className?: string;
 }
 
 /** What `useToast` hands back: ways to raise and dismiss toasts. */
@@ -68,6 +70,10 @@ export interface ToastProviderProps {
   limit?: number;
   /** The name of the region the toasts appear in. Defaults to `Notifications`. */
   label?: string;
+  /** Extra classes for the region the toasts appear in, appended after its own. */
+  viewportClassName?: string | undefined;
+  /** Extra classes for every toast, appended after its own. */
+  toastClassName?: string | undefined;
   /** The application, whose components call `useToast`. */
   children: React.ReactNode;
 }
@@ -81,13 +87,15 @@ const ToastContext = React.createContext<ToastApi | null>(null);
  * region. F8 moves focus to the region, and a toast closes on its close button,
  * a swipe, Escape while focused, or its timeout, which pauses on hover and focus.
  *
- * @param props - The default duration, the limit, the region label and the app.
+ * @param props - The default duration, the limit, the region label, extra classes and the app.
  * @returns The app, followed by the toast region.
  */
 export function ToastProvider({
   duration = 5000,
   limit = 3,
   label = 'Notifications',
+  viewportClassName,
+  toastClassName,
   children,
 }: ToastProviderProps): React.JSX.Element {
   const [toasts, setToasts] = React.useState<readonly ToastEntry[]>([]);
@@ -125,7 +133,9 @@ export function ToastProvider({
             key={toast.id}
             className={cn(
               'wp-toast',
-              toast.tone === 'error' && 'wp-toast--error'
+              toast.tone === 'error' && 'wp-toast--error',
+              toastClassName,
+              toast.className
             )}
             type={toast.tone === 'error' ? 'foreground' : 'background'}
             {...(toast.duration === undefined
@@ -165,7 +175,7 @@ export function ToastProvider({
           </ToastPrimitive.Root>
         ))}
         <ToastPrimitive.Viewport
-          className="wp-toast-viewport"
+          className={cn('wp-toast-viewport', viewportClassName)}
           label={`${label} ({hotkey})`}
         />
       </ToastPrimitive.Provider>

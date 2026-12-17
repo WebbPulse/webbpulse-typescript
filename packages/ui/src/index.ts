@@ -75,6 +75,7 @@ export {
   type MenuCheckboxItemProps,
   type MenuItemProps,
   type MenuLabelProps,
+  type MenuSeparatorProps,
   type MenuProps,
   type MenuSubProps,
 } from './menu';

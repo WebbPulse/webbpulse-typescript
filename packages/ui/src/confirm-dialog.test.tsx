@@ -121,6 +121,19 @@ describe('ConfirmDialog', () => {
     }
   });
 
+  it('merges a className onto the dialog panel after its own', () => {
+    render(
+      <ConfirmDialog
+        defaultOpen
+        title="Delete?"
+        className="extra"
+        onConfirm={vi.fn()}
+      />
+    );
+    const panel = screen.getByRole('dialog', { name: 'Delete?' });
+    expect(panel.className).toBe('wp-dialog wp-dialog--sm extra');
+  });
+
   it('uses the destructive button for the destructive variant', () => {
     render(
       <ConfirmDialog

@@ -226,27 +226,43 @@ export function MenuSub({
 export interface MenuLabelProps {
   /** The heading's content. */
   children: React.ReactNode;
+  /** Extra classes for the heading, appended after its own. */
+  className?: string | undefined;
 }
 
 /**
  * A heading over a group of items. It is not focusable or choosable.
  *
- * @param props - The heading's content.
+ * @param props - The heading's content and extra classes.
  * @returns The label.
  */
-export function MenuLabel({ children }: MenuLabelProps): React.JSX.Element {
+export function MenuLabel({
+  children,
+  className,
+}: MenuLabelProps): React.JSX.Element {
   return (
-    <MenuPrimitive.Label className="wp-menu-label">
+    <MenuPrimitive.Label className={cn('wp-menu-label', className)}>
       {children}
     </MenuPrimitive.Label>
   );
 }
 
+/** Props for MenuSeparator. */
+export interface MenuSeparatorProps {
+  /** Extra classes for the rule, appended after its own. */
+  className?: string | undefined;
+}
+
 /**
  * A rule between groups of items, a `role="separator"`.
  *
+ * @param props - Extra classes.
  * @returns The separator.
  */
-export function MenuSeparator(): React.JSX.Element {
-  return <MenuPrimitive.Separator className="wp-menu-separator" />;
+export function MenuSeparator({
+  className,
+}: MenuSeparatorProps = {}): React.JSX.Element {
+  return (
+    <MenuPrimitive.Separator className={cn('wp-menu-separator', className)} />
+  );
 }

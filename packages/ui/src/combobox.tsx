@@ -173,6 +173,8 @@ export interface ComboboxListProps {
   autoFocus?: boolean | undefined;
   /** Extra classes for the root, appended after its own. */
   className?: string | undefined;
+  /** Extra classes for the listbox, appended after its own. */
+  listboxClassName?: string | undefined;
 }
 
 /**
@@ -211,6 +213,7 @@ export function ComboboxList({
   footer,
   autoFocus = true,
   className,
+  listboxClassName,
 }: ComboboxListProps): React.JSX.Element {
   const [query, setQuery] = React.useState('');
   const listId = React.useId();
@@ -378,7 +381,7 @@ export function ComboboxList({
         ref={list}
         id={listId}
         role="listbox"
-        className="wp-combobox-listbox"
+        className={cn('wp-combobox-listbox', listboxClassName)}
         aria-label={label}
         aria-multiselectable={multiple ? 'true' : undefined}
       >
@@ -548,6 +551,10 @@ interface ComboboxBaseProps {
   'aria-required'?: boolean | undefined;
   /** Extra classes for the trigger, appended after its own. */
   className?: string | undefined;
+  /** Extra classes for the popover panel, appended after its own. */
+  contentClassName?: string | undefined;
+  /** Extra classes for the listbox inside the popover, appended after its own. */
+  listboxClassName?: string | undefined;
 }
 
 /** Props for a Combobox that chooses one value. */
@@ -637,6 +644,8 @@ export function Combobox(props: ComboboxProps): React.JSX.Element {
     name,
     id,
     className,
+    contentClassName,
+    listboxClassName,
     'aria-label': ariaLabel,
     'aria-describedby': ariaDescribedBy,
     'aria-invalid': ariaInvalid,
@@ -780,7 +789,7 @@ export function Combobox(props: ComboboxProps): React.JSX.Element {
         ))}
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Content
-          className="wp-combobox-content"
+          className={cn('wp-combobox-content', contentClassName)}
           align="start"
           sideOffset={4}
           aria-label={label}
@@ -806,6 +815,7 @@ export function Combobox(props: ComboboxProps): React.JSX.Element {
             filter={filter ?? (loadOptions === undefined ? undefined : false)}
             onQueryChange={setQuery}
             footer={footer}
+            listboxClassName={listboxClassName}
           />
         </PopoverPrimitive.Content>
       </PopoverPrimitive.Portal>
