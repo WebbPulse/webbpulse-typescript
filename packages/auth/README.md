@@ -32,6 +32,20 @@ export const { AuthProvider, useAuth, useAuthClient } =
 const { status, user, isAuthenticated, login, logout } = useAuth(); // user: UserRead | null
 ```
 
+## Installing
+
+`@webbpulse/api-client` is a peer dependency, accepted from 0.27.0 up to the
+next major, so install it alongside this package:
+
+```bash
+npm install @webbpulse/auth @webbpulse/api-client
+```
+
+A peer keeps one copy of api-client in the app. As a regular dependency, an
+api-client minor release outside auth's caret range made npm nest a second
+copy under auth, with its own error classes and React context, so `instanceof`
+checks and `AuthProvider` stopped seeing the app's client.
+
 ## Typed users are parsed, not asserted
 
 The user is typed only where it is validated: at the client, never in a hook.
