@@ -1,6 +1,6 @@
 {
   "name": "@webbpulse/vitest-config",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A shared Vitest preset for WebbPulse frontends, with a jest-dom setup and the jsdom shims the @webbpulse/ui controls need.",
   "license": "UNLICENSED",
   "type": "module",
