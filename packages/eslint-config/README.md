@@ -117,14 +117,16 @@ in a preset in a later release, once sweeps come back clean.
 - **`webbpulse-perf/no-length-as-total`.** JSX that renders the `.length` of
   a `usePagedList`, `useAllPages` or `useInfiniteList` result as a count:
   beside total-like wording (`results`, `items`, `total`, `of`, `found`,
-  `showing`), or passed to a prop whose name contains `total` or `count`. It
+  `showing`), passed to a prop whose name contains `total` or `count`
+  (`<Count total={items.length}>` included), or given as `formatCount`'s
+  `total`. It
   follows the result whole (`list.items.length`) or destructured
   (`const { items } = usePagedList(...)`). Those rows hold only the pages
   loaded so far, so the number undercounts the collection. Render the server
   total with `formatCount` or `<Count>` from `@webbpulse/api-client`
-  (PLAT-744). Local arrays, comparisons and conditionals such as
-  `items.length > 0`, `formatCount(...)` and anything inside `<Count>` are
-  never reported.
+  (PLAT-744), and pass `.length` only as their `loadedCount`, which is never
+  reported. Local arrays and comparisons or conditionals such as
+  `items.length > 0` are never reported either.
 
 To sweep a product for it, opt in with `warn`, either for one run:
 

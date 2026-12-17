@@ -22,12 +22,19 @@ const TOTAL_WORDING = /\b(results?|items?|total|of|found|showing)\b/i;
 const TOTAL_PROP = /total|count/i;
 
 /**
- * The components that already render a server total, which the rule never
- * reports.
+ * The prop and `formatCount` key that take the number of rows loaded so far,
+ * which is the one place `.length` belongs.
  *
- * @type {Set<string>}
+ * @type {string}
  */
-const COUNT_COMPONENTS = new Set(['Count']);
+const LOADED_COUNT_KEY = 'loadedCount';
+
+/**
+ * The api-client helper that formats a count from its server total.
+ *
+ * @type {string}
+ */
+const FORMAT_COUNT = 'formatCount';
 
 /**
  * @typedef {import('estree').Node} Node
@@ -60,6 +67,43 @@ function isPagedHookCall(node) {
     callee.property.type === 'Identifier' &&
     PAGED_HOOKS.has(callee.property.name)
   );
+}
+
+/**
+ * The key a `.length` read fills in the state object passed to
+ * `formatCount`, called bare or off a namespace.
+ *
+ * @param {MemberExpression & import('eslint').Rule.NodeParentExtension} member the `.length` read.
+ * @returns {string | null} the key, or null when the read is not a
+ *   `formatCount` state value.
+ */
+function formatCountKeyOf(member) {
+  const property = member.parent;
+  if (
+    property.type !== 'Property' ||
+    property.computed ||
+    property.value !== member ||
+    property.key.type !== 'Identifier'
+  ) {
+    return null;
+  }
+  const object = property.parent;
+  const call = object.parent;
+  if (
+    object.type !== 'ObjectExpression' ||
+    call?.type !== 'CallExpression' ||
+    call.arguments[0] !== object
+  ) {
+    return null;
+  }
+  const callee = call.callee;
+  const named =
+    (callee.type === 'Identifier' && callee.name === FORMAT_COUNT) ||
+    (callee.type === 'MemberExpression' &&
+      !callee.computed &&
+      callee.property.type === 'Identifier' &&
+      callee.property.name === FORMAT_COUNT);
+  return named ? property.key.name : null;
 }
 
 /**
@@ -153,25 +197,8 @@ function renderingContainer(member) {
 }
 
 /**
- * The name of a JSX element, such as `Count` or `ui.Count`'s last part.
- *
- * @param {import('estree-jsx').JSXOpeningElement} opening the opening element.
- * @returns {string} the name, or an empty string for a namespaced name.
- */
-function elementName(opening) {
-  const name = opening.name;
-  if (name.type === 'JSXIdentifier') {
-    return name.name;
-  }
-  if (name.type === 'JSXMemberExpression') {
-    return name.property.name;
-  }
-  return '';
-}
-
-/**
  * Whether a rendered number sits beside total-like wording or in a total
- * prop, outside a `<Count>`.
+ * prop. A `loadedCount` prop, such as `<Count>`'s, never presents a total.
  *
  * @param {import('estree-jsx').JSXExpressionContainer} container the container.
  * @param {Node} wrapper the string-building wrapper around the number.
@@ -180,28 +207,18 @@ function elementName(opening) {
 function presentsAsTotal(container, wrapper) {
   const parent = container.parent;
   if (parent.type === 'JSXAttribute') {
-    const opening = parent.parent;
-    if (
-      opening.type === 'JSXOpeningElement' &&
-      COUNT_COMPONENTS.has(elementName(opening))
-    ) {
-      return false;
-    }
     const propName =
       parent.name.type === 'JSXIdentifier'
         ? parent.name.name
         : parent.name.name.name;
+    if (propName === LOADED_COUNT_KEY) {
+      return false;
+    }
     return (
       TOTAL_PROP.test(propName) || TOTAL_WORDING.test(literalTextOf(wrapper))
     );
   }
   if (parent.type !== 'JSXElement' && parent.type !== 'JSXFragment') {
-    return false;
-  }
-  if (
-    parent.type === 'JSXElement' &&
-    COUNT_COMPONENTS.has(elementName(parent.openingElement))
-  ) {
     return false;
   }
   if (TOTAL_WORDING.test(literalTextOf(wrapper))) {
@@ -215,12 +232,14 @@ function presentsAsTotal(container, wrapper) {
 }
 
 /**
- * Reports JSX that renders the `.length` of a `usePagedList`, `useAllPages`
- * or `useInfiniteList` result as a count: beside total-like wording such as
- * "results", "of" or "showing", or passed to a `total` or `count` prop. The
- * rows hold only the pages loaded so far, so the number undercounts the
- * collection. Comparisons, conditionals, `formatCount(...)` and `<Count>` are
- * never reported. The rule is report-only and off in every preset.
+ * Reports the `.length` of a `usePagedList`, `useAllPages` or
+ * `useInfiniteList` result presented as a total: rendered in JSX beside
+ * total-like wording such as "results", "of" or "showing", passed to a prop
+ * named like `total` or `count`, including `<Count total>`, or given as
+ * `formatCount`'s `total`. The rows hold only the pages loaded so far, so the
+ * number undercounts the collection. Comparisons, conditionals and a
+ * `loadedCount` prop or `formatCount` key are never reported. The rule is
+ * report-only and off in every preset.
  *
  * @type {import('eslint').Rule.RuleModule}
  */
@@ -252,12 +271,14 @@ export const noLengthAsTotal = {
         ) {
           return;
         }
-        const rendered = renderingContainer(member);
-        if (
-          !rendered ||
-          !presentsAsTotal(rendered.container, rendered.wrapper) ||
-          !readsPagedResult(context, member.object)
-        ) {
+        const formatKey = formatCountKeyOf(member);
+        const rendered = formatKey === null ? renderingContainer(member) : null;
+        const asTotal =
+          formatKey === null
+            ? rendered !== null &&
+              presentsAsTotal(rendered.container, rendered.wrapper)
+            : formatKey === 'total';
+        if (!asTotal || !readsPagedResult(context, member.object)) {
           return;
         }
         context.report({

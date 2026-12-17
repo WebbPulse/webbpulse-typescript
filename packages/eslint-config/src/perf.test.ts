@@ -747,15 +747,15 @@ describe('webbpulse-perf', () => {
       },
       {
         code: `export function Issues() {
-          const { items, total } = usePagedList(listIssues);
-          return <p>{formatCount(total, items.length)} results</p>;
+          const { items, total, hasMore } = usePagedList(listIssues);
+          return <p>{formatCount({ total, loadedCount: items.length, hasMore })} results</p>;
         }`,
         filename: COMPONENT_FILE,
       },
       {
         code: `export function Issues() {
           const list = useInfiniteList(listIssues);
-          return <Count total={list.items.length}>{list.items.length} results</Count>;
+          return <Count total={list.total} loadedCount={list.items.length} hasMore={list.hasMore} />;
         }`,
         filename: COMPONENT_FILE,
       },
@@ -830,6 +830,34 @@ describe('webbpulse-perf', () => {
         }`,
         filename: COMPONENT_FILE,
         errors: [{ messageId: 'lengthAsTotal', data: { name: 'items' } }],
+      },
+      {
+        code: `export function Issues() {
+          const list = useInfiniteList(listIssues);
+          return <Count total={list.items.length} loadedCount={list.items.length} />;
+        }`,
+        filename: COMPONENT_FILE,
+        errors: [
+          {
+            messageId: 'lengthAsTotal',
+            data: { name: 'list.items' },
+            column: 32,
+          },
+        ],
+      },
+      {
+        code: `export function Issues() {
+          const { items, hasMore } = usePagedList(listIssues);
+          return <p>{formatCount({ total: items.length, loadedCount: items.length, hasMore })}</p>;
+        }`,
+        filename: COMPONENT_FILE,
+        errors: [
+          {
+            messageId: 'lengthAsTotal',
+            data: { name: 'items' },
+            column: 43,
+          },
+        ],
       },
     ],
   });
