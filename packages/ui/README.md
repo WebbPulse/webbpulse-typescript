@@ -3,10 +3,11 @@
 Accessible React primitives for WebbPulse applications: `Button`, `Spinner`,
 `Badge`, `Dialog`, `ConfirmDialog`, `Table`, `Switch`, `Checkbox`, `Field`, `InlineField`,
 `Input`, `Select`, `Combobox` with `ComboboxList`, `Tabs`, `ToastProvider` with `useToast`, `Tooltip`,
-`Menu`, `ThemeToggle`, `CopyButton` with `useCopy`, `Skeleton`, `EmptyState`,
+`Menu`, `ThemeToggle`, `CopyButton` with `useCopy`, `Skeleton` with `SkeletonRegion`, `EmptyState`,
 `LoadError` and `OfflineBanner`, a `cn` class name helper, and a theme of CSS variables. The components
-emit plain `wp-*` class names that `styles.css` styles from the variables alone,
-so an application needs no Tailwind to use them. React and React DOM are peer
+emit plain `wp-*` class names that `styles.css` styles from the variables alone
+(except the `wp-skeleton*` slots, which each product styles itself), so an
+application needs no Tailwind to use them. React and React DOM are peer
 dependencies.
 
 ## Why
@@ -426,19 +427,27 @@ when given a `subject`, and calls `onCopied(took)` and `onCopyError(error)`.
 
 ## Skeleton, EmptyState, LoadError and OfflineBanner
 
-`Skeleton` is one decorative pulsing bar sized by its class or style.
-`SkeletonRows` is a busy `role="status"` named by `label` with `count` rows of
-title and meta bars. `EmptyState` centres a `message` with an optional `title`,
-decorative `icon` and `action`. `LoadError` announces `message` as an alert
+`Skeleton` is an unstyled placeholder slot: a decorative `span` (or, with
+`asChild`, its single child) hidden from assistive technology, carrying the
+`wp-skeleton` class and `data-slot="skeleton"` plus any `className` and
+`style`. The package ships no CSS for it, so it has no colour, size or
+animation until the product styles `.wp-skeleton` or `[data-slot="skeleton"]`
+in its own design. `SkeletonRegion` wraps the content that is loading: it sets
+`aria-busy` from `busy` (true by default), carries `data-slot="skeleton-region"`,
+and while busy appends an optional visually hidden `label`; `asChild` makes its
+single child the region. `SkeletonRows` is a busy `role="status"` named by
+`label` with `count` rows of unstyled `wp-skeleton-title` and `wp-skeleton-meta`
+placeholders inside `wp-skeleton-row`. `EmptyState` centres a `message` with
+an optional `title`, decorative `icon` and `action`. `LoadError` announces `message` as an alert
 with a `Retry` button calling `onRetry`, busy while `retrying`. `OfflineBanner`
 is a polite status fixed at the foot of the window, shown only while offline:
 pass `online` from `@webbpulse/api-client`'s confirmed signal, or leave it out
 to follow `navigator.onLine` through `useBrowserOnline`.
 
-Each takes a variant, and each default is the look above. `Skeleton` takes
-`shape`, `bar` or `circle` (a `--wp-skeleton-circle-size` round placeholder for
-an avatar). `EmptyState` takes `size`, `sm`, `md` or `lg`, which sets its
-vertical padding from `--wp-empty-state-padding-y-sm`, `--wp-space-8` or
+`Skeleton` takes `shape`, `bar` or `circle`, which adds the
+`wp-skeleton--circle` hook for an avatar placeholder. The others take a
+variant, and each default is the look above. `EmptyState` takes `size`, `sm`,
+`md` or `lg`, which sets its vertical padding from `--wp-empty-state-padding-y-sm`, `--wp-space-8` or
 `--wp-empty-state-padding-y-lg`. `LoadError` takes `variant`, `banner` (boxed in
 the destructive tint) or `inline` (the text and button with no box).
 `OfflineBanner` takes `tone`, `neutral` (the surface colour with a warning
@@ -453,7 +462,9 @@ types are `SkeletonShape`, `EmptyStateSize`, `LoadErrorVariant` and
   error ? (
     <LoadError message="Could not load issues." onRetry={refetch} />
   ) : loading ? (
-    <SkeletonRows label="Loading issues" />
+    <SkeletonRegion label="Loading issues">
+      <Skeleton className="issue-title-placeholder" />
+    </SkeletonRegion>
   ) : (
     <EmptyState message="No issues yet." action={<Button>New issue</Button>} />
   );
@@ -560,7 +571,7 @@ Set these on both `:root` and the dark selector.
 
 - `--wp-color-background`: the page and control background.
 - `--wp-color-foreground`: body text and icons.
-- `--wp-color-muted`: skeletons, hovered rows and other quiet fills.
+- `--wp-color-muted`: hovered rows and other quiet fills.
 - `--wp-color-muted-foreground`: hints, placeholders and secondary text.
 - `--wp-color-border`: borders of surfaces, tables, menus and dialogs.
 - `--wp-color-input`: borders of inputs, selects, checkboxes and switches.
@@ -608,7 +619,7 @@ Set these on both `:root` and the dark selector.
 
 ### Radius
 
-- `--wp-radius-sm`: checkboxes, skeletons and menu items.
+- `--wp-radius-sm`: checkboxes and menu items.
 - `--wp-radius-md`: buttons, inputs and banners.
 - `--wp-radius-lg`: dialogs, tables and toasts.
 - `--wp-radius-full`: badges, switches and circles.
@@ -645,8 +656,6 @@ Set this on both `:root` and the dark selector.
 
 - `--wp-transition-duration`: hover, focus and switch transitions.
 - `--wp-spinner-duration`: one spinner turn.
-- `--wp-skeleton-duration`: one skeleton pulse.
-- `--wp-skeleton-pulse-opacity`: the skeleton's opacity at the bottom of its pulse.
 
 ### Z-index
 
@@ -661,9 +670,6 @@ Set this on both `:root` and the dark selector.
 - `--wp-spinner-size-md`: the `md` spinner.
 - `--wp-spinner-size-lg`: the `lg` spinner.
 - `--wp-spinner-size-xl`: the `xl` spinner.
-- `--wp-skeleton-height`: a `bar` skeleton's height.
-- `--wp-skeleton-meta-width`: the trailing block of a skeleton row.
-- `--wp-skeleton-circle-size`: a `circle` skeleton's diameter.
 - `--wp-switch-width`: the default switch track width.
 - `--wp-switch-height`: the default switch track height.
 - `--wp-switch-thumb-size`: the default switch thumb.
