@@ -13,6 +13,7 @@ import { useCallback, useMemo, useState } from 'react';
 import type { AuthClient } from '../auth-client.js';
 import type {
   MfaRefusal,
+  MfaRequestFailed,
   RecoveryCodesOutcome,
   TotpActivationOutcome,
   TotpDisableOutcome,
@@ -108,7 +109,7 @@ export interface TotpPanel {
  * @param refusal - The MFA refusal.
  * @returns True when MFA is unavailable.
  */
-function isUnavailable(refusal: MfaRefusal): boolean {
+function isUnavailable(refusal: MfaRefusal | MfaRequestFailed): boolean {
   return refusal.reason === 'unavailable';
 }
 
@@ -152,7 +153,7 @@ export function useTotpPanel(options: TotpPanelOptions): TotpPanel {
     }
   }, []);
 
-  const refuse = useCallback((refusal: MfaRefusal): void => {
+  const refuse = useCallback((refusal: MfaRefusal | MfaRequestFailed): void => {
     setError(refusal.message);
     if (isUnavailable(refusal)) {
       setUnavailable(true);

@@ -73,10 +73,12 @@ import {
 } from './oauth.js';
 import {
   classifyMfaError,
+  classifyMfaRequestFailure,
   classifyPasswordStepUpError,
   type MfaPaths,
   type PasswordStepUpOutcome,
   type MfaRefusal,
+  type MfaRequestFailed,
   type RecoveryCodesOutcome,
   type StepUpOutcome,
   type TotpActivationOutcome,
@@ -2267,7 +2269,9 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
   /**
    * The shared body of the four MFA calls that are a plain post and a mapping.
    * `stepUp` is not routed through it, being the only one that adopts a token
-   * and so has a success path of its own.
+   * and so has a success path of its own. A failure no reason models resolves
+   * to `request-failed` rather than throwing, except the session and step-up
+   * errors {@link classifyMfaRequestFailure} leaves to throw.
    *
    * @param path - The MFA route.
    * @param body - The request body.
@@ -2283,7 +2287,9 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     body: Record<string, unknown>,
     reasons: ReadonlySet<TReason>,
     toOutcome: (data: unknown) => TOk
-  ): Promise<TOk | Extract<MfaRefusal, { reason: TReason }>> {
+  ): Promise<
+    TOk | Extract<MfaRefusal, { reason: TReason }> | MfaRequestFailed
+  > {
     try {
       const response = await this.client.post(path, body, {
         retries: 0,
@@ -2291,7 +2297,10 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
       });
       return toOutcome(response.data);
     } catch (error) {
-      return this.settleMfaRefusal(error, reasons);
+      return this.settleRefusal(
+        error,
+        classifyMfaError(error, reasons) ?? classifyMfaRequestFailure(error)
+      );
     }
   }
 

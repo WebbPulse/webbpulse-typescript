@@ -7,7 +7,12 @@
 
 import { ApiError, getWebbPulseError } from '@webbpulse/api-client';
 
-import { type AuthErrorCode, getAuthErrorCode } from './errors.js';
+import {
+  type AuthErrorCode,
+  AuthSessionEndedError,
+  describeAuthError,
+  getAuthErrorCode,
+} from './errors.js';
 import { hasReasonIn } from './guards.js';
 
 /**
@@ -74,6 +79,18 @@ export interface MfaUnavailable extends MfaRefusalFields {
   reason: 'unavailable';
 }
 
+/**
+ * A TOTP management request that failed without a refusal the route models: the
+ * network dropped, the server faulted, or it answered with an error MFA does not
+ * name. The remedy is to try again, which is why it is not `unavailable`.
+ * `message` is the server's sentence when there was one, else the error's own.
+ */
+export interface MfaRequestFailed extends MfaRefusalFields {
+  reason: 'request-failed';
+  /** The error the request failed with, for logging or a finer message. */
+  error: ApiError | Error;
+}
+
 /** A pending enrolment, with the two forms of the seed a user can use. */
 export interface TotpEnrolmentStarted {
   ok: true;
@@ -91,7 +108,11 @@ export interface TotpEnrolmentStarted {
 
 /** What {@link AuthClient.enrolTotp} resolves to. */
 export type TotpEnrolmentOutcome =
-  TotpEnrolmentStarted | TotpAlreadyEnabled | MfaRateLimited | MfaUnavailable;
+  | TotpEnrolmentStarted
+  | TotpAlreadyEnabled
+  | MfaRateLimited
+  | MfaUnavailable
+  | MfaRequestFailed;
 
 /** An activation that turned the factor on, with the codes it issued. */
 export interface TotpActivated {
@@ -109,7 +130,8 @@ export type TotpActivationOutcome =
   | MfaCodeRejected
   | NoPendingEnrolment
   | MfaRateLimited
-  | MfaUnavailable;
+  | MfaUnavailable
+  | MfaRequestFailed;
 
 /** A factor that was removed, along with every recovery code it had. */
 export interface TotpDisabled {
@@ -118,7 +140,11 @@ export interface TotpDisabled {
 
 /** What {@link AuthClient.disableTotp} resolves to. */
 export type TotpDisableOutcome =
-  TotpDisabled | MfaCodeRejected | MfaRateLimited | MfaUnavailable;
+  | TotpDisabled
+  | MfaCodeRejected
+  | MfaRateLimited
+  | MfaUnavailable
+  | MfaRequestFailed;
 
 /** A fresh set of recovery codes, which invalidated the previous one. */
 export interface RecoveryCodesIssued {
@@ -129,7 +155,11 @@ export interface RecoveryCodesIssued {
 
 /** What {@link AuthClient.regenerateRecoveryCodes} resolves to. */
 export type RecoveryCodesOutcome =
-  RecoveryCodesIssued | MfaCodeRejected | MfaRateLimited | MfaUnavailable;
+  | RecoveryCodesIssued
+  | MfaCodeRejected
+  | MfaRateLimited
+  | MfaUnavailable
+  | MfaRequestFailed;
 
 /** A step-up that produced a fresher access token inside the same session. */
 export interface StepUpSucceeded {
@@ -249,6 +279,37 @@ export function classifyMfaError<TReason extends MfaRefusal['reason']>(
 ): Extract<MfaRefusal, { reason: TReason }> | null {
   const refusal = classify(error, expected);
   return refusal !== null && hasReasonIn(refusal, expected) ? refusal : null;
+}
+
+/**
+ * Turns a thrown error from a TOTP management route into a request failure, or
+ * returns null for the errors that must keep throwing: a session that ended,
+ * and any 401, which is either a session the client could not repair or a
+ * step-up challenge that `useStepUp` catches to open its prompt. Run it after
+ * {@link classifyMfaError}, so a modelled refusal keeps its own reason.
+ *
+ * @param error - The thrown value.
+ * @returns The request failure, or null.
+ */
+export function classifyMfaRequestFailure(
+  error: unknown
+): MfaRequestFailed | null {
+  if (
+    error instanceof AuthSessionEndedError ||
+    (error instanceof ApiError && error.status === 401)
+  ) {
+    return null;
+  }
+  return {
+    ok: false,
+    reason: 'request-failed',
+    code: getAuthErrorCode(error),
+    message: describeAuthError(
+      error,
+      'That request could not be completed. Try again.'
+    ),
+    error: error instanceof Error ? error : new Error(String(error)),
+  };
 }
 
 /**

@@ -1,4 +1,4 @@
-import { createApiClient } from '@webbpulse/api-client';
+import { ApiError, createApiClient } from '@webbpulse/api-client';
 import { describe, expect, it, vi, type Mock } from 'vitest';
 
 import { createAuthClient, type AuthClient } from './auth-client.js';
@@ -6,6 +6,8 @@ import {
   PASSKEY_FACTOR,
   TOTP_FACTOR,
   classifyMfaError,
+  classifyMfaRequestFailure,
+  type MfaRequestFailed,
   type RecoveryCodesOutcome,
   type StepUpOutcome,
   type TotpDisableOutcome,
@@ -300,9 +302,48 @@ describe('enrolTotp', () => {
     expect(auth.getAccessToken()).toBe('access-1');
   });
 
-  it('rethrows a 500, which no form can render', async () => {
+  it('resolves a 500 to request-failed carrying the error, rather than throwing', async () => {
     const { auth } = await signedIn({
       '/api/auth/totp/enrol': () => envelope(500, undefined, 'Boom.'),
+    });
+
+    const outcome = await auth.enrolTotp();
+
+    expect(outcome).toMatchObject({
+      ok: false,
+      reason: 'request-failed',
+      code: undefined,
+      message: 'Boom.',
+    });
+    if (outcome.ok || outcome.reason !== 'request-failed') {
+      throw new Error('expected a request failure');
+    }
+    expect(outcome.error).toBeInstanceOf(ApiError);
+    expect(auth.getState().status).toBe('authenticated');
+    expect(auth.getState().error).toBeNull();
+  });
+
+  it('resolves a network failure to request-failed with the error message', async () => {
+    const { auth } = await signedIn({
+      '/api/auth/totp/enrol': () => new TypeError('Failed to fetch'),
+    });
+
+    const outcome = await auth.enrolTotp();
+
+    expect(outcome.ok).toBe(false);
+    if (outcome.ok || outcome.reason !== 'request-failed') {
+      throw new Error('expected a request failure');
+    }
+    expect(outcome.error).toBeInstanceOf(Error);
+    expect(outcome.message).not.toBe('');
+  });
+
+  it('still throws a step-up challenge, which useStepUp catches to prompt', async () => {
+    const { auth } = await signedIn({
+      '/api/auth/totp/enrol': () =>
+        envelope(401, 'STEP_UP_REQUIRED', 'Confirm it is you.', {
+          max_age: 600,
+        }),
     });
 
     await expect(auth.enrolTotp()).rejects.toThrow();
@@ -879,11 +920,78 @@ describe('classifyMfaError', () => {
     ).toBeNull();
   });
 
-  it('returns null for a code the calling route does not model', async () => {
+  it('leaves a code the calling route does not model to request-failed', async () => {
     const { auth } = await signedIn({
       '/api/auth/totp/enrol': () => envelope(409, 'NO_PENDING_ENROLMENT'),
     });
 
-    await expect(auth.enrolTotp()).rejects.toThrow();
+    expect(await auth.enrolTotp()).toMatchObject({
+      ok: false,
+      reason: 'request-failed',
+      code: 'NO_PENDING_ENROLMENT',
+    });
+  });
+});
+
+describe('a request failure on the TOTP management routes', () => {
+  it.each([
+    ['activateTotp', '/api/auth/totp/activate'],
+    ['disableTotp', '/api/auth/totp/disable'],
+    ['regenerateRecoveryCodes', '/api/auth/recovery-codes'],
+  ] as const)('%s resolves a 503 to request-failed', async (method, path) => {
+    const { auth } = await signedIn({
+      [path]: () => envelope(503, undefined, 'Service unavailable.'),
+    });
+
+    const outcome = await auth[method]({ code: '123456' });
+
+    expect(outcome).toMatchObject({
+      ok: false,
+      reason: 'request-failed',
+      message: 'Service unavailable.',
+    });
+  });
+
+  it('narrows on reason without an assertion', async () => {
+    const { auth } = await signedIn({
+      '/api/auth/totp/disable': () => new TypeError('Failed to fetch'),
+    });
+
+    const outcome = await auth.disableTotp({ code: '123456' });
+
+    if (outcome.ok) {
+      throw new Error('expected a failure');
+    }
+    if (outcome.reason === 'request-failed') {
+      const failed: MfaRequestFailed = outcome;
+      expect(failed.error).toBeInstanceOf(Error);
+      return;
+    }
+    throw new Error(`expected request-failed, got ${outcome.reason}`);
+  });
+});
+
+describe('classifyMfaRequestFailure', () => {
+  it('wraps a thrown value that is not an Error', () => {
+    const failed = classifyMfaRequestFailure('boom');
+
+    expect(failed?.reason).toBe('request-failed');
+    expect(failed?.error).toBeInstanceOf(Error);
+    expect(failed?.error.message).toBe('boom');
+    expect(failed?.message).toBe(
+      'That request could not be completed. Try again.'
+    );
+  });
+
+  it('leaves a 401 to throw', () => {
+    const error = new ApiError({
+      status: 401,
+      statusText: 'Unauthorized',
+      body: undefined,
+      url: 'https://api.example.test/api/auth/totp/enrol',
+      method: 'POST',
+    });
+
+    expect(classifyMfaRequestFailure(error)).toBeNull();
   });
 });
