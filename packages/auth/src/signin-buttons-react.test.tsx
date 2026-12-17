@@ -551,6 +551,89 @@ describe('usePasskeySignInButton', () => {
     expect(first).not.toHaveBeenCalled();
     expect(client.signInWithPasskey).toHaveBeenCalledOnce();
   });
+
+  it('offers nothing and arms nothing when disabled', async () => {
+    browserWithPasskeys(true);
+    const client = clientResolving(SIGNED_IN);
+    const probe = probeAnswering('available');
+    const onResult = vi.fn();
+
+    const { getByTestId } = render(
+      <PasskeyProbe
+        client={client}
+        probe={probe}
+        onResult={onResult}
+        enabled={false}
+      />
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(getByTestId('offered').textContent).toBe('false');
+    expect(getByTestId('conditional').textContent).toBe('false');
+    expect(probe).not.toHaveBeenCalled();
+    expect(client.signInWithPasskey).not.toHaveBeenCalled();
+    expect(onResult).not.toHaveBeenCalled();
+  });
+
+  it('resolves signIn without a ceremony when disabled', async () => {
+    browserWithPasskeys(true);
+    const client = clientResolving(SIGNED_IN);
+    const onResult = vi.fn();
+
+    const { result } = renderHook(() =>
+      usePasskeySignInButton({
+        client,
+        probe: probeAnswering('available'),
+        email: 'ada@example.com',
+        onResult,
+        enabled: false,
+      })
+    );
+
+    await act(async () => {
+      await expect(result.current.signIn()).resolves.toBeUndefined();
+    });
+
+    expect(result.current.busy).toBe(false);
+    expect(client.signInWithPasskey).not.toHaveBeenCalled();
+    expect(onResult).not.toHaveBeenCalled();
+  });
+
+  it('offers and arms autofill once enabled flips to true', async () => {
+    browserWithPasskeys(true);
+    const client = clientResolving(SIGNED_IN);
+    const probe = probeAnswering('available');
+    const onResult = vi.fn();
+
+    const { getByTestId, rerender } = render(
+      <PasskeyProbe
+        client={client}
+        probe={probe}
+        onResult={onResult}
+        enabled={false}
+      />
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(client.signInWithPasskey).not.toHaveBeenCalled();
+
+    rerender(
+      <PasskeyProbe client={client} probe={probe} onResult={onResult} enabled />
+    );
+
+    await waitFor(() => {
+      expect(getByTestId('offered').textContent).toBe('true');
+    });
+    await waitFor(() => {
+      expect(client.signInWithPasskey).toHaveBeenCalledWith(
+        expect.objectContaining({ mediation: 'conditional' })
+      );
+    });
+    expect(probe).toHaveBeenCalledOnce();
+  });
 });
 
 /** Renders the provider links as anchors, so assertions read off the DOM. */

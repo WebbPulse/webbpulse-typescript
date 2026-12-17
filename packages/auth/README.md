@@ -1114,6 +1114,11 @@ return (
   that does not await the promise, or it surfaces as an unhandled rejection.
 - **`offered` is false without a client**, so a deployment that could not build
   one draws nothing rather than a button that cannot work.
+- **`enabled: false` switches passkeys off** for a host that must not offer
+  them, such as a desktop shell. The hook reports `offered: false`, asks the
+  probe nothing, arms no conditional ceremony, and `signIn` resolves without
+  starting one, so the page keeps calling it unconditionally. Turning it back on
+  behaves like a fresh mount.
 
 `useOAuthProviderLinks` turns the deployment's provider list into one link each,
 with the start URL already built. Anchors, because the start route redirects to
