@@ -193,6 +193,27 @@ both built from `inputVariants` (`multiline` adds the textarea's height). `Selec
 `checked` or `defaultChecked`, `onCheckedChange`, `disabled`, `name` and `id`.
 Each works controlled or uncontrolled.
 
+Every form control takes `size`: `sm`, `md` (the default) or `lg`. On `Input`,
+`Textarea`, `Select` and `Combobox` it picks the control height from
+`--wp-control-height-sm`, `-md` or `-lg`, with the font size following as on
+`Button` (`xs` at `sm`, `md` at `lg`); a multiline `Textarea` keeps its own
+height and takes only the font size. On `Checkbox` it picks
+`--wp-checkbox-size-sm`, `-size` or `-size-lg`, and on `Switch` the matching
+`--wp-switch-width-*`, `--wp-switch-height-*` and `--wp-switch-thumb-size-*`.
+`md` emits no class, so the default rendering is unchanged. The class names come
+from `inputVariants`, `selectTriggerVariants`, `comboboxTriggerVariants`,
+`checkboxVariants` and `switchVariants`, and the size types are `InputSize`,
+`SelectSize`, `ComboboxSize`, `CheckboxSize` and `SwitchSize`. `Input` replaces
+the native `size` attribute, a width in characters, with this variant; set a
+width through `className`. `Textarea` takes `multiline` (default true); `false`
+drops the minimum height and resize handle and gives it `Input`'s height.
+
+```tsx
+<Input size="sm" aria-label="Filter" />
+<Select size="lg" options={priorities} aria-label="Priority" />
+<Switch size="sm" aria-label="Notify me" />
+```
+
 ## Combobox and ComboboxList
 
 `Combobox` is a searchable select on Radix Popover. Its trigger is a button
@@ -437,22 +458,26 @@ opacity and the motion durations.
 tokens, so a product theme can set every one. The defaults are the values the
 stylesheet used before it was tokenized, so the fallback look is unchanged.
 
-| Token                         | Default                 | Sets                                                           |
-| ----------------------------- | ----------------------- | -------------------------------------------------------------- |
-| `--wp-border-width`           | `1px`                   | Every border, and the menu separator's thickness               |
-| `--wp-line-height-none`       | `1`                     | The line height of buttons, checkbox marks and the toast close |
-| `--wp-icon-size`              | `1rem`                  | Icons in buttons, the theme toggle and the menu indicator slot |
-| `--wp-icon-size-lg`           | `1.5rem`                | The empty-state icon                                           |
-| `--wp-input-border-hover`     | `var(--wp-color-input)` | The input border on hover, unless disabled or invalid          |
-| `--wp-textarea-min-height`    | `5rem`                  | The multiline input's minimum height                           |
-| `--wp-badge-height`           | `1.25rem`               | The badge height                                               |
-| `--wp-spinner-size-xs` … `xl` | `0.75rem` … `3rem`      | The spinner sizes: `0.75rem`, `1rem`, `1.5rem`, `2rem`, `3rem` |
-| `--wp-spinner-stroke-width`   | `2px`                   | The spinner ring's thickness                                   |
-| `--wp-switch-thumb-offset`    | `1px`                   | The gap between the switch thumb and its track                 |
-| `--wp-tabs-indicator-width`   | `2px`                   | The active tab's underline                                     |
-| `--wp-skeleton-meta-width`    | `4rem`                  | The trailing block of a skeleton row                           |
-| `--wp-skeleton-pulse-opacity` | `0.5`                   | The skeleton's opacity at the bottom of its pulse              |
-| `--wp-empty-state-max-width`  | `24rem`                 | The empty-state message's maximum width                        |
+| Token                              | Default                 | Sets                                                           |
+| ---------------------------------- | ----------------------- | -------------------------------------------------------------- |
+| `--wp-border-width`                | `1px`                   | Every border, and the menu separator's thickness               |
+| `--wp-line-height-none`            | `1`                     | The line height of buttons, checkbox marks and the toast close |
+| `--wp-icon-size`                   | `1rem`                  | Icons in buttons, the theme toggle and the menu indicator slot |
+| `--wp-icon-size-lg`                | `1.5rem`                | The empty-state icon                                           |
+| `--wp-input-border-hover`          | `var(--wp-color-input)` | The input border on hover, unless disabled or invalid          |
+| `--wp-textarea-min-height`         | `5rem`                  | The multiline input's minimum height                           |
+| `--wp-badge-height`                | `1.25rem`               | The badge height                                               |
+| `--wp-spinner-size-xs` … `xl`      | `0.75rem` … `3rem`      | The spinner sizes: `0.75rem`, `1rem`, `1.5rem`, `2rem`, `3rem` |
+| `--wp-spinner-stroke-width`        | `2px`                   | The spinner ring's thickness                                   |
+| `--wp-switch-thumb-offset`         | `1px`                   | The gap between the switch thumb and its track                 |
+| `--wp-switch-width-sm`, `-lg`      | `1.75rem`, `2.75rem`    | The `sm` and `lg` switch track widths                          |
+| `--wp-switch-height-sm`, `-lg`     | `1rem`, `1.5rem`        | The `sm` and `lg` switch track heights                         |
+| `--wp-switch-thumb-size-sm`, `-lg` | `0.75rem`, `1.25rem`    | The `sm` and `lg` switch thumbs                                |
+| `--wp-checkbox-size-sm`, `-lg`     | `0.875rem`, `1.25rem`   | The `sm` and `lg` checkboxes                                   |
+| `--wp-tabs-indicator-width`        | `2px`                   | The active tab's underline                                     |
+| `--wp-skeleton-meta-width`         | `4rem`                  | The trailing block of a skeleton row                           |
+| `--wp-skeleton-pulse-opacity`      | `0.5`                   | The skeleton's opacity at the bottom of its pulse              |
+| `--wp-empty-state-max-width`       | `24rem`                 | The empty-state message's maximum width                        |
 
 ### With Tailwind
 

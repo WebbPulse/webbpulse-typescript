@@ -6,8 +6,12 @@ import { describe, expect, it } from 'vitest';
 import {
   badgeVariants,
   buttonVariants,
+  checkboxVariants,
+  comboboxTriggerVariants,
   inputVariants,
+  selectTriggerVariants,
   spinnerVariants,
+  switchVariants,
 } from './index';
 
 /** The fields of the package manifest this contract reads. */
@@ -197,6 +201,22 @@ describe('theme', () => {
     ]);
   });
 
+  it('keeps the md size of every form control on the unsized classes', () => {
+    expect([
+      inputVariants({ size: 'md' }),
+      selectTriggerVariants({ size: 'md' }),
+      comboboxTriggerVariants({ size: 'md' }),
+      checkboxVariants({ size: 'md' }),
+      switchVariants({ size: 'md' }),
+    ]).toEqual([
+      'wp-input',
+      'wp-select-trigger',
+      'wp-combobox-trigger',
+      'wp-checkbox',
+      'wp-switch',
+    ]);
+  });
+
   it('overrides only tokens the light theme declares', () => {
     const [light, dark] = themeBlocks(tokens);
     expect(light).toBeDefined();
@@ -225,6 +245,14 @@ describe('theme', () => {
         spinnerVariants({ size })
       ),
       inputVariants({ multiline: true }),
+      ...(['sm', 'md', 'lg'] as const).flatMap((size) => [
+        inputVariants({ size }),
+        inputVariants({ size, multiline: true }),
+        selectTriggerVariants({ size }),
+        comboboxTriggerVariants({ size }),
+        checkboxVariants({ size }),
+        switchVariants({ size }),
+      ]),
       ...(
         [
           'neutral',

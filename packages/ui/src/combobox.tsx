@@ -1,5 +1,6 @@
 import * as React from 'react';
 import * as PopoverPrimitive from '@radix-ui/react-popover';
+import { cva, type VariantProps } from 'class-variance-authority';
 
 import { cn } from './cn';
 
@@ -496,6 +497,28 @@ export function ComboboxList({
   );
 }
 
+/**
+ * The class names for a Combobox trigger. `size` picks the control height and
+ * font size: `sm`, `md` (the default) or `lg`.
+ */
+export const comboboxTriggerVariants = cva('wp-combobox-trigger', {
+  variants: {
+    size: {
+      sm: 'wp-combobox-trigger--sm',
+      md: '',
+      lg: 'wp-combobox-trigger--lg',
+    },
+  },
+  defaultVariants: {
+    size: 'md',
+  },
+});
+
+/** The control sizes Combobox takes. */
+export type ComboboxSize = NonNullable<
+  VariantProps<typeof comboboxTriggerVariants>['size']
+>;
+
 /** The parts of ComboboxProps that single and multiple mode share. */
 interface ComboboxBaseProps {
   /** The accessible name of the search field and the listbox. */
@@ -551,6 +574,8 @@ interface ComboboxBaseProps {
   'aria-required'?: boolean | undefined;
   /** Extra classes for the trigger, appended after its own. */
   className?: string | undefined;
+  /** The trigger's height and font size. Defaults to `md`. */
+  size?: ComboboxSize | undefined;
   /** Extra classes for the popover panel, appended after its own. */
   contentClassName?: string | undefined;
   /** Extra classes for the listbox inside the popover, appended after its own. */
@@ -644,6 +669,7 @@ export function Combobox(props: ComboboxProps): React.JSX.Element {
     name,
     id,
     className,
+    size,
     contentClassName,
     listboxClassName,
     'aria-label': ariaLabel,
@@ -770,7 +796,7 @@ export function Combobox(props: ComboboxProps): React.JSX.Element {
       <PopoverPrimitive.Trigger
         type="button"
         id={id}
-        className={cn('wp-combobox-trigger', className)}
+        className={cn(comboboxTriggerVariants({ size }), className)}
         disabled={disabled}
         aria-label={ariaLabel}
         aria-describedby={ariaDescribedBy}

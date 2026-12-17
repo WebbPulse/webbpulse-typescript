@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { Field, Select, type SelectOption } from './index';
+import { Field, Select, type SelectOption, type SelectSize } from './index';
 
 afterEach(cleanup);
 
@@ -159,4 +159,26 @@ describe('Select', () => {
     );
     expect(screen.getByRole('listbox')).toBeDefined();
   });
+
+  it.each([
+    [undefined, 'wp-select-trigger extra'],
+    ['sm', 'wp-select-trigger wp-select-trigger--sm extra'],
+    ['md', 'wp-select-trigger extra'],
+    ['lg', 'wp-select-trigger wp-select-trigger--lg extra'],
+  ] as const satisfies readonly (readonly [SelectSize | undefined, string])[])(
+    'draws the %s size on the trigger and merges a className after it',
+    (size, classes) => {
+      render(
+        <Select
+          aria-label="Priority"
+          options={OPTIONS}
+          size={size}
+          className="extra"
+        />
+      );
+      expect(screen.getByRole('combobox', { name: 'Priority' }).className).toBe(
+        classes
+      );
+    }
+  );
 });

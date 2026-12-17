@@ -9,6 +9,7 @@ import {
   Field,
   matchComboboxOption,
   type ComboboxOption,
+  type ComboboxSize,
 } from './index';
 
 afterEach(cleanup);
@@ -322,6 +323,32 @@ describe('ComboboxList', () => {
 });
 
 describe('Combobox', () => {
+  it.each([
+    [undefined, 'wp-combobox-trigger extra'],
+    ['sm', 'wp-combobox-trigger wp-combobox-trigger--sm extra'],
+    ['md', 'wp-combobox-trigger extra'],
+    ['lg', 'wp-combobox-trigger wp-combobox-trigger--lg extra'],
+  ] as const satisfies readonly (readonly [
+    ComboboxSize | undefined,
+    string,
+  ])[])(
+    'draws the %s size on the trigger and merges a className after it',
+    (size, classes) => {
+      render(
+        <Combobox
+          label="Fruit"
+          aria-label="Fruit"
+          options={FRUIT}
+          size={size}
+          className="extra"
+        />
+      );
+      expect(screen.getByRole('button', { name: 'Fruit' }).className).toBe(
+        classes
+      );
+    }
+  );
+
   it('merges classNames onto the trigger, the popover panel and the listbox', () => {
     render(
       <Combobox

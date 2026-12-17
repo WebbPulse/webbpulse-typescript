@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { Checkbox } from './index';
+import { Checkbox, type CheckboxSize } from './index';
 
 afterEach(cleanup);
 
@@ -69,4 +69,24 @@ describe('Checkbox', () => {
     await user.click(screen.getByRole('checkbox'));
     expect(onCheckedChange).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [undefined, 'wp-checkbox extra'],
+    ['sm', 'wp-checkbox wp-checkbox--sm extra'],
+    ['md', 'wp-checkbox extra'],
+    ['lg', 'wp-checkbox wp-checkbox--lg extra'],
+  ] as const satisfies readonly (readonly [
+    CheckboxSize | undefined,
+    string,
+  ])[])(
+    'draws the %s size and merges a className after it',
+    (size, classes) => {
+      render(
+        <Checkbox aria-label="Select row" size={size} className="extra" />
+      );
+      expect(
+        screen.getByRole('checkbox', { name: 'Select row' }).className
+      ).toBe(classes);
+    }
+  );
 });

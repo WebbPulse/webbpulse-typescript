@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { Switch } from './index';
+import { Switch, type SwitchSize } from './index';
 
 afterEach(cleanup);
 
@@ -95,4 +95,18 @@ describe('Switch', () => {
     expect(onCheckedChange).not.toHaveBeenCalled();
     expect(control.className).toBe('wp-switch extra');
   });
+
+  it.each([
+    ['sm', 'wp-switch wp-switch--sm extra'],
+    ['md', 'wp-switch extra'],
+    ['lg', 'wp-switch wp-switch--lg extra'],
+  ] as const satisfies readonly (readonly [SwitchSize, string])[])(
+    'draws the %s size and merges a className after it',
+    (size, classes) => {
+      render(<Switch aria-label="Enabled" size={size} className="extra" />);
+      expect(screen.getByRole('switch', { name: 'Enabled' }).className).toBe(
+        classes
+      );
+    }
+  );
 });
