@@ -190,6 +190,27 @@ describe('useTotpPanel', () => {
     );
   });
 
+  it('shows a request failure as an error without marking MFA unavailable', async () => {
+    const stub = stubClient();
+    const failed: TotpEnrolmentOutcome = {
+      ok: false,
+      reason: 'request-failed',
+      code: undefined,
+      message: 'That request could not be completed. Try again.',
+      error: new Error('Network request failed.'),
+    };
+    stub.enrolTotp.mockResolvedValue(failed);
+
+    mount(stub);
+    await toScanning();
+
+    expect(screen.getByTestId('unavailable').textContent).toBe('false');
+    expect(screen.getByTestId('step').textContent).toBe('idle');
+    expect(screen.getByTestId('error').textContent).toBe(
+      'That request could not be completed. Try again.'
+    );
+  });
+
   it('activates, shows the recovery codes and reports the change', async () => {
     const stub = stubClient();
     const onChanged = vi.fn();
