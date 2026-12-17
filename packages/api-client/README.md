@@ -722,6 +722,48 @@ types of `getKey`'s parameter, so the row comes out as `unknown`. Hoist the
 helper call into a variable, or annotate the parameter, as
 `getKey: (flag: Flag) => flag.key`.
 
+## Load states, from `@webbpulse/api-client/react`
+
+`useLoadState` turns a query's state into one of five states, so a view
+renders a loading state rather than empty-value text such as "No project"
+while data is on its way. It renders nothing and carries no styles; each
+product draws the states in its own design.
+
+```tsx
+import { useLoadState } from '@webbpulse/api-client/react';
+
+const state = useLoadState(useQuery({ queryKey, queryFn }));
+switch (state.status) {
+  case 'idle-pending':
+    return <Reserved />;
+  case 'loading':
+    return <Skeleton />;
+  case 'error':
+    return <Failure error={state.error} />;
+  case 'empty':
+    return <NoProjects />;
+  case 'ready':
+    return <ProjectList projects={state.data} />;
+}
+```
+
+- `idle-pending`: still waiting, under the show delay. Render nothing visible,
+  or reserved space only, so a fast load never flashes. The delay is
+  `delayMs`, 150 ms (`DEFAULT_LOAD_STATE_DELAY_MS`) by default, and restarts
+  with each new wait.
+- `loading`: still waiting, past the delay. Placeholder data counts as
+  waiting.
+- `error`: the load failed with no real data held. A failed background
+  refetch that keeps data stays `ready`.
+- `empty`: the data is null or undefined, or `isEmpty(data)` holds (an empty
+  array by default).
+- `ready`: `data` is narrowed to the resolved value.
+
+It accepts a TanStack Query result, the same flags by hand
+(`{ isPending, isError, data, isEmpty, delayMs }`), a `usePolledQuery` result,
+or a `usePagedList` or `useAllPages` result, whose rows are the data. Pass
+`{ isEmpty, delayMs }` as the second argument for any of them.
+
 ## Persisting the cache, from `@webbpulse/api-client/react`
 
 `persistPolledQueryCache` keeps the shared `usePolledQuery` cache in IndexedDB,
@@ -947,7 +989,11 @@ and `QUERY_CACHE_DATABASE_NAME` with the types `PersistedQuery`,
 `QueryCacheStore` and `IndexedDbQueryStoreOptions`.
 
 `@webbpulse/api-client/react` adds `usePolledQuery` and
-`useMutationWithRefetch`, the paged list hooks `usePagedList` and
+`useMutationWithRefetch`, the load state hook `useLoadState` with the constant
+`DEFAULT_LOAD_STATE_DELAY_MS` and the types `LoadState`, `LoadStatus`,
+`LoadStateIdlePending`, `LoadStateLoading`, `LoadStateError`,
+`LoadStateEmpty`, `LoadStateReady`, `LoadStateOptions`, `LoadStateInput`,
+`LoadSource`, `QueryLoadSource`, `PolledLoadSource` and `PagedLoadSource`, the paged list hooks `usePagedList` and
 `useAllPages` with the types `CursorPage`, `PageFetcher`, `PageFetchContext`,
 `PagedListOptions`, `PagedListBaseOptions`, `PagedListPollingOptions`,
 `PagedListStaticOptions`, `PagedListResult`, `AllPagesOptions`, `AllPagesReasonOptions`, `AllPagesResult` and
