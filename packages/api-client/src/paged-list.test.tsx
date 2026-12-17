@@ -1,13 +1,15 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  clearPolledQueryCache,
   invalidateQueries,
   useAllPages,
   usePagedList,
   type AllPagesOptions,
   type CursorPage,
   type PageFetchContext,
+  type PagedListOptions,
 } from './react.js';
 
 /**
@@ -309,5 +311,332 @@ describe('useAllPages', () => {
     };
     expect(missing).toBeDefined();
     expect(arbitrary).toBeDefined();
+  });
+});
+
+interface Row {
+  id: string;
+  rev: number;
+}
+
+/**
+ * Builds a row.
+ *
+ * @param id - The row's key.
+ * @param rev - Its revision, so an update is visible.
+ * @returns The row.
+ */
+function row(id: string, rev = 1): Row {
+  return { id, rev };
+}
+
+/**
+ * A fake backend whose pages can change between reads. Page one is `head`;
+ * later pages are `tail[n - 1]` under cursor `c<n>`.
+ */
+interface Server {
+  head: readonly Row[];
+  tail: readonly (readonly Row[])[];
+  failHead: boolean;
+}
+
+/**
+ * Builds a fetcher over a mutable {@link Server}.
+ *
+ * @param server - The pages it serves, read at call time.
+ * @returns A spy that resolves the page for the cursor it is given.
+ */
+function serverFetcher(server: Server) {
+  return vi.fn(
+    (
+      cursor: string | undefined,
+      _context: PageFetchContext
+    ): Promise<CursorPage<Row>> => {
+      const index = cursor === undefined ? 0 : Number(cursor.slice(1));
+      if (index === 0 && server.failHead) {
+        return Promise.reject(new Error('head down'));
+      }
+      const items = index === 0 ? server.head : (server.tail[index - 1] ?? []);
+      const nextCursor = index < server.tail.length ? `c${index + 1}` : null;
+      return Promise.resolve({ items, nextCursor });
+    }
+  );
+}
+
+/** Advances fake timers and flushes the microtasks each tick releases. */
+async function advance(ms: number): Promise<void> {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+
+/** Flushes pending microtasks without moving the faked clock. */
+async function settle(): Promise<void> {
+  await act(async () => {
+    for (let i = 0; i < 20; i += 1) {
+      await Promise.resolve();
+    }
+  });
+}
+
+/**
+ * Sets `document.visibilityState` and fires the matching event.
+ *
+ * @param state - The visibility to report.
+ */
+function setVisibility(state: 'visible' | 'hidden'): void {
+  Object.defineProperty(document, 'visibilityState', {
+    configurable: true,
+    get: () => state,
+  });
+  document.dispatchEvent(new Event('visibilitychange'));
+}
+
+/**
+ * Counts the reads of page one a fetcher spy has seen.
+ *
+ * @param fetchPage - The spy.
+ * @returns How many calls had no cursor.
+ */
+function headReads(fetchPage: ReturnType<typeof serverFetcher>): number {
+  return fetchPage.mock.calls.filter(([cursor]) => cursor === undefined).length;
+}
+
+describe('usePagedList refetchInterval', () => {
+  const getKey = (item: Row): string => item.id;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    setVisibility('visible');
+    clearPolledQueryCache();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('creates no timer and sends nothing more without refetchInterval', async () => {
+    const server: Server = { head: [row('a')], tail: [], failHead: false };
+    const fetchPage = serverFetcher(server);
+    const { result } = renderHook(() =>
+      usePagedList({ fetchPage, queryKey: 'rows-static', getKey })
+    );
+    await settle();
+    expect(result.current.items).toEqual([row('a')]);
+    expect(vi.getTimerCount()).toBe(0);
+
+    await advance(120_000);
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('puts rows with a new key on top in page-one order', async () => {
+    const server: Server = {
+      head: [row('c'), row('d')],
+      tail: [],
+      failHead: false,
+    };
+    const fetchPage = serverFetcher(server);
+    const { result } = renderHook(() =>
+      usePagedList({
+        fetchPage,
+        queryKey: 'rows-new',
+        refetchInterval: 1000,
+        getKey,
+      })
+    );
+    await settle();
+    expect(result.current.items).toEqual([row('c'), row('d')]);
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+
+    server.head = [row('a'), row('b'), row('c')];
+    await advance(1000);
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    expect(result.current.items).toEqual([
+      row('a'),
+      row('b'),
+      row('c'),
+      row('d'),
+    ]);
+  });
+
+  it('replaces rows it already holds in place without duplicating them', async () => {
+    const server: Server = {
+      head: [row('a'), row('b'), row('c')],
+      tail: [],
+      failHead: false,
+    };
+    const fetchPage = serverFetcher(server);
+    const { result } = renderHook(() =>
+      usePagedList({
+        fetchPage,
+        queryKey: 'rows-update',
+        refetchInterval: 1000,
+        getKey,
+      })
+    );
+    await settle();
+    const untouched = result.current.items?.[2];
+
+    server.head = [row('b', 2), row('a', 2)];
+    await advance(1000);
+    expect(result.current.items).toEqual([row('a', 2), row('b', 2), row('c')]);
+    expect(result.current.items?.[2]).toBe(untouched);
+  });
+
+  it('keeps later pages, the cursor and hasMore, and fetchNext reads on', async () => {
+    const server: Server = {
+      head: [row('b'), row('c')],
+      tail: [[row('d')], [row('e')]],
+      failHead: false,
+    };
+    const fetchPage = serverFetcher(server);
+    const { result } = renderHook(() =>
+      usePagedList({
+        fetchPage,
+        queryKey: 'rows-cursor',
+        refetchInterval: 1000,
+        getKey,
+      })
+    );
+    await settle();
+    act(() => {
+      result.current.fetchNext();
+    });
+    await settle();
+    expect(result.current.items).toEqual([row('b'), row('c'), row('d')]);
+    expect(result.current.pageCount).toBe(2);
+
+    server.head = [row('a'), row('b', 2)];
+    await advance(1000);
+    expect(result.current.items).toEqual([
+      row('a'),
+      row('b', 2),
+      row('c'),
+      row('d'),
+    ]);
+    expect(result.current.hasMore).toBe(true);
+    expect(result.current.pageCount).toBe(2);
+    expect(headReads(fetchPage)).toBe(2);
+    expect(fetchPage).toHaveBeenCalledTimes(3);
+
+    act(() => {
+      result.current.fetchNext();
+    });
+    await settle();
+    expect(fetchPage.mock.calls.at(-1)?.[0]).toBe('c2');
+    expect(result.current.items).toEqual([
+      row('a'),
+      row('b', 2),
+      row('c'),
+      row('d'),
+      row('e'),
+    ]);
+    expect(result.current.hasMore).toBe(false);
+  });
+
+  it('pauses while the document is hidden and resumes when it is visible', async () => {
+    const server: Server = { head: [row('b')], tail: [], failHead: false };
+    const fetchPage = serverFetcher(server);
+    const { result } = renderHook(() =>
+      usePagedList({
+        fetchPage,
+        queryKey: 'rows-hidden',
+        refetchInterval: 1000,
+        getKey,
+      })
+    );
+    await settle();
+
+    setVisibility('hidden');
+    server.head = [row('a'), row('b')];
+    await advance(5000);
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+    expect(result.current.items).toEqual([row('b')]);
+
+    act(() => {
+      setVisibility('visible');
+    });
+    await settle();
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    expect(result.current.items).toEqual([row('a'), row('b')]);
+  });
+
+  it('keeps the list as it was when a tick fails', async () => {
+    const server: Server = {
+      head: [row('a'), row('b')],
+      tail: [[row('c')]],
+      failHead: false,
+    };
+    const fetchPage = serverFetcher(server);
+    const { result } = renderHook(() =>
+      usePagedList({
+        fetchPage,
+        queryKey: 'rows-fail',
+        refetchInterval: 1000,
+        getKey,
+      })
+    );
+    await settle();
+    const before = result.current.items;
+
+    server.failHead = true;
+    await advance(1000);
+    expect(headReads(fetchPage)).toBe(2);
+    expect(result.current.items).toBe(before);
+    expect(result.current.hasMore).toBe(true);
+    expect(result.current.error).toBeNull();
+  });
+
+  it('aborts a tick in flight on unmount', async () => {
+    const server: Server = { head: [row('a')], tail: [], failHead: false };
+    const signals: AbortSignal[] = [];
+    let ticking = false;
+    const fetchPage = vi.fn(
+      (
+        cursor: string | undefined,
+        { signal }: PageFetchContext
+      ): Promise<CursorPage<Row>> => {
+        signals.push(signal);
+        if (ticking) {
+          return new Promise<CursorPage<Row>>(() => undefined);
+        }
+        return Promise.resolve({ items: server.head, nextCursor: cursor });
+      }
+    );
+    const { unmount } = renderHook(() =>
+      usePagedList({
+        fetchPage,
+        queryKey: 'rows-abort',
+        refetchInterval: 1000,
+        getKey,
+      })
+    );
+    await settle();
+    ticking = true;
+    await advance(1000);
+    expect(signals).toHaveLength(2);
+    expect(signals[1]?.aborted).toBe(false);
+
+    unmount();
+    expect(signals[1]?.aborted).toBe(true);
+  });
+
+  it('requires getKey with refetchInterval at type level', () => {
+    const fetchPage = serverFetcher({ head: [], tail: [], failHead: false });
+    // @ts-expect-error getKey is required with refetchInterval
+    const missing: PagedListOptions<Row> = {
+      fetchPage,
+      queryKey: 'k',
+      refetchInterval: 1000,
+    };
+    const polling: PagedListOptions<Row> = {
+      fetchPage,
+      queryKey: 'k',
+      refetchInterval: 1000,
+      getKey,
+    };
+    expect(missing).toBeDefined();
+    expect(polling).toBeDefined();
   });
 });

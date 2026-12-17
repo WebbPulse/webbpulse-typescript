@@ -649,6 +649,28 @@ invalidating it with `invalidateQueries` or `useMutationWithRefetch` reloads
 from page one. `refetch()` does the same on demand. `enabled: false` reads
 nothing.
 
+A list that should pick up new rows on its own takes `refetchInterval`, in
+milliseconds, with the `getKey` that identifies a row. It is off by default, and
+`getKey` is required whenever it is set, which the options type enforces:
+
+```ts
+const { items, hasMore, fetchNext } = usePagedList({
+  queryKey: ['issues', teamId],
+  fetchPage: readIssuePage,
+  refetchInterval: 15_000,
+  getKey: (issue) => issue.id,
+});
+```
+
+Each tick reads page one only, through `usePolledQuery`, and merges it in: rows
+whose key is new go on top in page-one order, and rows already held are replaced
+in place. Pages read beyond page one, the stored cursor and `hasMore` stay as
+they were, so `fetchNext` after a tick reads the page it would have read anyway,
+and a later page that repeats a row replaces it rather than listing it twice.
+Ticks pause while the document is hidden and resume when it is visible again. A
+tick in flight is aborted when the key changes, the list reloads or the hook
+unmounts, and a failed tick leaves the list as it was.
+
 Reading every page is an explicit opt-in. `useAllPages` drains the list one
 page after another and returns `items` only once the last page has arrived, so
 it costs a request per page before anything draws. It requires a `reason` from
@@ -902,7 +924,8 @@ and `QUERY_CACHE_DATABASE_NAME` with the types `PersistedQuery`,
 `@webbpulse/api-client/react` adds `usePolledQuery` and
 `useMutationWithRefetch`, the paged list hooks `usePagedList` and
 `useAllPages` with the types `CursorPage`, `PageFetcher`, `PageFetchContext`,
-`PagedListOptions`, `PagedListResult`, `AllPagesOptions`, `AllPagesResult` and
+`PagedListOptions`, `PagedListBaseOptions`, `PagedListPollingOptions`,
+`PagedListStaticOptions`, `PagedListResult`, `AllPagesOptions`, `AllPagesResult` and
 `FullFetchReason`, the constants `DEFAULT_POLL_INTERVAL_MS`,
 `DEFAULT_MAX_BACKOFF_MS`, `DEFAULT_ATTEMPT_TIMEOUT_MS`, `DEFAULT_IDLE_AFTER_MS`,
 `DEFAULT_MAX_IDLE_INTERVAL_MS`, `DEFAULT_IDLE_BACKOFF_MULTIPLIER`,
