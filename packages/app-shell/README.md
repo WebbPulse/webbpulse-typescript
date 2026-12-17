@@ -2,8 +2,8 @@
 
 The shell every WebbPulse Vite application wraps its routes in: recovery from a
 code chunk a deploy has replaced, lazy routes that can be loaded ahead of use,
-a headless error boundary whose fallback each application draws, and the
-document metadata each page sets. React is a
+a headless error boundary whose fallback each application draws, the
+document metadata each page sets, and relative and absolute timestamps. React is a
 peer dependency. Everything is safe to import and render where there is no
 `window`, such as a prerender.
 
@@ -321,3 +321,54 @@ prerender wraps each route in a provider and writes what it collects into the
 HTML head, since effects never run there. `canonicalUrl(path)`,
 `documentTitle(title)` and `resolveMeta(meta, path)` give the same values
 outside React.
+
+## Time
+
+`@webbpulse/app-shell/time` formats timestamps with `Intl.RelativeTimeFormat`
+and `Intl.DateTimeFormat`, and keeps relative ones current on a shared clock.
+Every formatter takes an ISO string, epoch milliseconds or a `Date`, and
+returns input that does not parse as it was given.
+
+```tsx
+import {
+  RelativeTime,
+  formatDateTime,
+  formatRelative,
+  useNow,
+} from '@webbpulse/app-shell/time';
+
+formatRelative(run.createdAt, { style: 'narrow' }); // "5m ago"
+formatDateTime(run.createdAt); // "Mar 5, 2026, 12:00 PM"
+
+<RelativeTime value={issue.updatedAt} className="text-xs" />;
+```
+
+`formatRelative(value, options?)` reads `now` under `justNowSeconds` (default 60) either way, then whole minutes, hours and days, and an absolute date from
+`absoluteAfterDays` (default 7). Future timestamps read `in 5 minutes`. Options:
+
+- `now`: epoch milliseconds or a `Date`, for tests and a shared clock.
+- `locale` and `timeZone`: default to the runtime's.
+- `style`: `long` (default), `short` or `narrow`; `numeric`: `auto` (default,
+  allows `yesterday`) or `always`.
+- `rounding`: `floor` (default) or `round`; `smallestUnit`: `minute` (default)
+  or `second`.
+- `absoluteFormat`: `Intl.DateTimeFormat` options for old dates. The default is
+  the short month and day, with the year only when it is not the current one.
+
+`relativeDistance(value, options?)` applies the same thresholds without any
+wording and returns `invalid`, `now`, a signed `{ value, unit }` (negative in
+the past) or `{ kind: 'absolute', date }`, for a product that keeps its own
+copy.
+
+`formatDateTime(value, options?)` takes `locale` and any `Intl.DateTimeFormat`
+options. Without one that picks fields, it shows a medium date and a short
+time.
+
+`useNow(intervalMs, { enabled }?)` returns the time and re-renders every
+`intervalMs`. Callers with the same interval share one timer, which runs only
+while something reads it, and a tab shown again catches up at once.
+
+`RelativeTime` renders a `<time>` element with the relative wording, the ISO
+`dateTime` and the full date as its `title`. It takes `value`, `relative`
+(`formatRelative` options; a fixed `now` stops the clock), `dateTime`
+(`formatDateTime` options), `intervalMs` (default 30 seconds) and `className`.
