@@ -1,5 +1,13 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  expectTypeOf,
+  it,
+  vi,
+} from 'vitest';
 
 import {
   clearPolledQueryCache,
@@ -10,6 +18,7 @@ import {
   type CursorPage,
   type PageFetchContext,
   type PagedListOptions,
+  type PageFetcher,
 } from './react.js';
 
 /**
@@ -638,5 +647,179 @@ describe('usePagedList refetchInterval', () => {
     };
     expect(missing).toBeDefined();
     expect(polling).toBeDefined();
+  });
+});
+
+describe('useAllPages refetchInterval', () => {
+  const getKey = (item: Row): string => item.id;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    setVisibility('visible');
+    clearPolledQueryCache();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('updates a drained row from page one on a tick without re-draining', async () => {
+    const server: Server = {
+      head: [row('a'), row('b')],
+      tail: [[row('c')]],
+      failHead: false,
+    };
+    const fetchPage = serverFetcher(server);
+    const { result } = renderHook(() =>
+      useAllPages({
+        reason: 'completeness-critical',
+        fetchPage,
+        queryKey: 'all-tick',
+        refetchInterval: 1000,
+        getKey,
+      })
+    );
+    await settle();
+    expect(result.current.items).toEqual([row('a'), row('b'), row('c')]);
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+
+    server.head = [row('a', 2), row('b')];
+    await advance(1000);
+    expect(result.current.items).toEqual([row('a', 2), row('b'), row('c')]);
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.pageCount).toBe(2);
+    expect(headReads(fetchPage)).toBe(2);
+    expect(fetchPage).toHaveBeenCalledTimes(3);
+  });
+
+  it('pauses while the document is hidden and resumes when it is visible', async () => {
+    const server: Server = {
+      head: [row('b')],
+      tail: [[row('c')]],
+      failHead: false,
+    };
+    const fetchPage = serverFetcher(server);
+    const { result } = renderHook(() =>
+      useAllPages({
+        reason: 'completeness-critical',
+        fetchPage,
+        queryKey: 'all-hidden',
+        refetchInterval: 1000,
+        getKey,
+      })
+    );
+    await settle();
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+
+    setVisibility('hidden');
+    server.head = [row('a'), row('b', 2)];
+    await advance(5000);
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    expect(result.current.items).toEqual([row('b'), row('c')]);
+
+    act(() => {
+      setVisibility('visible');
+    });
+    await settle();
+    expect(fetchPage).toHaveBeenCalledTimes(3);
+    expect(result.current.items).toEqual([row('a'), row('b', 2), row('c')]);
+  });
+
+  it('requires getKey with refetchInterval at type level', () => {
+    const fetchPage = serverFetcher({ head: [], tail: [], failHead: false });
+    // @ts-expect-error getKey is required with refetchInterval
+    const missing: AllPagesOptions<Row> = {
+      reason: 'export',
+      fetchPage,
+      queryKey: 'k',
+      refetchInterval: 1000,
+    };
+    const polling: AllPagesOptions<Row> = {
+      reason: 'export',
+      fetchPage,
+      queryKey: 'k',
+      refetchInterval: 1000,
+      getKey,
+    };
+    expect(missing).toBeDefined();
+    expect(polling).toBeDefined();
+  });
+});
+
+/**
+ * A generic helper that builds a page fetcher, shaped like the ones products
+ * write around their API clients.
+ *
+ * @param read - Reads the rows of the single page.
+ * @returns A fetcher that serves those rows as one page.
+ */
+function singlePageFetcher<T>(read: () => readonly T[]): PageFetcher<T> {
+  return (_cursor, _context) =>
+    Promise.resolve({ items: read(), nextCursor: null });
+}
+
+describe('row type inference with getKey', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    setVisibility('visible');
+    clearPolledQueryCache();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('infers the row from fetchPage without an explicit type argument', async () => {
+    const server: Server = { head: [row('a')], tail: [], failHead: false };
+    const fetchPage = serverFetcher(server);
+    const fetchHelped = singlePageFetcher(() => server.head);
+    const { result } = renderHook(() => ({
+      polled: usePagedList({
+        fetchPage,
+        queryKey: 'infer-polled',
+        refetchInterval: 1000,
+        getKey: (item) => item.id,
+      }),
+      keyed: usePagedList({
+        fetchPage: fetchHelped,
+        queryKey: 'infer-keyed',
+        getKey: (item) => item.id,
+      }),
+      inline: usePagedList({
+        fetchPage: async (cursor, context) => {
+          const page = await fetchPage(cursor, context);
+          return { items: page.items, nextCursor: page.nextCursor };
+        },
+        queryKey: 'infer-inline',
+        refetchInterval: 1000,
+        getKey: (item) => item.id,
+      }),
+      annotated: usePagedList({
+        fetchPage: singlePageFetcher(() => server.head),
+        queryKey: 'infer-annotated',
+        refetchInterval: 1000,
+        getKey: (item: Row) => item.id,
+      }),
+      drained: useAllPages({
+        reason: 'completeness-critical',
+        fetchPage,
+        queryKey: 'infer-drained',
+        refetchInterval: 1000,
+        getKey: (item) => item.id,
+      }),
+    }));
+    await settle();
+
+    const { polled, keyed, inline, annotated, drained } = result.current;
+    expectTypeOf(polled.items).toEqualTypeOf<readonly Row[] | null>();
+    expectTypeOf(keyed.items).toEqualTypeOf<readonly Row[] | null>();
+    expectTypeOf(inline.items).toEqualTypeOf<readonly Row[] | null>();
+    expectTypeOf(annotated.items).toEqualTypeOf<readonly Row[] | null>();
+    expectTypeOf(drained.items).toEqualTypeOf<readonly Row[] | null>();
+    for (const list of [polled, keyed, inline, annotated, drained]) {
+      expect(list.items).toEqual([row('a')]);
+    }
   });
 });

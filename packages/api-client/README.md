@@ -697,6 +697,31 @@ const { items, isLoading, error } = useAllPages({
 A new reason is a change to this package, reviewed like any other, rather than
 a string a call site can invent.
 
+`useAllPages` takes the same `refetchInterval` and `getKey` as `usePagedList`,
+with `getKey` required whenever the interval is set. A tick re-reads page one
+only and merges it in by `getKey`, exactly as above; the later pages already
+drained are not read again. A bounded set whose changes land on page one, such
+as a picker's options, stays live this way without a request per page per tick:
+
+```ts
+const { items } = useAllPages({
+  reason: 'completeness-critical',
+  queryKey: ['environments', projectId],
+  fetchPage: readEnvironmentPage,
+  refetchInterval: 30_000,
+  getKey: (environment) => environment.key,
+});
+```
+
+Both hooks infer the row type from `fetchPage`, so `getKey`'s parameter needs no
+annotation when `fetchPage` is a variable or an inline function. The exception
+is a generic helper called inline, such as
+`fetchPage: pageFetcher((options) => api.listFlags(options))`: TypeScript
+defers a generic call that returns a function until after it has fixed the
+types of `getKey`'s parameter, so the row comes out as `unknown`. Hoist the
+helper call into a variable, or annotate the parameter, as
+`getKey: (flag: Flag) => flag.key`.
+
 ## Persisting the cache, from `@webbpulse/api-client/react`
 
 `persistPolledQueryCache` keeps the shared `usePolledQuery` cache in IndexedDB,
@@ -925,7 +950,7 @@ and `QUERY_CACHE_DATABASE_NAME` with the types `PersistedQuery`,
 `useMutationWithRefetch`, the paged list hooks `usePagedList` and
 `useAllPages` with the types `CursorPage`, `PageFetcher`, `PageFetchContext`,
 `PagedListOptions`, `PagedListBaseOptions`, `PagedListPollingOptions`,
-`PagedListStaticOptions`, `PagedListResult`, `AllPagesOptions`, `AllPagesResult` and
+`PagedListStaticOptions`, `PagedListResult`, `AllPagesOptions`, `AllPagesReasonOptions`, `AllPagesResult` and
 `FullFetchReason`, the constants `DEFAULT_POLL_INTERVAL_MS`,
 `DEFAULT_MAX_BACKOFF_MS`, `DEFAULT_ATTEMPT_TIMEOUT_MS`, `DEFAULT_IDLE_AFTER_MS`,
 `DEFAULT_MAX_IDLE_INTERVAL_MS`, `DEFAULT_IDLE_BACKOFF_MULTIPLIER`,

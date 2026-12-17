@@ -146,11 +146,20 @@ export interface PagedListResult<T> {
 export type FullFetchReason =
   'export' | 'bulk-edit' | 'client-side-aggregate' | 'completeness-critical';
 
-/** Options for {@link useAllPages}. */
-export interface AllPagesOptions<T> extends PagedListBaseOptions<T> {
+/** The option only {@link useAllPages} takes. */
+export interface AllPagesReasonOptions {
   /** Why this call site must read every page. Required. */
   reason: FullFetchReason;
 }
+
+/**
+ * Options for {@link useAllPages}: the shared options, the reason, and either
+ * a `refetchInterval` with the `getKey` it needs or neither, exactly as for
+ * {@link usePagedList}.
+ */
+export type AllPagesOptions<T> = PagedListBaseOptions<T> &
+  AllPagesReasonOptions &
+  (PagedListPollingOptions<T> | PagedListStaticOptions<T>);
 
 /** What {@link useAllPages} returns. */
 export interface AllPagesResult<T> {
@@ -523,8 +532,13 @@ export function usePagedList<T>(
  * demands a {@link FullFetchReason}. A list view should use
  * {@link usePagedList} instead.
  *
- * @param options - The reason, the page fetcher, the list's key and whether it
- *   is enabled.
+ * With `refetchInterval`, page one is read again on that interval exactly as
+ * {@link usePagedList} does it: the fresh rows are merged in by `getKey`, the
+ * later pages already drained stay as they are, and ticks pause while the
+ * document is hidden. A tick never re-drains the later pages.
+ *
+ * @param options - The reason, the page fetcher, the list's key, whether it
+ *   is enabled, and the optional page one refetch interval with its row key.
  * @example
  * ```ts
  * const { items } = useAllPages({
@@ -536,8 +550,8 @@ export function usePagedList<T>(
  * @returns Every row once the drain completes, and its progress.
  */
 export function useAllPages<T>(options: AllPagesOptions<T>): AllPagesResult<T> {
-  const { reason, ...listOptions } = options;
-  const list = usePagedList(listOptions);
+  const { reason } = options;
+  const list = usePagedList(options);
   const { items, hasMore, isLoading, isFetchingNext, error, pageCount } = list;
   const { fetchNext, refetch } = list;
 
