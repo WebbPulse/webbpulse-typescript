@@ -47,6 +47,44 @@ function asManifest(value: unknown): Manifest {
 const ALLOWED_RUNTIME =
   /^(react|react-dom|@radix-ui\/.+|class-variance-authority)$/;
 
+/** The light defaults of the tokens that replaced hard-coded values, equal to the values they replaced. */
+const PLAT_589_DEFAULTS: Readonly<Record<string, string>> = {
+  '--wp-input-border-hover': 'var(--wp-color-input)',
+  '--wp-line-height-none': '1',
+  '--wp-border-width': '1px',
+  '--wp-icon-size': '1rem',
+  '--wp-icon-size-lg': '1.5rem',
+  '--wp-spinner-stroke-width': '2px',
+  '--wp-spinner-size-xs': '0.75rem',
+  '--wp-spinner-size-sm': '1rem',
+  '--wp-spinner-size-md': '1.5rem',
+  '--wp-spinner-size-lg': '2rem',
+  '--wp-spinner-size-xl': '3rem',
+  '--wp-skeleton-meta-width': '4rem',
+  '--wp-skeleton-pulse-opacity': '0.5',
+  '--wp-switch-thumb-offset': '1px',
+  '--wp-badge-height': '1.25rem',
+  '--wp-textarea-min-height': '5rem',
+  '--wp-tabs-indicator-width': '2px',
+  '--wp-empty-state-max-width': '24rem',
+};
+
+/**
+ * Reads the value each custom property takes in the first block of a stylesheet.
+ *
+ * @param css - The tokens stylesheet text.
+ * @returns The value of each property the light block declares.
+ */
+function lightValues(css: string): Map<string, string> {
+  const block = /\{([^}]*)\}/.exec(css)?.[1] ?? '';
+  return new Map(
+    Array.from(
+      block.matchAll(/(--wp-[\w-]+)\s*:\s*([^;]+);/g),
+      (match): [string, string] => [match[1] ?? '', (match[2] ?? '').trim()]
+    )
+  );
+}
+
 /**
  * Collects the custom properties a stylesheet uses or declares.
  *
@@ -128,6 +166,35 @@ describe('theme', () => {
 
   it('styles from the variables alone, with no literal colours', () => {
     expect(styles.match(/#[0-9a-f]{3,8}\b|hsl\(|rgb\(/gi)).toBeNull();
+  });
+
+  it('hard-codes no length, line height or opacity outside the visually hidden rule', () => {
+    const visual = styles.replace(/\.wp-sr-only\s*\{[^}]*\}/, '');
+    expect(visual.match(/-?\d*\.?\d+(px|rem|em)\b/g)).toBeNull();
+    expect(visual.match(/(line-height|opacity)\s*:\s*[\d.]+/g)).toBeNull();
+  });
+
+  it('defaults every new size, border and line-height token to the value it replaced', () => {
+    const values = lightValues(tokens);
+    expect(
+      Object.fromEntries(
+        Object.keys(PLAT_589_DEFAULTS).map((name) => [name, values.get(name)])
+      )
+    ).toEqual(PLAT_589_DEFAULTS);
+  });
+
+  it('borders the input on hover from its own token, defaulting to the input colour', () => {
+    expect(styles).toMatch(
+      /\.wp-input:hover[^{]*\{\s*border-color: var\(--wp-input-border-hover\);/
+    );
+    const defaults = Array.from(
+      tokens.matchAll(/--wp-input-border-hover:\s*([^;]+);/g),
+      (match) => match[1]
+    );
+    expect(defaults).toEqual([
+      'var(--wp-color-input)',
+      'var(--wp-color-input)',
+    ]);
   });
 
   it('overrides only tokens the light theme declares', () => {
