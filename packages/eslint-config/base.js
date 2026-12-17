@@ -189,6 +189,7 @@ export function baseConfig(options = {}) {
           },
         ],
         '@eslint-community/eslint-comments/no-unlimited-disable': 'error',
+        '@eslint-community/eslint-comments/require-description': 'error',
         '@eslint-community/eslint-comments/no-use': [
           'error',
           { allow: ['eslint-disable-next-line', 'eslint-disable-line'] },

@@ -12,6 +12,7 @@ export declare const PERF_PLUGIN_NAME: 'webbpulse-perf';
 /** The `webbpulse-perf` rules, by name. */
 export declare const perfRules: {
   'no-fetch-in-effect': Rule.RuleModule;
+  'no-full-drain': Rule.RuleModule;
   'no-interval-polling': Rule.RuleModule;
   'no-serial-pagination': Rule.RuleModule;
   'prefer-parallel-reads': Rule.RuleModule;
