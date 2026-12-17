@@ -393,7 +393,12 @@ const { data, error, isStale, lastUpdatedAt, refetch } = usePolledQuery(
 With `parse`, `data` is typed by the parser and every value written to it,
 including one read from the shared cache, is parsed first; a rejected value
 lands in `error` as an `ApiResponseValidationError` and the held `data` stays.
-Without it `data` is `unknown`.
+Without it `data` takes the fetcher's own result type, so a fetcher that
+already returns validated data, such as a client call with its own `parse` or a
+typed API wrapper, is not parsed twice, and `initialData` and `placeholderData`
+must have that type. Every value on the key is then trusted to have it, so share
+a key only between fetchers of the same type. An untyped fetcher leaves `data`
+as `unknown`.
 
 - **The timer is a chained `setTimeout`**, measured from the end of one fetch to
   the start of the next rather than on a fixed `setInterval`, so a fetch slower

@@ -339,9 +339,26 @@ export interface ParsedPolledQueryOptions<T> extends PolledQueryOptions {
   parse: ResponseParser<T>;
 }
 
+/**
+ * Options for a {@link usePolledQuery} whose fetcher already resolves to typed,
+ * validated data: no parser runs, `data` takes the fetcher's type, and the
+ * seeded and placeholder values must have that type too. Every value on the
+ * key is trusted to have it, including one another query on the key read or
+ * one restored from persistence, so share a key only between fetchers of the
+ * same type.
+ */
+export interface TypedPolledQueryOptions<T> extends PolledQueryOptions {
+  /** Absent: the fetcher's type is trusted, so nothing is parsed. */
+  parse?: undefined;
+  /** A value of the fetcher's type to seed the key with; see {@link PolledQueryOptions.initialData}. */
+  initialData?: T;
+  /** A value of the fetcher's type to show while the key has no data; see {@link PolledQueryOptions.placeholderData}. */
+  placeholderData?: T;
+}
+
 /** Hook options with an optional parser, as the implementation reads them. */
 type MaybeParsedPolledQueryOptions = PolledQueryOptions & {
-  parse?: ResponseParser<unknown>;
+  parse?: ResponseParser<unknown> | undefined;
 };
 
 /** Options for {@link prefetchPolledQuery}. */
@@ -1738,9 +1755,14 @@ function documentVisible(): boolean {
  * value. The old key's rows are a different question's answer, so showing page
  * one's list under a page two heading would be wrong rather than merely stale.
  *
+ * `data` is typed by `parse` when one is given. Without one it takes the
+ * fetcher's own result type, so a fetcher that already returns validated data,
+ * such as a client call with its own `parse`, is not parsed a second time; an
+ * untyped fetcher leaves `data` as `unknown`.
+ *
  * @param fetcher - Reads the data.
  * @param options - Key, interval, freshness and auth options, and the parser
- * that types `data`; without one `data` is `unknown`.
+ * that types `data`.
  * @example
  * ```ts
  * const { data, isStale, refetch } = usePolledQuery(
@@ -1750,6 +1772,10 @@ function documentVisible(): boolean {
  *       .then((r) => r.data),
  *   { intervalMs: 10_000, queryKey: ['jobs', page], auth, parse: parseJobs }
  * );
+ * const { data: flags } = usePolledQuery(
+ *   ({ signal }) => api.listFlags({ signal }),
+ *   { queryKey: ['flags'] }
+ * );
  * ```
  * @returns The query state and its controls.
  */
@@ -1757,10 +1783,10 @@ export function usePolledQuery<T>(
   fetcher: PolledQueryFetcher<unknown>,
   options: ParsedPolledQueryOptions<T>
 ): PolledQueryResult<T>;
-export function usePolledQuery(
-  fetcher: PolledQueryFetcher<unknown>,
-  options?: PolledQueryOptions
-): PolledQueryResult<unknown>;
+export function usePolledQuery<T>(
+  fetcher: PolledQueryFetcher<T>,
+  options?: TypedPolledQueryOptions<T>
+): PolledQueryResult<T>;
 export function usePolledQuery(
   fetcher: PolledQueryFetcher<unknown>,
   options: MaybeParsedPolledQueryOptions = {}
