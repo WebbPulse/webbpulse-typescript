@@ -50,8 +50,112 @@ Both `baseConfig` and `reactConfig` accept:
 - `webExtension`: when `true`, adds the WebExtension globals (`chrome`,
   `browser`) for a Manifest V3 browser extension.
 
-`reactConfig` also takes `rules`, extra rules applied after the React ones, and
-the backward compatible `plugins`.
+`reactConfig` also takes `rules`, extra rules applied after the React ones,
+`requestCallees`, extra call patterns for the `webbpulse-perf` rules, and the
+backward compatible `plugins`.
+
+## Performance rules
+
+`reactConfig` registers the `webbpulse-perf` plugin, shipped inside this
+package, and turns its four rules on as `error`. They catch the data loading
+shapes that made Standupless pages slow (STUP-1009). They are off in test files.
+
+Every rule looks only at request calls, and only at reads. A request call is
+one that matches a callee pattern; a write is never reported.
+
+- **`webbpulse-perf/no-fetch-in-effect`.** A read started from a `useEffect`,
+  `useLayoutEffect` or `useInsertionEffect` callback, directly, in an
+  immediately invoked function, or through a local helper or `useCallback` the
+  effect calls. Event handlers, timers and subscriptions the effect only
+  registers are not followed. Read through `usePolledQuery` or the product's
+  query hook instead.
+- **`webbpulse-perf/no-interval-polling`.** A `setInterval`, or a `setTimeout`
+  that reschedules the function it runs in, whose callback starts a read, in a
+  `.tsx` or `.jsx` file or inside a component or hook. A clock tick that only
+  sets state is fine. Use `usePolledQuery`'s `intervalMs`, which shares the
+  read, backs off and pauses while the page is hidden.
+- **`webbpulse-perf/no-serial-pagination`.** An awaited read inside a loop
+  whose arguments take a cursor the previous iteration read out of the response
+  (a property or binding named like `cursor`, `next`, `token`, `after`,
+  `offset` or `page`). A call that already passes a page size (`limit`,
+  `pageSize`, `page_size`, `perPage`) is left alone. Read with one large
+  `limit`, or add a server aggregate.
+- **`webbpulse-perf/prefer-parallel-reads`.** Two or more consecutive
+  statements that each await a read, when no later call uses a name an earlier
+  statement bound. Any other statement between them ends the run. Start them
+  together with `Promise.all`.
+
+### Request callees
+
+A callee pattern is `name` for a bare call or `object.name` for a method call,
+where `object` is the receiver's last name (`client` in `this.client.get()`),
+and `*` matches any run of identifier characters. The defaults are `fetch`
+(also through `window`, `globalThis` and `self`) and the
+`@webbpulse/api-client` request methods (`request`, `get`, `post`, `put`,
+`patch`, `delete`) on a receiver named `api`, `client` or anything ending in
+`Client`.
+
+A product whose API calls go through its own wrapper functions names them:
+
+```js
+export default reactConfig({
+  project: ['./tsconfig.app.json'],
+  tsconfigRootDir: import.meta.dirname,
+  requestCallees: ['list*', 'get*', 'planning.*'],
+});
+```
+
+That sets the `webbpulse-perf.requestCallees` setting, which a config can also
+set directly. Its patterns are added to the defaults. A request is a write, and
+never reported, when its name matches a write pattern (`post`, `create*`,
+`update*`, `delete*`, `accept*`, `verify*` and the rest of
+`DEFAULT_WRITE_CALLEES`), when it is `request` with a method other than a
+literal `GET` or `HEAD`, or when an options argument sets a `method` other than
+a literal `GET` or `HEAD`. Add product write names with
+`webbpulse-perf.writeCallees`:
+
+```js
+{
+  settings: {
+    'webbpulse-perf': {
+      requestCallees: ['list*', 'get*'],
+      writeCallees: ['publish*'],
+    },
+  },
+}
+```
+
+### Turning a rule off on one line
+
+A disable names the one rule on the one line, as every disable must:
+
+```ts
+// eslint-disable-next-line webbpulse-perf/prefer-parallel-reads -- the second read needs the session the first refreshes
+```
+
+To turn one off for a whole product, pass it through `rules`:
+
+```js
+reactConfig({ rules: { 'webbpulse-perf/no-fetch-in-effect': 'off' } });
+```
+
+### Using the plugin outside the React preset
+
+The plugin is exported as `perfPlugin` from the package root, from `./react`
+and from `./perf`, with `PERF_RULES` (every rule at `error`), so a
+configuration that does not use `reactConfig` can register it:
+
+```js
+import { PERF_RULES, perfPlugin } from '@webbpulse/eslint-config/perf';
+
+export default [
+  {
+    files: ['src/**/*.ts'],
+    plugins: { 'webbpulse-perf': perfPlugin },
+    rules: PERF_RULES,
+  },
+];
+```
 
 ## Running Prettier
 

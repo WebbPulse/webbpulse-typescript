@@ -1,0 +1,46 @@
+import { DEFAULT_REQUEST_CALLEES, DEFAULT_WRITE_CALLEES } from './analysis.js';
+import { noFetchInEffect } from './rules/no-fetch-in-effect.js';
+import { noIntervalPolling } from './rules/no-interval-polling.js';
+import { noSerialPagination } from './rules/no-serial-pagination.js';
+import { preferParallelReads } from './rules/prefer-parallel-reads.js';
+
+export { DEFAULT_REQUEST_CALLEES, DEFAULT_WRITE_CALLEES };
+
+/**
+ * The namespace the plugin registers under.
+ *
+ * @type {'webbpulse-perf'}
+ */
+export const PERF_PLUGIN_NAME = 'webbpulse-perf';
+
+/**
+ * The `webbpulse-perf` rules, by name.
+ */
+export const perfRules = {
+  'no-fetch-in-effect': noFetchInEffect,
+  'no-interval-polling': noIntervalPolling,
+  'no-serial-pagination': noSerialPagination,
+  'prefer-parallel-reads': preferParallelReads,
+};
+
+/**
+ * The `webbpulse-perf` plugin: lint rules for request waterfalls and hand
+ * rolled polling in frontend code.
+ *
+ * @type {import('eslint').ESLint.Plugin}
+ */
+export const perfPlugin = {
+  meta: { name: '@webbpulse/eslint-config/perf' },
+  rules: perfRules,
+};
+
+/**
+ * Every `webbpulse-perf` rule at `error`, as the React preset applies them.
+ *
+ * @type {import('eslint').Linter.RulesRecord}
+ */
+export const PERF_RULES = Object.fromEntries(
+  Object.keys(perfRules).map((rule) => [`${PERF_PLUGIN_NAME}/${rule}`, 'error'])
+);
+
+export default perfPlugin;

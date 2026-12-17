@@ -27,6 +27,7 @@ const basePrettierEslint = eslintWith('base-prettier.config.js');
 const COLD_LINT = { timeout: 30_000 };
 
 const CONDITIONAL_HOOK = 'react/conditional-hook.ts';
+const SERIAL_PAGES = 'react/serial-pages.ts';
 const FORMATTED = 'prettier/formatted.ts';
 const MISFORMATTED_SOURCE =
   'export const settings = {enabled:true,retries:3}\n';
@@ -100,6 +101,32 @@ describe('reactConfig', COLD_LINT, () => {
   it('still accepts the React plugins passed in through plugins', async () => {
     expect(await ruleIdsFor(CONDITIONAL_HOOK, reactPluginsEslint)).toContain(
       'react-hooks/rules-of-hooks'
+    );
+  });
+
+  it('reports serial cursor pages through the webbpulse-perf plugin', async () => {
+    expect(await ruleIdsFor(SERIAL_PAGES, reactEslint)).toEqual([
+      'webbpulse-perf/no-serial-pagination',
+    ]);
+  });
+
+  it.each([
+    'no-fetch-in-effect',
+    'no-interval-polling',
+    'no-serial-pagination',
+    'prefer-parallel-reads',
+  ])('turns webbpulse-perf/%s on as an error', async (rule) => {
+    const config: unknown =
+      await reactEslint.calculateConfigForFile(CONDITIONAL_HOOK);
+    expect(config).toHaveProperty(['rules', `webbpulse-perf/${rule}`], [2]);
+  });
+
+  it('turns the webbpulse-perf rules off in test files', async () => {
+    const config: unknown =
+      await reactEslint.calculateConfigForFile('react/hook.test.ts');
+    expect(config).toHaveProperty(
+      ['rules', 'webbpulse-perf/prefer-parallel-reads'],
+      [0]
     );
   });
 
