@@ -5,11 +5,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import '@webbpulse/vitest-config/setup';
 
 import {
+  createPendingGate,
   DEFAULT_PLACEHOLDER_PATTERNS,
   expectNoPlaceholderWhilePending,
   findPlaceholderText,
   reportPlaceholderWhilePending,
 } from './pending';
+import { fetchProjects } from './pending.fixture';
+
+vi.mock('./pending.fixture', () => ({ fetchProjects: vi.fn() }));
 
 /** The loaded state of the project list fixture. */
 type Projects = readonly string[] | undefined;
@@ -86,8 +90,60 @@ function DelayedUnknown() {
   return shown ? <span>Unknown</span> : null;
 }
 
+/**
+ * Loads the project list through the mocked API module.
+ *
+ * @returns The projects, or undefined while the call is pending.
+ */
+function useMockedProjects(): Projects {
+  const [projects, setProjects] = useState<Projects>(undefined);
+  useEffect(() => {
+    let active = true;
+    fetchProjects()
+      .then((loaded) => {
+        if (active) {
+          setProjects(loaded);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+  return projects;
+}
+
+/**
+ * Shows "No project" while the mocked call is pending.
+ *
+ * @returns The project label.
+ */
+function MockedEagerPlaceholder() {
+  const projects = useMockedProjects();
+  return <p>{projects?.[0] ?? 'No project'}</p>;
+}
+
+/**
+ * Shows a busy region while the mocked call is pending, then the first
+ * project or "No project".
+ *
+ * @returns The project label or a busy region.
+ */
+function MockedBusyThenData() {
+  const projects = useMockedProjects();
+  if (projects === undefined) {
+    return (
+      <div role="status" aria-busy="true">
+        Loading projects
+      </div>
+    );
+  }
+  return <p>{projects[0] ?? 'No project'}</p>;
+}
+
 afterEach(() => {
   vi.useRealTimers();
+  vi.mocked(fetchProjects).mockReset();
 });
 
 describe('expectNoPlaceholderWhilePending', () => {
@@ -166,6 +222,99 @@ describe('expectNoPlaceholderWhilePending', () => {
   });
 });
 
+describe('createPendingGate', () => {
+  it('resolves with the released value and ignores later calls', async () => {
+    const gate = createPendingGate<string>();
+    expect(gate.settled).toBe(false);
+    gate.release('first');
+    gate.release('second');
+    gate.reject(new Error('late'));
+    expect(gate.settled).toBe(true);
+    await expect(gate.promise).resolves.toBe('first');
+  });
+
+  it('rejects with the given error', async () => {
+    const gate = createPendingGate<string>();
+    const error = new Error('down');
+    gate.reject(error);
+    gate.release('late');
+    expect(gate.settled).toBe(true);
+    await expect(gate.promise).rejects.toBe(error);
+  });
+});
+
+describe('expectNoPlaceholderWhilePending with pending gates', () => {
+  it('fails when a mocked API call leaves "No project" while pending', async () => {
+    const gate = createPendingGate<readonly string[]>();
+    vi.mocked(fetchProjects).mockReturnValue(gate.promise);
+    await expect(
+      expectNoPlaceholderWhilePending(<MockedEagerPlaceholder />, {
+        pending: gate,
+      })
+    ).rejects.toThrow(/"No project"/);
+  });
+
+  it('passes with a busy region and renders the data once released', async () => {
+    const gate = createPendingGate<readonly string[]>();
+    vi.mocked(fetchProjects).mockReturnValue(gate.promise);
+    const result = await expectNoPlaceholderWhilePending(
+      <MockedBusyThenData />,
+      { pending: gate }
+    );
+    expect(result.getByRole('status')).toHaveAttribute('aria-busy', 'true');
+    gate.release(['Roadmap']);
+    expect(await result.findByText('Roadmap')).toBeInTheDocument();
+    expect(result.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('accepts a list of gates and advances fake timers', async () => {
+    vi.useFakeTimers();
+    const first = createPendingGate<readonly string[]>();
+    const second = createPendingGate<number>();
+    vi.mocked(fetchProjects).mockReturnValue(first.promise);
+    await expect(
+      expectNoPlaceholderWhilePending(
+        <>
+          <MockedBusyThenData />
+          <DelayedUnknown />
+        </>,
+        { pending: [first, second] }
+      )
+    ).rejects.toThrow(/"Unknown"/);
+  });
+
+  it('leaves the global fetch alone', async () => {
+    const before = globalThis.fetch;
+    const seen: unknown[] = [];
+    /**
+     * Records the global fetch the component sees while rendering.
+     *
+     * @returns Nothing visible.
+     */
+    function FetchProbe() {
+      useEffect(() => {
+        seen.push(globalThis.fetch);
+      }, []);
+      return null;
+    }
+    await expectNoPlaceholderWhilePending(<FetchProbe />, {
+      pending: createPendingGate<void>(),
+    });
+    expect(seen).toEqual([before]);
+  });
+
+  it('fails when a gate has already settled', async () => {
+    const gate = createPendingGate<readonly string[]>();
+    gate.release([]);
+    vi.mocked(fetchProjects).mockReturnValue(gate.promise);
+    await expect(
+      expectNoPlaceholderWhilePending(<MockedBusyThenData />, {
+        pending: [createPendingGate<void>(), gate],
+      })
+    ).rejects.toThrow(/already settled/);
+  });
+});
+
 describe('reportPlaceholderWhilePending', () => {
   it('reports the matches and warns instead of failing', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -177,6 +326,21 @@ describe('reportPlaceholderWhilePending', () => {
       expect(warn).toHaveBeenCalledWith(
         'Empty-value text "No project" rendered while data was pending.'
       );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('reports the matches behind a pending gate', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const gate = createPendingGate<readonly string[]>();
+    vi.mocked(fetchProjects).mockReturnValue(gate.promise);
+    try {
+      const { matches } = await reportPlaceholderWhilePending(
+        <MockedEagerPlaceholder />,
+        { pending: gate }
+      );
+      expect(matches.map((match) => match.text)).toEqual(['No project']);
     } finally {
       warn.mockRestore();
     }
