@@ -2,7 +2,8 @@
 
 The shell every WebbPulse Vite application wraps its routes in: recovery from a
 code chunk a deploy has replaced, lazy routes that can be loaded ahead of use,
-and a headless error boundary whose fallback each application draws. React is a
+a headless error boundary whose fallback each application draws, and the
+document metadata each page sets. React is a
 peer dependency. Everything is safe to import and render where there is no
 `window`, such as a prerender.
 
@@ -238,7 +239,7 @@ export function Privacy() {
   of a document: `documentId`, `version` and `acceptedAt`. Storing it is the
   product's job.
 
-Document titles and meta tags stay with each product's own head management.
+Document titles and meta tags come from `@webbpulse/app-shell/meta`, below.
 The frame reads no browser globals, so it prerenders.
 
 ### Legal footer
@@ -264,3 +265,59 @@ import { LegalFooter } from '@webbpulse/app-shell/legal';
 `LegalFooter` renders a `<footer>` with its children, then the links in a
 `<nav>` labelled `Legal` (or `navLabel`). Links are plain anchors unless
 `renderLink` draws them, so the entry needs no router.
+
+## Document metadata
+
+`@webbpulse/app-shell/meta` writes a page's title, description, Open Graph and
+Twitter tags, canonical link and robots tag, from one config per site.
+
+```ts
+import { useLocation } from 'react-router-dom';
+import { createDocumentMeta } from '@webbpulse/app-shell/meta';
+
+function usePathname(): string {
+  return useLocation().pathname;
+}
+
+export const { useDocumentMeta, DocumentMetaSink, canonicalUrl } =
+  createDocumentMeta({
+    name: 'Tyler Webb',
+    origin: 'https://portfolio.webbpulse.com',
+    defaultDescription: 'Tyler Webb, software engineer.',
+    titleTemplate: (title) =>
+      title ? `${title} | Tyler Webb` : 'Tyler Webb | Software Engineer',
+    usePathname,
+  });
+
+function Pricing() {
+  useDocumentMeta({ title: 'Pricing', description: 'Plans and prices.' });
+  return <main>…</main>;
+}
+```
+
+`createDocumentMeta(site)` takes:
+
+- `name`: suffixed to page titles and written to `og:site_name`.
+- `origin`: what canonical links and `og:url` point at.
+- `defaultDescription`: for a page that sets none, or an empty one.
+- `titleTemplate`: builds the document title from the page title, or from
+  nothing. The default is `Page | Site`, the title unchanged when it already
+  names the site, and the site name alone without a page title.
+- `usePathname`: called like a hook on every render, for pages that set no
+  `canonicalPath`. Without it such pages get no canonical link.
+- `restoreOnUnmount`: put back the title and tags a page replaced when it
+  unmounts, for applications where some routes set no metadata, such as
+  marketing pages in front of an app. Default false: every route sets its own.
+
+`useDocumentMeta({ title, description, canonicalPath, noindex })` upserts the
+tags after render, so the head never holds two of one tag. `canonicalPath` is a
+path or an absolute `http(s)` URL; a path loses trailing slashes, except the
+root. `noindex` writes `<meta name="robots" content="noindex">` and removes the
+canonical link; a later indexable page removes the robots tag again.
+
+`DocumentMetaSink` is a context the hook reports to during render, with the
+resolved `PageMeta` (`title`, `description`, `canonicalUrl`, `noindex`). A
+prerender wraps each route in a provider and writes what it collects into the
+HTML head, since effects never run there. `canonicalUrl(path)`,
+`documentTitle(title)` and `resolveMeta(meta, path)` give the same values
+outside React.
