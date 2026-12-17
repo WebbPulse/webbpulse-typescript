@@ -469,12 +469,58 @@ describe('reconnect refetch', () => {
     reportNetworkFailure();
     const fetcher = vi.fn(() => Promise.resolve('data'));
     const { result } = renderHook(() =>
-      usePolledQuery(fetcher, { intervalMs: 60_000, queryKey: ['reconnect'] })
+      usePolledQuery(fetcher, {
+        intervalMs: 60_000,
+        queryKey: ['reconnect'],
+        refetchOnReconnect: 'always',
+      })
     );
     await waitFor(() => {
       expect(result.current.data).toBe('data');
     });
     expect(fetcher).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      reportNetworkSuccess();
+    });
+
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('leaves fresh data alone when the connection returns', async () => {
+    reportNetworkFailure();
+    const fetcher = vi.fn(() => Promise.resolve('data'));
+    const { result } = renderHook(() =>
+      usePolledQuery(fetcher, { intervalMs: 60_000, queryKey: ['fresh'] })
+    );
+    await waitFor(() => {
+      expect(result.current.data).toBe('data');
+    });
+
+    act(() => {
+      reportNetworkSuccess();
+    });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('refetches stale data when the connection returns', async () => {
+    reportNetworkFailure();
+    const fetcher = vi.fn(() => Promise.resolve('data'));
+    const { result } = renderHook(() =>
+      usePolledQuery(fetcher, {
+        intervalMs: 60_000,
+        staleTimeMs: 1,
+        queryKey: ['stale'],
+      })
+    );
+    await waitFor(() => {
+      expect(result.current.data).toBe('data');
+    });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
 
     act(() => {
       reportNetworkSuccess();

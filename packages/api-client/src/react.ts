@@ -177,6 +177,14 @@ export type PolledQueryFetcher<T> = (
   context: PolledQueryContext
 ) => Promise<T | PolledResponse<T>>;
 
+/**
+ * When a trigger such as focus refetches a query. `true` refetches only when
+ * the data is older than `staleTimeMs`, was invalidated, or the last attempt
+ * failed, so a burst of triggers on fresh data sends nothing. `'always'`
+ * refetches on every trigger whatever the data's age. `false` never does.
+ */
+export type RefetchTrigger = boolean | 'always';
+
 /** Options for {@link usePolledQuery}. */
 export interface PolledQueryOptions {
   /**
@@ -190,17 +198,31 @@ export interface PolledQueryOptions {
    * screen so a disabled panel does not blink empty.
    */
   enabled?: boolean;
-  /** Refetches when the window regains focus. Defaults to true. */
-  refetchOnFocus?: boolean;
+  /**
+   * Refetches when the window regains focus. Defaults to true, which reads
+   * only when the data is stale by `staleTimeMs`; `'always'` reads on every
+   * focus. It also governs the refetch on the first activity after the page
+   * went idle: `'always'` reads then whatever the age, anything else only
+   * when stale. See {@link RefetchTrigger}.
+   */
+  refetchOnFocus?: RefetchTrigger;
   /**
    * Pauses polling while the document is hidden and refetches on the way back
-   * to visible. Defaults to true. A background tab that polls is a bill and a
-   * battery drain for data nobody is reading.
+   * to visible. Defaults to true, which reads on the way back only when the
+   * data is stale by `staleTimeMs`; `'always'` reads every time. A background
+   * tab that polls is a bill and a battery drain for data nobody is reading.
+   * See {@link RefetchTrigger}.
    */
-  refetchOnVisible?: boolean;
+  refetchOnVisible?: RefetchTrigger;
+  /**
+   * Refetches when the app comes back online. Defaults to true, which reads
+   * only when the data is stale by `staleTimeMs` or the last attempt failed;
+   * `'always'` reads on every reconnect. See {@link RefetchTrigger}.
+   */
+  refetchOnReconnect?: RefetchTrigger;
   /**
    * Milliseconds between polls while the document is hidden, in place of
-   * pausing. Only read while `refetchOnVisible` is true, and never faster than
+   * pausing. Only read while `refetchOnVisible` is not false, and never faster than
    * the interval the query would otherwise use. Defaults to 0, which pauses.
    */
   hiddenIntervalMs?: number;
@@ -248,8 +270,11 @@ export interface PolledQueryOptions {
    */
   stallTimeoutMs?: number;
   /**
-   * Milliseconds after which {@link PolledQueryResult.isStale} reads true.
-   * Defaults to `intervalMs`, so data is stale once its replacement is due.
+   * Milliseconds after which {@link PolledQueryResult.isStale} reads true, and
+   * the age below which focus, visibility, reconnect and idle-activity
+   * triggers leave the data alone. Freshness is the key's: a read by any query
+   * on the key counts. Defaults to `intervalMs`, so data is stale once its
+   * replacement is due, which is 30 seconds at the default interval.
    */
   staleTimeMs?: number;
   /**
@@ -1561,6 +1586,7 @@ export function usePolledQuery(
     enabled = true,
     refetchOnFocus = true,
     refetchOnVisible = true,
+    refetchOnReconnect = true,
     hiddenIntervalMs = 0,
     idleAfterMs = DEFAULT_IDLE_AFTER_MS,
     idleBackoffMultiplier = DEFAULT_IDLE_BACKOFF_MULTIPLIER,
@@ -1721,7 +1747,9 @@ export function usePolledQuery(
     enabled,
     intervalMs,
     staleTimeMs,
+    refetchOnFocus,
     refetchOnVisible,
+    refetchOnReconnect,
     attemptTimeoutMs,
     hiddenIntervalMs,
     idleAfterMs,
@@ -1871,8 +1899,9 @@ export function usePolledQuery(
       if (owned && settings.current.enabled) {
         const retry = failed && reconnected.current;
         reconnected.current = false;
-        if (dirty.current || retry) {
-          dirty.current = false;
+        const reread = dirty.current && (entryRef.current?.invalidated ?? true);
+        dirty.current = false;
+        if (reread || retry) {
           if (retry) {
             failures.current = 0;
           }
@@ -1923,7 +1952,7 @@ export function usePolledQuery(
       if (!current.enabled) {
         return;
       }
-      const hidden = current.refetchOnVisible && !documentVisible();
+      const hidden = current.refetchOnVisible !== false && !documentVisible();
       if (hidden && current.hiddenIntervalMs <= 0) {
         return;
       }
@@ -1941,6 +1970,41 @@ export function usePolledQuery(
     },
     [clearTimer, pollDelay, run]
   );
+
+  /**
+   * Whether a trigger in the given mode should read: always for `'always'`,
+   * otherwise when the last attempt failed or the entry is not fresh by
+   * `staleTimeMs`, which covers an entry another query on the key read.
+   */
+  const shouldRead = useCallback(
+    (mode: RefetchTrigger): boolean => {
+      if (mode === false) {
+        return false;
+      }
+      if (mode === 'always' || failures.current > 0) {
+        return true;
+      }
+      return !isFresh(entryFor(), settings.current.staleTimeMs, Date.now());
+    },
+    [entryFor]
+  );
+
+  /**
+   * Puts the poll timer back after a trigger skipped a read on fresh data, so
+   * the next poll lands one interval after the read that made it fresh. Any
+   * armed timer, such as the slower one a hidden tab runs, is replaced.
+   */
+  const resumeFresh = useCallback((): void => {
+    if (inFlight.current !== undefined) {
+      return;
+    }
+    clearTimer();
+    const now = Date.now();
+    const fetchedAt = entryFor().fetchedAt ?? now;
+    schedule.current(
+      Math.max(0, fetchedAt + settings.current.intervalMs - now)
+    );
+  }, [entryFor, clearTimer]);
 
   const refetch = useCallback((): Promise<void> => {
     const entry = entryRef.current;
@@ -2092,16 +2156,20 @@ export function usePolledQuery(
       return;
     }
     const onFocus = (): void => {
-      if (refetchOnFocus) {
+      if (shouldRead(refetchOnFocus)) {
         void run();
       }
     };
     const onVisibility = (): void => {
-      if (!refetchOnVisible) {
+      if (refetchOnVisible === false) {
         return;
       }
       if (documentVisible()) {
-        void run();
+        if (shouldRead(refetchOnVisible)) {
+          void run();
+        } else {
+          resumeFresh();
+        }
       } else if (
         settings.current.hiddenIntervalMs > 0 &&
         inFlight.current === undefined
@@ -2111,10 +2179,10 @@ export function usePolledQuery(
         clearTimer();
       }
     };
-    if (refetchOnFocus) {
+    if (refetchOnFocus !== false) {
       window.addEventListener('focus', onFocus);
     }
-    if (refetchOnVisible && typeof document !== 'undefined') {
+    if (refetchOnVisible !== false && typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisibility);
     }
     return () => {
@@ -2123,7 +2191,15 @@ export function usePolledQuery(
         document.removeEventListener('visibilitychange', onVisibility);
       }
     };
-  }, [enabled, refetchOnFocus, refetchOnVisible, clearTimer, run]);
+  }, [
+    enabled,
+    refetchOnFocus,
+    refetchOnVisible,
+    clearTimer,
+    run,
+    shouldRead,
+    resumeFresh,
+  ]);
 
   useEffect(() => {
     if (!enabled) {
@@ -2134,8 +2210,11 @@ export function usePolledQuery(
         return;
       }
       const current = settings.current;
+      if (current.refetchOnReconnect === false) {
+        return;
+      }
       if (
-        current.refetchOnVisible &&
+        current.refetchOnVisible !== false &&
         current.hiddenIntervalMs <= 0 &&
         !documentVisible()
       ) {
@@ -2145,9 +2224,11 @@ export function usePolledQuery(
         reconnected.current = true;
         return;
       }
-      void refetch();
+      if (shouldRead(current.refetchOnReconnect)) {
+        void refetch();
+      }
     });
-  }, [enabled, refetch]);
+  }, [enabled, refetch, shouldRead]);
 
   useEffect(() => {
     if (!enabled || idleAfterMs <= 0) {
@@ -2158,13 +2239,21 @@ export function usePolledQuery(
         return;
       }
       idlePolls.current = 0;
-      if (settings.current.refetchOnVisible && !documentVisible()) {
+      if (settings.current.refetchOnVisible !== false && !documentVisible()) {
         return;
       }
       clearTimer();
-      void run();
+      if (
+        shouldRead(
+          settings.current.refetchOnFocus === 'always' ? 'always' : true
+        )
+      ) {
+        void run();
+      } else {
+        resumeFresh();
+      }
     });
-  }, [enabled, idleAfterMs, clearTimer, run]);
+  }, [enabled, idleAfterMs, clearTimer, run, shouldRead, resumeFresh]);
 
   useEffect(() => {
     if (!enabled || stallTimeoutMs <= 0) {
