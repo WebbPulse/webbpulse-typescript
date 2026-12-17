@@ -1,5 +1,18 @@
 # @webbpulse/ui
 
+## 0.7.0
+
+### Minor Changes
+
+- 43d74a2: `InlineField` renders a `Checkbox` or `Switch` on one line with its label, with `Field`'s hint, error and `required` wiring: the label points at the control, so the control's accessible name is the label text and clicking the label toggles it. The gap comes from the new `--wp-inline-field-gap` token (default `--wp-space-2`), and `InlineFieldProps` is exported. `Field required` now renders the asterisk beside the label element instead of inside it, so the control's accessible name, and `getByLabelText`, match the label text alone; the control still carries `aria-required`, and the field looks the same. Fields that are not required render exactly as before.
+- 990fcd3: `tokens.css` is now a neutral grayscale fallback instead of a slate and blue brand: primary, ring, info and the dark background are grays, and only destructive, success and warning keep a hue. The tokens now sit in the `wp-tokens` cascade layer, so an unlayered product theme beats them, and the README's new "Theme contract" section lists every token.
+  
+  On upgrade:
+  
+  1. Set your brand on `:root` without a layer: at least `--wp-color-primary`, `--wp-color-primary-foreground`, `--wp-color-primary-hover`, `--wp-color-primary-soft`, `--wp-color-ring`, `--wp-color-info` and `--wp-color-info-soft`, or the components render gray.
+  2. Set your dark values on your dark selector (`[data-theme='dark']`, `.dark`, or both), also without a layer. A token set only on `:root` now keeps that value in dark mode; the package's dark palette no longer shows through it.
+  3. If your theme lives in a cascade layer, declare that layer after `wp-tokens` (for example `@layer wp-tokens, theme;`), or it loses to the defaults.
+
 ## 0.6.0
 
 ### Minor Changes
