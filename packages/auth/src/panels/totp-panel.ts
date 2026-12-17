@@ -11,13 +11,14 @@
 import { useCallback, useMemo, useState } from 'react';
 
 import type { AuthClient } from '../auth-client.js';
-import type {
-  MfaRefusal,
-  MfaRequestFailed,
-  RecoveryCodesOutcome,
-  TotpActivationOutcome,
-  TotpDisableOutcome,
-  TotpEnrolmentOutcome,
+import {
+  isMfaUnreachable,
+  type MfaRefusal,
+  type MfaRequestFailed,
+  type RecoveryCodesOutcome,
+  type TotpActivationOutcome,
+  type TotpDisableOutcome,
+  type TotpEnrolmentOutcome,
 } from '../mfa.js';
 
 /**
@@ -39,12 +40,17 @@ export type TotpStep =
 /** Which one-time code the panel is currently asking for. */
 export type TotpPrompt = 'none' | 'activate' | 'disable' | 'regenerate';
 
-/** The success copy the TOTP panel shows. */
+/** The copy the TOTP panel shows that the server does not supply. */
 export interface TotpPanelMessages {
   /** After the factor is turned off. */
   disabled?: string;
   /** After the recovery codes screen is dismissed. */
   saved?: string;
+  /**
+   * When a call never reached the server or timed out. Defaults to a generic
+   * sentence asking the user to check their connection.
+   */
+  requestFailed?: string;
 }
 
 /** Options for {@link useTotpPanel}. */
@@ -61,7 +67,10 @@ export interface TotpPanelOptions {
    * record can re-read it. Not called by a regenerate, which changes no flag.
    */
   onChanged?: () => void;
-  /** The success copy. Refusals always use the server's own sentence. */
+  /**
+   * The panel's own copy. Refusals use the server's sentence, except a call
+   * that never reached the server, which uses `requestFailed`.
+   */
   messages?: TotpPanelMessages;
 }
 
@@ -153,12 +162,23 @@ export function useTotpPanel(options: TotpPanelOptions): TotpPanel {
     }
   }, []);
 
-  const refuse = useCallback((refusal: MfaRefusal | MfaRequestFailed): void => {
-    setError(refusal.message);
-    if (isUnavailable(refusal)) {
-      setUnavailable(true);
-    }
-  }, []);
+  const requestFailedMessage = options.messages?.requestFailed;
+
+  const refuse = useCallback(
+    (refusal: MfaRefusal | MfaRequestFailed): void => {
+      setError(
+        refusal.reason === 'request-failed' &&
+          requestFailedMessage !== undefined &&
+          isMfaUnreachable(refusal)
+          ? requestFailedMessage
+          : refusal.message
+      );
+      if (isUnavailable(refusal)) {
+        setUnavailable(true);
+      }
+    },
+    [requestFailedMessage]
+  );
 
   const enrol = useCallback(async (): Promise<void> => {
     const outcome: TotpEnrolmentOutcome = await run(() => client.enrolTotp());

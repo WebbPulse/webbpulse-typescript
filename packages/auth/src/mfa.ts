@@ -5,7 +5,12 @@
  * code is the likeliest thing a form sees.
  */
 
-import { ApiError, getWebbPulseError } from '@webbpulse/api-client';
+import {
+  ApiError,
+  ApiNetworkError,
+  ApiTimeoutError,
+  getWebbPulseError,
+} from '@webbpulse/api-client';
 
 import {
   type AuthErrorCode,
@@ -282,6 +287,28 @@ export function classifyMfaError<TReason extends MfaRefusal['reason']>(
 }
 
 /**
+ * The sentence a request failure carries when the call never reached the
+ * server or timed out. The api-client's own message names the URL, which is
+ * developer text, so it is never shown.
+ */
+export const MFA_UNREACHABLE_MESSAGE =
+  'Could not reach the server. Check your connection and try again.';
+
+/**
+ * Whether a request failure means the call never reached the server or timed
+ * out, rather than the server answering with an error.
+ *
+ * @param failure - The request failure.
+ * @returns True for a network failure or a timeout.
+ */
+export function isMfaUnreachable(failure: MfaRequestFailed): boolean {
+  return (
+    failure.error instanceof ApiNetworkError ||
+    failure.error instanceof ApiTimeoutError
+  );
+}
+
+/**
  * Turns a thrown error from a TOTP management route into a request failure, or
  * returns null for the errors that must keep throwing: a session that ended,
  * and any 401, which is either a session the client could not repair or a
@@ -304,10 +331,13 @@ export function classifyMfaRequestFailure(
     ok: false,
     reason: 'request-failed',
     code: getAuthErrorCode(error),
-    message: describeAuthError(
-      error,
-      'That request could not be completed. Try again.'
-    ),
+    message:
+      error instanceof ApiNetworkError || error instanceof ApiTimeoutError
+        ? MFA_UNREACHABLE_MESSAGE
+        : describeAuthError(
+            error,
+            'That request could not be completed. Try again.'
+          ),
     error: error instanceof Error ? error : new Error(String(error)),
   };
 }

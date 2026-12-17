@@ -1,13 +1,16 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
+import { ApiNetworkError, ApiTimeoutError } from '@webbpulse/api-client';
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 import type { AuthClient } from '../auth-client.js';
-import type {
-  RecoveryCodesOutcome,
-  TotpActivationOutcome,
-  TotpDisableOutcome,
-  TotpEnrolmentOutcome,
+import {
+  classifyMfaRequestFailure,
+  type MfaRequestFailed,
+  type RecoveryCodesOutcome,
+  type TotpActivationOutcome,
+  type TotpDisableOutcome,
+  type TotpEnrolmentOutcome,
 } from '../mfa.js';
 import { useTotpPanel, type TotpPanelOptions } from './totp-panel.js';
 
@@ -44,6 +47,20 @@ function activated(recoveryCodes: string[]): TotpActivationOutcome {
 /** A refused one-time code. */
 function badCode(message: string): TotpActivationOutcome {
   return { ok: false, reason: 'invalid-code', code: undefined, message };
+}
+
+/**
+ * The request failure the client resolves to when a call throws `error`.
+ *
+ * @param error - The error the api-client threw.
+ * @returns The classified request failure.
+ */
+function requestFailed(error: Error): MfaRequestFailed {
+  const failed = classifyMfaRequestFailure(error);
+  if (failed === null) {
+    throw new Error('expected a request failure');
+  }
+  return failed;
 }
 
 /** A stub client exposing only the four TOTP calls the panel makes. */
@@ -206,6 +223,80 @@ describe('useTotpPanel', () => {
 
     expect(screen.getByTestId('unavailable').textContent).toBe('false');
     expect(screen.getByTestId('step').textContent).toBe('idle');
+    expect(screen.getByTestId('error').textContent).toBe(
+      'That request could not be completed. Try again.'
+    );
+  });
+
+  it('shows a user-facing sentence when the network fails, or the override', async () => {
+    const error = new ApiNetworkError({
+      url: 'https://api.example.test/api/auth/totp/enrol',
+      method: 'POST',
+    });
+    const stub = stubClient();
+    stub.enrolTotp.mockResolvedValue(requestFailed(error));
+
+    mount(stub);
+    await toScanning();
+
+    expect(screen.getByTestId('error').textContent).toBe(
+      'Could not reach the server. Check your connection and try again.'
+    );
+
+    cleanup();
+    mount(stub, { messages: { requestFailed: 'You appear to be offline.' } });
+    await toScanning();
+
+    expect(screen.getByTestId('error').textContent).toBe(
+      'You appear to be offline.'
+    );
+  });
+
+  it('shows a user-facing sentence when a call times out, or the override', async () => {
+    const error = new ApiTimeoutError({
+      url: 'https://api.example.test/api/auth/totp/disable',
+      method: 'POST',
+      timeoutMs: 10000,
+    });
+    const stub = stubClient();
+    stub.disableTotp.mockResolvedValue(requestFailed(error));
+
+    mount(stub, { factor: 'enabled' });
+    await act(async () => {
+      await panel().disable();
+    });
+
+    expect(screen.getByTestId('error').textContent).toBe(
+      'Could not reach the server. Check your connection and try again.'
+    );
+
+    cleanup();
+    mount(stub, {
+      factor: 'enabled',
+      messages: { requestFailed: 'The server took too long to answer.' },
+    });
+    await act(async () => {
+      await panel().disable();
+    });
+
+    expect(screen.getByTestId('error').textContent).toBe(
+      'The server took too long to answer.'
+    );
+  });
+
+  it('keeps the server sentence for a request failure that reached the server', async () => {
+    const stub = stubClient();
+    stub.enrolTotp.mockResolvedValue({
+      ok: false,
+      reason: 'request-failed',
+      code: undefined,
+      message: 'That request could not be completed. Try again.',
+      error: new Error('boom'),
+    });
+
+    mount(stub, { messages: { requestFailed: 'You appear to be offline.' } });
+    await toScanning();
+
     expect(screen.getByTestId('error').textContent).toBe(
       'That request could not be completed. Try again.'
     );

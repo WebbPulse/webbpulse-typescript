@@ -1,4 +1,9 @@
-import { ApiError, createApiClient } from '@webbpulse/api-client';
+import {
+  ApiError,
+  ApiNetworkError,
+  ApiTimeoutError,
+  createApiClient,
+} from '@webbpulse/api-client';
 import { describe, expect, it, vi, type Mock } from 'vitest';
 
 import { createAuthClient, type AuthClient } from './auth-client.js';
@@ -981,6 +986,40 @@ describe('classifyMfaRequestFailure', () => {
     expect(failed?.message).toBe(
       'That request could not be completed. Try again.'
     );
+  });
+
+  it('shows a user-facing sentence, not the URL, when the network fails', () => {
+    const error = new ApiNetworkError({
+      url: 'https://api.example.test/api/auth/totp/enrol',
+      method: 'POST',
+      cause: new TypeError('Failed to fetch'),
+    });
+
+    const failed = classifyMfaRequestFailure(error);
+
+    expect(failed?.reason).toBe('request-failed');
+    expect(failed?.error).toBe(error);
+    expect(failed?.message).toBe(
+      'Could not reach the server. Check your connection and try again.'
+    );
+    expect(failed?.message).not.toContain('api.example.test');
+  });
+
+  it('shows a user-facing sentence, not the URL, when the call times out', () => {
+    const error = new ApiTimeoutError({
+      url: 'https://api.example.test/api/auth/totp/activate',
+      method: 'POST',
+      timeoutMs: 10000,
+    });
+
+    const failed = classifyMfaRequestFailure(error);
+
+    expect(failed?.reason).toBe('request-failed');
+    expect(failed?.error).toBe(error);
+    expect(failed?.message).toBe(
+      'Could not reach the server. Check your connection and try again.'
+    );
+    expect(failed?.message).not.toContain('api.example.test');
   });
 
   it('leaves a 401 to throw', () => {
