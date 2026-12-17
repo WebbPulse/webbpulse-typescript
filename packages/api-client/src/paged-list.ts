@@ -7,6 +7,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
+  setPolledQueryData,
+  usePolledQuery,
+  type PolledQueryContext,
+  type TypedPolledQueryOptions,
+} from './react.js';
+import {
   serializeQueryKey,
   subscribeToRefetch,
   type QueryKey,
@@ -43,7 +49,7 @@ export type PageFetcher<T> = (
 ) => Promise<CursorPage<T>>;
 
 /** Options shared by {@link usePagedList} and {@link useAllPages}. */
-export interface PagedListOptions<T> {
+export interface PagedListBaseOptions<T> {
   /** Reads one page. Read through a ref, so an inline closure is fine. */
   fetchPage: PageFetcher<T>;
   /**
@@ -57,6 +63,45 @@ export interface PagedListOptions<T> {
   /** When false, nothing is read and the list holds no items. Defaults to true. */
   enabled?: boolean;
 }
+
+/**
+ * A list that re-reads page one on an interval and merges it in. A row is
+ * matched to the one already held by `getKey`, so the key is required.
+ */
+export interface PagedListPollingOptions<T> {
+  /**
+   * Milliseconds between re-reads of page one, measured from the end of one
+   * read to the start of the next. Each tick reads page one only: rows whose
+   * key is new go on top in page-one order, rows already held are replaced in
+   * place, and every later page, the stored cursor and `hasMore` stay as they
+   * are. Ticks pause while the document is hidden and resume when it is
+   * visible again. A failed tick leaves the list as it was. Must be positive.
+   */
+  refetchInterval: number;
+  /**
+   * The stable identity of a row, such as its id. Read through a ref, so an
+   * inline closure is fine.
+   */
+  getKey: (item: T) => string;
+}
+
+/** A list that never re-reads page one on its own. */
+export interface PagedListStaticOptions<T> {
+  /** Absent: page one is read once per key, refetch or invalidation. */
+  refetchInterval?: undefined;
+  /**
+   * The stable identity of a row. Optional here; when given, a row a later
+   * page repeats replaces the one already held instead of appearing twice.
+   */
+  getKey?: (item: T) => string;
+}
+
+/**
+ * Options for {@link usePagedList}: the shared options, and either a
+ * `refetchInterval` with the `getKey` it needs or neither.
+ */
+export type PagedListOptions<T> = PagedListBaseOptions<T> &
+  (PagedListPollingOptions<T> | PagedListStaticOptions<T>);
 
 /** What {@link usePagedList} returns. */
 export interface PagedListResult<T> {
@@ -102,7 +147,7 @@ export type FullFetchReason =
   'export' | 'bulk-edit' | 'client-side-aggregate' | 'completeness-critical';
 
 /** Options for {@link useAllPages}. */
-export interface AllPagesOptions<T> extends PagedListOptions<T> {
+export interface AllPagesOptions<T> extends PagedListBaseOptions<T> {
   /** Why this call site must read every page. Required. */
   reason: FullFetchReason;
 }
@@ -172,12 +217,122 @@ function nextCursorOf<T>(
   return next;
 }
 
+/** The page one rows a refetch tick read, tagged with the key it was read for. */
+interface HeadSnapshot<T> {
+  key: string;
+  items: readonly T[];
+}
+
+/** The first segment of the shared cache key a list's page one ticks use. */
+const HEAD_KEY_PREFIX = '@webbpulse/api-client:paged-list-head';
+
+/**
+ * The shared cache key a list's page one ticks read under. Distinct from the
+ * list's own key, so invalidating the list reloads it rather than ticking.
+ *
+ * @param key - The list's serialised query key.
+ * @returns The key the ticks use.
+ */
+function headKeyOf(key: string): QueryKey {
+  return [HEAD_KEY_PREFIX, key];
+}
+
+/**
+ * Appends a later page to the rows held. With a `getKey`, a row the page
+ * repeats replaces the one held in place rather than appearing twice.
+ *
+ * @param held - The rows read so far.
+ * @param page - The rows of the page just read.
+ * @param getKey - The row identity, or undefined to append as is.
+ * @returns The combined rows.
+ */
+function appendPage<T>(
+  held: readonly T[],
+  page: readonly T[],
+  getKey: ((item: T) => string) | undefined
+): readonly T[] {
+  if (getKey === undefined) {
+    return [...held, ...page];
+  }
+  const incoming = new Map<string, T>();
+  for (const item of page) {
+    incoming.set(getKey(item), item);
+  }
+  const replaced = new Set<string>();
+  const kept = held.map((item) => {
+    const key = getKey(item);
+    const update = incoming.get(key);
+    if (update === undefined) {
+      return item;
+    }
+    replaced.add(key);
+    return update;
+  });
+  const appended: T[] = [];
+  for (const [key, item] of incoming) {
+    if (!replaced.has(key)) {
+      appended.push(item);
+    }
+  }
+  return [...kept, ...appended];
+}
+
+/**
+ * Merges a fresh read of page one into the rows held: rows with a new key go
+ * on top in page-one order, rows already held are replaced in place, and every
+ * other row stays where it is.
+ *
+ * @param held - The rows read so far, across every page.
+ * @param head - The rows of the fresh page one.
+ * @param getKey - The row identity.
+ * @returns The merged rows, or `held` itself when nothing changed.
+ */
+function mergeHead<T>(
+  held: readonly T[],
+  head: readonly T[],
+  getKey: (item: T) => string
+): readonly T[] {
+  const incoming = new Map<string, T>();
+  for (const item of head) {
+    incoming.set(getKey(item), item);
+  }
+  const heldKeys = new Set<string>();
+  let changed = false;
+  const kept = held.map((item) => {
+    const key = getKey(item);
+    heldKeys.add(key);
+    const update = incoming.get(key);
+    if (update === undefined || update === item) {
+      return item;
+    }
+    changed = true;
+    return update;
+  });
+  const added: T[] = [];
+  for (const [key, item] of incoming) {
+    if (!heldKeys.has(key)) {
+      added.push(item);
+    }
+  }
+  if (added.length === 0 && !changed) {
+    return held;
+  }
+  return [...added, ...kept];
+}
+
 /**
  * A cursor paged list that draws page one as soon as it resolves and reads
  * each later page only when `fetchNext` is called. Page two is never requested
  * on its own: wire `fetchNext` to a "Load more" button or a scroll sentinel.
  *
- * @param options - The page fetcher, the list's key and whether it is enabled.
+ * With `refetchInterval`, page one is read again on that interval through
+ * {@link usePolledQuery}, which pauses while the document is hidden, and the
+ * fresh rows are merged in by `getKey` without touching later pages, the
+ * cursor or `hasMore`. A tick never reads past page one, and one in flight is
+ * aborted when the key changes, the list reloads or the hook unmounts.
+ *
+ * @param options - The page fetcher, the list's key, whether it is enabled,
+ *   and the optional page one refetch interval with its row key.
  * @example
  * ```ts
  * const { items, hasMore, fetchNext } = usePagedList({
@@ -196,11 +351,20 @@ function nextCursorOf<T>(
 export function usePagedList<T>(
   options: PagedListOptions<T>
 ): PagedListResult<T> {
-  const { fetchPage, queryKey, enabled = true } = options;
+  const { fetchPage, queryKey, enabled = true, getKey } = options;
+  const refetchInterval =
+    options.refetchInterval !== undefined && options.refetchInterval > 0
+      ? options.refetchInterval
+      : undefined;
   const serializedKey = serializeQueryKey(queryKey);
 
   const fetchPageRef = useRef(fetchPage);
   fetchPageRef.current = fetchPage;
+  const getKeyRef = useRef(getKey);
+  getKeyRef.current = getKey;
+  const pollingRef = useRef(refetchInterval !== undefined);
+  pollingRef.current = refetchInterval !== undefined;
+  const appliedHead = useRef<HeadSnapshot<T> | null>(null);
 
   const [stored, setStored] = useState<PagedState<T>>(() =>
     initialState(serializedKey, enabled)
@@ -227,13 +391,18 @@ export function usePagedList<T>(
         if (own.signal.aborted) {
           return;
         }
+        if (cursor === undefined && pollingRef.current) {
+          const snapshot: HeadSnapshot<T> = { key, items: page.items };
+          appliedHead.current = snapshot;
+          setPolledQueryData(headKeyOf(key), snapshot);
+        }
         setStored((previous) => {
           const base =
             previous.key === key ? previous : initialState<T>(key, true);
           return {
             key,
             status: 'idle',
-            items: [...(base.items ?? []), ...page.items],
+            items: appendPage(base.items ?? [], page.items, getKeyRef.current),
             cursor: nextCursorOf(page, cursor),
             error: null,
             pageCount: base.pageCount + 1,
@@ -296,6 +465,40 @@ export function usePagedList<T>(
     setStored(next);
     void read(current.key, cursor);
   }, [read]);
+
+  const fetchHead = useCallback(
+    async ({ signal }: PolledQueryContext): Promise<HeadSnapshot<T>> => {
+      const page = await fetchPageRef.current(undefined, { signal });
+      return { key: serializedKey, items: page.items };
+    },
+    [serializedKey]
+  );
+  const headOptions: TypedPolledQueryOptions<HeadSnapshot<T>> =
+    refetchInterval === undefined
+      ? { enabled: false }
+      : {
+          enabled: enabled && state.items !== null,
+          intervalMs: refetchInterval,
+          queryKey: headKeyOf(serializedKey),
+        };
+  const head = usePolledQuery(fetchHead, headOptions).data;
+
+  useEffect(() => {
+    const keyOf = getKeyRef.current;
+    if (head === null || keyOf === undefined || head === appliedHead.current) {
+      return;
+    }
+    appliedHead.current = head;
+    setStored((previous) => {
+      if (previous.key !== head.key || previous.items === null) {
+        return previous;
+      }
+      const merged = mergeHead(previous.items, head.items, keyOf);
+      return merged === previous.items
+        ? previous
+        : { ...previous, items: merged };
+    });
+  }, [head]);
 
   const { items, status, cursor, error, pageCount } = state;
   return useMemo(

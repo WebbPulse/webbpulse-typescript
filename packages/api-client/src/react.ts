@@ -2779,8 +2779,11 @@ export {
   type AllPagesResult,
   type CursorPage,
   type FullFetchReason,
+  type PagedListBaseOptions,
   type PagedListOptions,
+  type PagedListPollingOptions,
   type PagedListResult,
+  type PagedListStaticOptions,
   type PageFetchContext,
   type PageFetcher,
 } from './paged-list.js';
