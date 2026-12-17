@@ -1513,6 +1513,14 @@ export interface PasskeySignInButtonOptions {
    * in a test, where an autofill ceremony has nothing to talk to.
    */
   conditional?: boolean;
+  /**
+   * Whether to offer passkeys at all. Defaults to true. Pass false on a host
+   * that must not offer them, such as a desktop shell, so the page can keep
+   * calling the hook unconditionally: it then reports `offered: false`, asks
+   * the probe nothing, arms no conditional ceremony, and `signIn` resolves
+   * without starting one. Turning it back on behaves like a fresh mount.
+   */
+  enabled?: boolean;
 }
 
 /**
@@ -1547,7 +1555,8 @@ export interface PasskeySignInButtonOptions {
 export function usePasskeySignInButton(
   options: PasskeySignInButtonOptions
 ): PasskeySignInButton {
-  const { client, email, conditional = true } = options;
+  const { email, conditional = true, enabled = true } = options;
+  const client = enabled ? options.client : null;
   const [busy, setBusy] = useState(false);
 
   const handler = useRef(options.onResult);
