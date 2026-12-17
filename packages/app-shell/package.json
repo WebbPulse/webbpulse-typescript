@@ -1,7 +1,7 @@
 {
   "name": "@webbpulse/app-shell",
   "version": "0.3.1",
-  "description": "Stale chunk recovery, recoverable lazy routes, a headless error boundary with a react-router route boundary, a theme store, and a legal page frame and footer for WebbPulse Vite applications.",
+  "description": "Stale chunk recovery, recoverable lazy routes, a headless error boundary with a react-router route boundary, a theme store, a legal page frame and footer, and per-site document metadata for WebbPulse Vite applications.",
   "license": "UNLICENSED",
   "type": "module",
   "repository": {
@@ -38,6 +38,11 @@
       "@webbpulse/source": "./src/legal.tsx",
       "types": "./dist/legal.d.ts",
       "import": "./dist/legal.js"
+    },
+    "./meta": {
+      "@webbpulse/source": "./src/meta.ts",
+      "types": "./dist/meta.d.ts",
+      "import": "./dist/meta.js"
     },
     "./react-router": {
       "@webbpulse/source": "./src/react-router.tsx",

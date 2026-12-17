@@ -5,6 +5,7 @@ export default defineConfig({
     'src/index.ts',
     'src/theme.ts',
     'src/legal.tsx',
+    'src/meta.ts',
     'src/react-router.tsx',
   ],
   format: ['esm'],
