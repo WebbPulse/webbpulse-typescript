@@ -1,7 +1,7 @@
 # @webbpulse/ui
 
 Accessible React primitives for WebbPulse applications: `Button`, `Spinner`,
-`Badge`, `Dialog`, `ConfirmDialog`, `Table`, `Switch`, `Checkbox`, `Field`,
+`Badge`, `Dialog`, `ConfirmDialog`, `Table`, `Switch`, `Checkbox`, `Field`, `InlineField`,
 `Input`, `Select`, `Combobox` with `ComboboxList`, `Tabs`, `ToastProvider` with `useToast`, `Tooltip`,
 `Menu`, `ThemeToggle`, `CopyButton` with `useCopy`, `Skeleton`, `EmptyState`,
 `LoadError` and `OfflineBanner`, a `cn` class name helper, and a theme of CSS variables. The components
@@ -185,6 +185,22 @@ so it is announced when it appears:
     />
   )}
 </Field>
+```
+
+`required` sets `aria-required` on the control and shows an asterisk beside
+the label, outside the label element, so the control's accessible name (and
+`getByLabelText`) is the label text alone.
+
+`InlineField` takes the same props and puts a `Checkbox` or `Switch` on one line
+with its label, spaced by `--wp-inline-field-gap`. The label points at the
+control, so it names it and clicking it toggles the control:
+
+```tsx
+<InlineField label="Email me updates" hint="At most once a week.">
+  {(control) => (
+    <Switch {...control} checked={notify} onCheckedChange={setNotify} />
+  )}
+</InlineField>
 ```
 
 `Input` is a native input and `Textarea` a native textarea with the same look,

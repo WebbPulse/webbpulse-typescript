@@ -94,6 +94,7 @@
   --wp-checkbox-size: 1rem;
   --wp-checkbox-size-sm: 0.875rem;
   --wp-checkbox-size-lg: 1.25rem;
+  --wp-inline-field-gap: var(--wp-space-2);
   --wp-badge-height: 1.25rem;
   --wp-textarea-min-height: 5rem;
   --wp-tabs-indicator-width: 2px;

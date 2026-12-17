@@ -461,6 +461,20 @@
   resize: vertical;
 }
 
+.wp-field-label {
+  display: block;
+}
+
+.wp-inline-field-row {
+  display: flex;
+  align-items: center;
+  gap: var(--wp-inline-field-gap);
+}
+
+.wp-inline-field-label {
+  cursor: pointer;
+}
+
 .wp-label-required {
   margin-left: var(--wp-space-1);
   color: var(--wp-color-destructive);
