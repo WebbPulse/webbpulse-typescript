@@ -721,6 +721,146 @@ describe('webbpulse-perf', () => {
       },
     ],
   });
+
+  tester.run('no-length-as-total', perfRules['no-length-as-total'], {
+    valid: [
+      {
+        code: `export function Tags() {
+          const tags = ['a', 'b'];
+          return <p>{tags.length} results</p>;
+        }`,
+        filename: COMPONENT_FILE,
+      },
+      {
+        code: `export function Issues() {
+          const { items } = usePagedList(listIssues);
+          return items.length > 0 ? <p>Showing results</p> : null;
+        }`,
+        filename: COMPONENT_FILE,
+      },
+      {
+        code: `export function Issues() {
+          const { items } = usePagedList(listIssues);
+          return <p>{items.length === 0 ? 'No' : 'Some'} results</p>;
+        }`,
+        filename: COMPONENT_FILE,
+      },
+      {
+        code: `export function Issues() {
+          const { items, total, hasMore } = usePagedList(listIssues);
+          return <p>{formatCount({ total, loadedCount: items.length, hasMore })} results</p>;
+        }`,
+        filename: COMPONENT_FILE,
+      },
+      {
+        code: `export function Issues() {
+          const list = useInfiniteList(listIssues);
+          return <Count total={list.total} loadedCount={list.items.length} hasMore={list.hasMore} />;
+        }`,
+        filename: COMPONENT_FILE,
+      },
+      {
+        code: `export function Issues() {
+          const { items } = usePagedList(listIssues);
+          return <ul data-size={items.length}>{items.map((item) => <li key={item.id}>{item.title}</li>)}</ul>;
+        }`,
+        filename: COMPONENT_FILE,
+      },
+      {
+        code: `export function Issues() {
+          const { items } = usePagedList(listIssues);
+          return <p>{items.length && <span>Loaded</span>}</p>;
+        }`,
+        filename: COMPONENT_FILE,
+      },
+    ],
+    invalid: [
+      {
+        code: `export function Issues() {
+          const { items } = usePagedList(listIssues);
+          return <p>{items.length} results</p>;
+        }`,
+        filename: COMPONENT_FILE,
+        errors: [
+          { messageId: 'lengthAsTotal', data: { name: 'items' }, line: 3 },
+        ],
+      },
+      {
+        code: `export function Issues() {
+          const list = useInfiniteList(listIssues);
+          return <p>Showing {list.items.length}</p>;
+        }`,
+        filename: COMPONENT_FILE,
+        errors: [
+          {
+            messageId: 'lengthAsTotal',
+            data: { name: 'list.items' },
+            line: 3,
+          },
+        ],
+      },
+      {
+        code: `export function Export() {
+          const { rows } = useAllPages(listRows, { reason: 'export' });
+          return <Badge count={rows.length} />;
+        }`,
+        filename: COMPONENT_FILE,
+        errors: [{ messageId: 'lengthAsTotal', data: { name: 'rows' } }],
+      },
+      {
+        code: `export function Issues() {
+          const { items: issues } = api.usePagedList(listIssues);
+          return <Header label={\`\${issues.length} items found\`} />;
+        }`,
+        filename: COMPONENT_FILE,
+        errors: [{ messageId: 'lengthAsTotal', data: { name: 'issues' } }],
+      },
+      {
+        code: `export function Issues() {
+          const { data } = useInfiniteList(listIssues);
+          return <p>{page} of {data!.items.length}</p>;
+        }`,
+        filename: COMPONENT_FILE,
+        errors: [{ messageId: 'lengthAsTotal', data: { name: 'data!.items' } }],
+      },
+      {
+        code: `export function Issues() {
+          const { items } = usePagedList(listIssues);
+          return <Summary total={items.length} />;
+        }`,
+        filename: COMPONENT_FILE,
+        errors: [{ messageId: 'lengthAsTotal', data: { name: 'items' } }],
+      },
+      {
+        code: `export function Issues() {
+          const list = useInfiniteList(listIssues);
+          return <Count total={list.items.length} loadedCount={list.items.length} />;
+        }`,
+        filename: COMPONENT_FILE,
+        errors: [
+          {
+            messageId: 'lengthAsTotal',
+            data: { name: 'list.items' },
+            column: 32,
+          },
+        ],
+      },
+      {
+        code: `export function Issues() {
+          const { items, hasMore } = usePagedList(listIssues);
+          return <p>{formatCount({ total: items.length, loadedCount: items.length, hasMore })}</p>;
+        }`,
+        filename: COMPONENT_FILE,
+        errors: [
+          {
+            messageId: 'lengthAsTotal',
+            data: { name: 'items' },
+            column: 43,
+          },
+        ],
+      },
+    ],
+  });
 });
 
 describe('webbpulse-perf settings', () => {

@@ -74,6 +74,26 @@ async function ruleIdsForText(
   );
 }
 
+/**
+ * The severity a resolved config gives a rule, 0 when the rule is absent.
+ *
+ * @param config the config ESLint calculated for a file.
+ * @param rule the rule id.
+ * @returns the numeric severity.
+ */
+function severityOf(config: unknown, rule: string): number {
+  if (typeof config !== 'object' || config === null || !('rules' in config)) {
+    return 0;
+  }
+  const { rules } = config;
+  if (typeof rules !== 'object' || rules === null) {
+    return 0;
+  }
+  const entry: unknown = Reflect.get(rules, rule);
+  const level: unknown = Array.isArray(entry) ? entry[0] : entry;
+  return typeof level === 'number' ? level : 0;
+}
+
 describe('baseConfig fixtures', COLD_LINT, () => {
   it('has a failing fixture for every expectation and no others', () => {
     expect(readdirSync(`${FIXTURES}fail`).sort()).toEqual(
@@ -135,6 +155,25 @@ describe('reactConfig', COLD_LINT, () => {
       await reactEslint.calculateConfigForFile(CONDITIONAL_HOOK);
     expect(config).toHaveProperty(['rules', `webbpulse-perf/${rule}`], [2]);
   });
+
+  it.each([
+    ['baseConfig', eslint, CONDITIONAL_HOOK],
+    ['baseConfig with prettier', basePrettierEslint, CONDITIONAL_HOOK],
+    ['reactConfig', reactEslint, CONDITIONAL_HOOK],
+    ['reactConfig in a test file', reactEslint, 'react/hook.test.ts'],
+    ['reactConfig with plugins', reactPluginsEslint, CONDITIONAL_HOOK],
+    ['reactConfig for an extension', extensionEslint, CONDITIONAL_HOOK],
+  ])(
+    'leaves the report-only no-length-as-total off in %s',
+    async (_preset, linter, file) => {
+      expect(
+        severityOf(
+          await linter.calculateConfigForFile(file),
+          'webbpulse-perf/no-length-as-total'
+        )
+      ).toBe(0);
+    }
+  );
 
   it('turns the webbpulse-perf rules off in test files', async () => {
     const config: unknown =

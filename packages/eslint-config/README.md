@@ -57,8 +57,10 @@ backward compatible `plugins`.
 ## Performance rules
 
 `reactConfig` registers the `webbpulse-perf` plugin, shipped inside this
-package, and turns its five rules on as `error`. They catch the data loading
-shapes that made Standupless pages slow (STUP-1009). They are off in test files.
+package, and turns five of its six rules on as `error`. They catch the data
+loading shapes that made Standupless pages slow (STUP-1009). They are off in
+test files. The sixth, `no-length-as-total`, is report-only and off in every
+preset; see [Report-only rules](#report-only-rules).
 
 Every rule except `no-full-drain` looks only at request calls, and only at
 reads. A request call is one that matches a callee pattern; a write is never
@@ -105,6 +107,41 @@ catches a drain through a product wrapper that no callee pattern names.
   statements that each await a read, when no later call uses a name an earlier
   statement bound. Any other statement between them ends the run. Start them
   together with `Promise.all`.
+
+### Report-only rules
+
+A new rule starts report-only (PLAT-726): it ships in the plugin but stays
+`off` in every preset, so `--max-warnings 0` never fails on it. It is turned on
+in a preset in a later release, once sweeps come back clean.
+
+- **`webbpulse-perf/no-length-as-total`.** JSX that renders the `.length` of
+  a `usePagedList`, `useAllPages` or `useInfiniteList` result as a count:
+  beside total-like wording (`results`, `items`, `total`, `of`, `found`,
+  `showing`), passed to a prop whose name contains `total` or `count`
+  (`<Count total={items.length}>` included), or given as `formatCount`'s
+  `total`. It
+  follows the result whole (`list.items.length`) or destructured
+  (`const { items } = usePagedList(...)`). Those rows hold only the pages
+  loaded so far, so the number undercounts the collection. Render the server
+  total with `formatCount` or `<Count>` from `@webbpulse/api-client`
+  (PLAT-744), and pass `.length` only as their `loadedCount`, which is never
+  reported. Local arrays and comparisons or conditionals such as
+  `items.length > 0` are never reported either.
+
+To sweep a product for it, opt in with `warn`, either for one run:
+
+```sh
+npx eslint . --rule '{"webbpulse-perf/no-length-as-total": "warn"}'
+```
+
+or in the product's config while the sweep is in progress:
+
+```js
+reactConfig({ rules: { 'webbpulse-perf/no-length-as-total': 'warn' } });
+```
+
+Keep it at `warn`, and leave `--max-warnings 0` out of the sweep run, until the
+rule is promoted in a preset.
 
 ### Request callees
 
@@ -179,7 +216,8 @@ reactConfig({ rules: { 'webbpulse-perf/no-fetch-in-effect': 'off' } });
 ### Using the plugin outside the React preset
 
 The plugin is exported as `perfPlugin` from the package root, from `./react`
-and from `./perf`, with `PERF_RULES` (every rule at `error`), so a
+and from `./perf`, with `PERF_RULES` (every rule at `error`, except the
+report-only rules at `off`), so a
 configuration that does not use `reactConfig` can register it:
 
 ```js
