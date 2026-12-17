@@ -2806,6 +2806,17 @@ export {
   type PageFetcher,
 } from './paged-list.js';
 export {
+  Count,
+  DEFAULT_INFINITE_RANGE_THRESHOLD,
+  DEFAULT_INFINITE_ROOT_MARGIN,
+  useInfiniteList,
+  type CountProps,
+  type InfiniteListBaseOptions,
+  type InfiniteListOptions,
+  type InfiniteListResult,
+  type InfinitePageFetcher,
+} from './infinite-list.js';
+export {
   invalidateQueries,
   serializeQueryKey,
   subscribeToRefetch,
