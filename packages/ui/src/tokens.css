@@ -76,10 +76,6 @@
     --wp-spinner-size-md: 1.5rem;
     --wp-spinner-size-lg: 2rem;
     --wp-spinner-size-xl: 3rem;
-    --wp-skeleton-duration: 1.6s;
-    --wp-skeleton-height: 0.75rem;
-    --wp-skeleton-meta-width: 4rem;
-    --wp-skeleton-pulse-opacity: 0.5;
     --wp-z-overlay: 50;
     --wp-switch-width: 2.25rem;
     --wp-switch-height: 1.25rem;
@@ -106,7 +102,6 @@
     --wp-table-compact-padding-x: var(--wp-space-2);
     --wp-menu-compact-item-padding-y: var(--wp-space-1);
     --wp-menu-compact-item-padding-x: var(--wp-space-2);
-    --wp-skeleton-circle-size: 2rem;
     --wp-select-max-height: 18rem;
     --wp-menu-min-width: 11rem;
     --wp-tooltip-max-width: 20rem;

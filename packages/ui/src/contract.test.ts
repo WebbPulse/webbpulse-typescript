@@ -14,6 +14,9 @@ import {
   menuVariants,
   offlineBannerVariants,
   selectTriggerVariants,
+  Skeleton,
+  SkeletonRegion,
+  SkeletonRows,
   skeletonVariants,
   spinnerVariants,
   switchVariants,
@@ -73,8 +76,6 @@ const PLAT_589_DEFAULTS: Readonly<Record<string, string>> = {
   '--wp-spinner-size-md': '1.5rem',
   '--wp-spinner-size-lg': '2rem',
   '--wp-spinner-size-xl': '3rem',
-  '--wp-skeleton-meta-width': '4rem',
-  '--wp-skeleton-pulse-opacity': '0.5',
   '--wp-switch-thumb-offset': '1px',
   '--wp-badge-height': '1.25rem',
   '--wp-textarea-min-height': '5rem',
@@ -120,6 +121,16 @@ function themeBlocks(css: string): Set<string>[] {
     properties(match[1] ?? '', /(--wp-[\w-]+)\s*:/g)
   );
 }
+
+/** The class names of the slots the package leaves for each product to style. */
+const UNSTYLED_SLOT = /^wp-skeleton(-|$)/;
+
+/** The components that render an unstyled slot, by export name. */
+const UNSTYLED_SLOTS: Readonly<Record<string, unknown>> = {
+  Skeleton,
+  SkeletonRegion,
+  SkeletonRows,
+};
 
 /** The colour tokens that carry meaning rather than brand, and so may keep a hue. */
 const SEMANTIC_COLOR = /^--wp-color-(destructive|success|warning)(-|$)/;
@@ -393,9 +404,6 @@ describe('theme', () => {
       ...(['banner', 'inline'] as const).map((variant) =>
         loadErrorVariants({ variant })
       ),
-      ...(['bar', 'circle'] as const).map((shape) =>
-        skeletonVariants({ shape })
-      ),
       ...(['neutral', 'warning'] as const).map((tone) =>
         offlineBannerVariants({ tone })
       ),
@@ -419,7 +427,46 @@ describe('theme', () => {
     );
     const styled = properties(styles, /\.(wp-[\w-]+)/g);
     expect(named.size).toBeGreaterThan(0);
-    expect([...named].filter((name) => !styled.has(name))).toEqual([]);
+    expect(
+      [...named].filter(
+        (name) => !styled.has(name) && !UNSTYLED_SLOT.test(name)
+      )
+    ).toEqual([]);
+  });
+});
+
+describe('unstyled slots', () => {
+  const tokens = readLocal('tokens.css');
+  const styles = readLocal('styles.css');
+
+  it('exports every slot component', () => {
+    expect(
+      Object.entries(UNSTYLED_SLOTS)
+        .filter(([, component]) => typeof component !== 'function')
+        .map(([name]) => name)
+    ).toEqual([]);
+  });
+
+  it('ships no rule for a skeleton class in the stylesheet', () => {
+    const styled = [...properties(styles, /\.(wp-[\w-]+)/g)];
+    expect(styled.filter((name) => UNSTYLED_SLOT.test(name))).toEqual([]);
+    expect(styles).not.toMatch(/skeleton/i);
+  });
+
+  it('ships no skeleton token', () => {
+    expect(tokens).not.toMatch(/--wp-skeleton/);
+  });
+
+  it('emits only skeleton classes the stylesheet leaves alone', () => {
+    const emitted = (['bar', 'circle'] as const).flatMap((shape) =>
+      skeletonVariants({ shape }).split(' ')
+    );
+    expect(emitted).toEqual([
+      'wp-skeleton',
+      'wp-skeleton',
+      'wp-skeleton--circle',
+    ]);
+    expect(emitted.every((name) => UNSTYLED_SLOT.test(name))).toBe(true);
   });
 });
 

@@ -121,9 +121,11 @@ export {
 } from './select';
 export {
   Skeleton,
+  SkeletonRegion,
   SkeletonRows,
   skeletonVariants,
   type SkeletonProps,
+  type SkeletonRegionProps,
   type SkeletonRowsProps,
   type SkeletonShape,
 } from './skeleton';
