@@ -62,7 +62,12 @@ export {
   type DialogProps,
   type DialogSize,
 } from './dialog';
-export { EmptyState, type EmptyStateProps } from './empty-state';
+export {
+  EmptyState,
+  emptyStateVariants,
+  type EmptyStateProps,
+  type EmptyStateSize,
+} from './empty-state';
 export { Field, type FieldControlProps, type FieldProps } from './field';
 export {
   Input,
@@ -72,9 +77,15 @@ export {
   type InputSize,
   type TextareaProps,
 } from './input';
-export { LoadError, type LoadErrorProps } from './load-error';
+export {
+  LoadError,
+  loadErrorVariants,
+  type LoadErrorProps,
+  type LoadErrorVariant,
+} from './load-error';
 export {
   Menu,
+  menuVariants,
   MenuCheckboxItem,
   MenuItem,
   MenuLabel,
@@ -84,13 +95,16 @@ export {
   type MenuItemProps,
   type MenuLabelProps,
   type MenuSeparatorProps,
+  type MenuDensity,
   type MenuProps,
   type MenuSubProps,
 } from './menu';
 export {
   OfflineBanner,
+  offlineBannerVariants,
   useBrowserOnline,
   type OfflineBannerProps,
+  type OfflineBannerTone,
 } from './offline-banner';
 export {
   Select,
@@ -102,8 +116,10 @@ export {
 export {
   Skeleton,
   SkeletonRows,
+  skeletonVariants,
   type SkeletonProps,
   type SkeletonRowsProps,
+  type SkeletonShape,
 } from './skeleton';
 export {
   Spinner,
@@ -119,22 +135,26 @@ export {
 } from './switch';
 export {
   Table,
+  tableVariants,
   type SortableTableColumn,
   type SortDirection,
   type SortValue,
   type StaticTableColumn,
   type TableColumn,
+  type TableDensity,
   type TableProps,
   type TableSort,
   type TableVerticalAlign,
 } from './table';
 export {
   Tabs,
+  tabsVariants,
   type TabItem,
   type TabListItem,
   type TabsListOnlyProps,
   type TabsPanelsProps,
   type TabsProps,
+  type TabsVariant,
 } from './tabs';
 export {
   ThemeToggle,
@@ -146,6 +166,7 @@ export {
 } from './theme-toggle';
 export {
   ToastProvider,
+  toastVariants,
   useToast,
   type ToastAction,
   type ToastApi,
@@ -153,4 +174,9 @@ export {
   type ToastProviderProps,
   type ToastTone,
 } from './toast';
-export { Tooltip, type TooltipProps } from './tooltip';
+export {
+  Tooltip,
+  tooltipVariants,
+  type TooltipProps,
+  type TooltipVariant,
+} from './tooltip';

@@ -2,7 +2,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { LoadError } from './index';
+import { LoadError, type LoadErrorVariant } from './index';
 
 afterEach(cleanup);
 
@@ -40,4 +40,25 @@ describe('LoadError', () => {
     render(<LoadError message="Gone." />);
     expect(screen.queryByRole('button')).toBeNull();
   });
+
+  it.each([
+    [undefined, 'wp-load-error extra'],
+    ['banner', 'wp-load-error extra'],
+    ['inline', 'wp-load-error wp-load-error--inline extra'],
+  ] as const satisfies readonly (readonly [
+    LoadErrorVariant | undefined,
+    string,
+  ])[])(
+    'draws the %s style and merges a className after it',
+    (variant, classes) => {
+      render(
+        <LoadError
+          message="Could not load issues."
+          variant={variant}
+          className="extra"
+        />
+      );
+      expect(screen.getByRole('alert').className).toBe(classes);
+    }
+  );
 });

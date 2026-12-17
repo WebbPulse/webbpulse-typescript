@@ -1,7 +1,29 @@
 import type * as React from 'react';
 import * as TabsPrimitive from '@radix-ui/react-tabs';
+import { cva, type VariantProps } from 'class-variance-authority';
 
 import { cn } from './cn';
+
+/**
+ * The class names for a Tabs wrapper, by style. `underline` marks the selected
+ * tab with a bar under the list; `pills` fills the selected tab instead.
+ */
+export const tabsVariants = cva('wp-tabs', {
+  variants: {
+    variant: {
+      underline: '',
+      pills: 'wp-tabs--pills',
+    },
+  },
+  defaultVariants: {
+    variant: 'underline',
+  },
+});
+
+/** The styles a Tabs can take. */
+export type TabsVariant = NonNullable<
+  VariantProps<typeof tabsVariants>['variant']
+>;
 
 /** One tab in a list-only Tabs: its value and its label, with no panel. */
 export interface TabListItem<Value extends string> {
@@ -31,6 +53,8 @@ interface TabsBaseProps<Value extends string> {
   onValueChange?: (value: Value) => void;
   /** The tab list's accessible name. */
   label: string;
+  /** How the selected tab is marked. Defaults to `underline`. */
+  variant?: TabsVariant | undefined;
   /** Extra classes for the wrapper, appended after its own. */
   className?: string;
 }
@@ -69,18 +93,26 @@ export type TabsProps<Value extends string> =
  * `defaultValue`. With `listOnly` it renders the tab list alone, for a filter
  * whose results the page renders itself.
  *
- * @param props - The tabs, the selected value, the tab list's label and whether it is list-only.
+ * @param props - The tabs, the selected value, the tab list's label, the style and whether it is list-only.
  * @returns The tab list and, unless list-only, the selected tab's panel.
  */
 export function Tabs<Value extends string>(
   props: TabsProps<Value>
 ): React.JSX.Element {
-  const { tabs, value, defaultValue, onValueChange, label, className } = props;
+  const {
+    tabs,
+    value,
+    defaultValue,
+    onValueChange,
+    label,
+    variant,
+    className,
+  } = props;
   const listOnly = props.listOnly === true;
   const initial = defaultValue ?? tabs[0]?.value;
   return (
     <TabsPrimitive.Root
-      className={cn('wp-tabs', className)}
+      className={cn(tabsVariants({ variant }), className)}
       {...(value === undefined ? {} : { value })}
       {...(initial === undefined ? {} : { defaultValue: initial })}
       onValueChange={(next) => {

@@ -11,6 +11,7 @@ import {
   MenuLabel,
   MenuSeparator,
   MenuSub,
+  type MenuDensity,
 } from './index';
 
 beforeAll(() => {
@@ -282,4 +283,36 @@ describe('Menu', () => {
       'wp-menu-separator rule'
     );
   });
+
+  it.each([
+    [undefined, 'wp-menu extra'],
+    ['comfortable', 'wp-menu extra'],
+    ['compact', 'wp-menu wp-menu--compact extra'],
+  ] as const satisfies readonly (readonly [MenuDensity | undefined, string])[])(
+    'draws the %s density on a menu and its submenu, merging a className after it',
+    async (density, classes) => {
+      const user = userEvent.setup();
+      render(
+        <Menu
+          label="More"
+          defaultOpen
+          density={density}
+          className="extra"
+          trigger={<Button>More</Button>}
+        >
+          <MenuSub label="Priority" density={density} className="extra">
+            <MenuItem>High</MenuItem>
+          </MenuSub>
+        </Menu>
+      );
+      expect(screen.getByRole('menu', { name: 'More' }).className).toBe(
+        classes
+      );
+      screen.getByRole('menuitem', { name: 'Priority' }).focus();
+      await user.keyboard('{ArrowRight}');
+      expect(screen.getByRole('menu', { name: 'Priority' }).className).toBe(
+        classes
+      );
+    }
+  );
 });

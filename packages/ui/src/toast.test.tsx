@@ -236,4 +236,33 @@ describe('ToastProvider and useToast', () => {
     );
     error.mockRestore();
   });
+
+  it('tints success and warning toasts and announces them politely', async () => {
+    const toast = setup({ toastClassName: 'card' });
+    act(() => {
+      toast.show('Notice');
+      toast.show('Saved', { tone: 'success' });
+      toast.show('Quota nearly used', { tone: 'warning', className: 'loud' });
+    });
+    expect(
+      Array.from(document.querySelectorAll('.wp-toast'), (element) =>
+        element.className.trim()
+      )
+    ).toEqual([
+      'wp-toast card',
+      'wp-toast wp-toast--success card',
+      'wp-toast wp-toast--warning card loud',
+    ]);
+    await waitFor(() => {
+      const live = screen
+        .getAllByRole('status')
+        .filter((element) =>
+          ['Saved', 'Quota nearly used'].some((text) =>
+            (element.textContent ?? '').includes(text)
+          )
+        )
+        .map((element) => element.getAttribute('aria-live'));
+      expect(live).toEqual(['polite', 'polite']);
+    });
+  });
 });

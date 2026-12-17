@@ -8,10 +8,19 @@ import {
   buttonVariants,
   checkboxVariants,
   comboboxTriggerVariants,
+  emptyStateVariants,
   inputVariants,
+  loadErrorVariants,
+  menuVariants,
+  offlineBannerVariants,
   selectTriggerVariants,
+  skeletonVariants,
   spinnerVariants,
   switchVariants,
+  tableVariants,
+  tabsVariants,
+  toastVariants,
+  tooltipVariants,
 } from './index';
 
 /** The fields of the package manifest this contract reads. */
@@ -217,6 +226,30 @@ describe('theme', () => {
     ]);
   });
 
+  it('keeps the default look of every display component on its base class', () => {
+    expect([
+      tabsVariants(),
+      tableVariants(),
+      toastVariants(),
+      menuVariants(),
+      tooltipVariants(),
+      emptyStateVariants(),
+      loadErrorVariants(),
+      skeletonVariants(),
+      offlineBannerVariants(),
+    ]).toEqual([
+      'wp-tabs',
+      'wp-table-wrapper',
+      'wp-toast',
+      'wp-menu',
+      'wp-tooltip',
+      'wp-empty-state',
+      'wp-load-error',
+      'wp-skeleton',
+      'wp-offline-banner',
+    ]);
+  });
+
   it('overrides only tokens the light theme declares', () => {
     const [light, dark] = themeBlocks(tokens);
     expect(light).toBeDefined();
@@ -265,6 +298,31 @@ describe('theme', () => {
         ] as const
       ).map((variant) => badgeVariants({ variant })),
       'wp-spinner-status wp-spinner-label wp-sr-only',
+      ...(['underline', 'pills'] as const).map((variant) =>
+        tabsVariants({ variant })
+      ),
+      ...(['comfortable', 'compact'] as const).flatMap((density) => [
+        tableVariants({ density }),
+        menuVariants({ density }),
+      ]),
+      ...(['info', 'success', 'warning', 'error'] as const).map((tone) =>
+        toastVariants({ tone })
+      ),
+      ...(['inverted', 'surface'] as const).map((variant) =>
+        tooltipVariants({ variant })
+      ),
+      ...(['sm', 'md', 'lg'] as const).map((size) =>
+        emptyStateVariants({ size })
+      ),
+      ...(['banner', 'inline'] as const).map((variant) =>
+        loadErrorVariants({ variant })
+      ),
+      ...(['bar', 'circle'] as const).map((shape) =>
+        skeletonVariants({ shape })
+      ),
+      ...(['neutral', 'warning'] as const).map((tone) =>
+        offlineBannerVariants({ tone })
+      ),
     ].flatMap((classes) => classes.split(' '));
     const styled = properties(styles, /\.(wp-[\w-]+)/g);
     expect([...new Set(emitted)].filter((name) => !styled.has(name))).toEqual(

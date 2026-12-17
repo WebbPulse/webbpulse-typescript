@@ -1,7 +1,29 @@
 import type * as React from 'react';
 import * as MenuPrimitive from '@radix-ui/react-dropdown-menu';
+import { cva, type VariantProps } from 'class-variance-authority';
 
 import { cn } from './cn';
+
+/**
+ * The class names for a menu list, by density. `compact` tightens the item
+ * padding for long menus.
+ */
+export const menuVariants = cva('wp-menu', {
+  variants: {
+    density: {
+      comfortable: '',
+      compact: 'wp-menu--compact',
+    },
+  },
+  defaultVariants: {
+    density: 'comfortable',
+  },
+});
+
+/** The densities a Menu can take. */
+export type MenuDensity = NonNullable<
+  VariantProps<typeof menuVariants>['density']
+>;
 
 /** Props for Menu: the trigger, the list's name and alignment, and its items. */
 export interface MenuProps {
@@ -17,6 +39,8 @@ export interface MenuProps {
   defaultOpen?: boolean;
   /** Called with the next open state, for a page whose own keys must stand down meanwhile. */
   onOpenChange?: (open: boolean) => void;
+  /** How tightly the items are padded. Defaults to `comfortable`. */
+  density?: MenuDensity | undefined;
   /** Extra classes for the list, appended after its own. */
   className?: string;
   /** The MenuItem, MenuCheckboxItem, MenuSub, MenuLabel and MenuSeparator elements. */
@@ -36,6 +60,7 @@ export function Menu({
   trigger,
   label,
   align = 'start',
+  density,
   className,
   children,
   ...state
@@ -45,7 +70,7 @@ export function Menu({
       <MenuPrimitive.Trigger asChild>{trigger}</MenuPrimitive.Trigger>
       <MenuPrimitive.Portal>
         <MenuPrimitive.Content
-          className={cn('wp-menu', className)}
+          className={cn(menuVariants({ density }), className)}
           aria-label={label}
           aria-labelledby={undefined}
           align={align}
@@ -173,6 +198,8 @@ export interface MenuSubProps {
   disabled?: boolean;
   /** The text typeahead matches, when `label` is not plain text. */
   textValue?: string;
+  /** How tightly the submenu's items are padded. Defaults to `comfortable`. */
+  density?: MenuDensity | undefined;
   /** Extra classes for the submenu list, appended after its own. */
   className?: string;
   /** The submenu's MenuItem, MenuCheckboxItem, MenuSub, MenuLabel and MenuSeparator elements. */
@@ -192,6 +219,7 @@ export function MenuSub({
   'aria-label': ariaLabel,
   disabled = false,
   textValue,
+  density,
   className,
   children,
 }: MenuSubProps): React.JSX.Element {
@@ -209,7 +237,7 @@ export function MenuSub({
       </MenuPrimitive.SubTrigger>
       <MenuPrimitive.Portal>
         <MenuPrimitive.SubContent
-          className={cn('wp-menu', className)}
+          className={cn(menuVariants({ density }), className)}
           {...(ariaLabel === undefined
             ? {}
             : { 'aria-label': ariaLabel, 'aria-labelledby': undefined })}

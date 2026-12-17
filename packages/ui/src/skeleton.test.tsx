@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { Skeleton, SkeletonRows } from './index';
+import { Skeleton, SkeletonRows, type SkeletonShape } from './index';
 
 afterEach(cleanup);
 
@@ -27,4 +27,19 @@ describe('SkeletonRows', () => {
     const status = screen.getByRole('status', { name: 'Loading issues' });
     expect(status.querySelectorAll('.wp-skeleton-row')).toHaveLength(5);
   });
+
+  it.each([
+    [undefined, 'wp-skeleton extra'],
+    ['bar', 'wp-skeleton extra'],
+    ['circle', 'wp-skeleton wp-skeleton--circle extra'],
+  ] as const satisfies readonly (readonly [
+    SkeletonShape | undefined,
+    string,
+  ])[])(
+    'draws the %s shape and merges a className after it',
+    (shape, classes) => {
+      render(<Skeleton data-testid="bar" shape={shape} className="extra" />);
+      expect(screen.getByTestId('bar').className).toBe(classes);
+    }
+  );
 });

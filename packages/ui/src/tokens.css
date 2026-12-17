@@ -7,6 +7,8 @@
   --wp-color-border: hsl(214 32% 91%);
   --wp-color-input: hsl(214 32% 91%);
   --wp-input-border-hover: var(--wp-color-input);
+  --wp-tabs-pill-active-background: var(--wp-color-muted);
+  --wp-tabs-pill-active-foreground: var(--wp-color-foreground);
   --wp-color-ring: hsl(217 91% 60%);
   --wp-color-primary: hsl(217 91% 50%);
   --wp-color-primary-foreground: hsl(0 0% 100%);
@@ -96,6 +98,14 @@
   --wp-textarea-min-height: 5rem;
   --wp-tabs-indicator-width: 2px;
   --wp-empty-state-max-width: 24rem;
+  --wp-empty-state-padding-y-sm: var(--wp-space-4);
+  --wp-empty-state-padding-y-lg: 4rem;
+  --wp-tabs-pill-radius: var(--wp-radius-md);
+  --wp-table-compact-padding-y: var(--wp-space-1);
+  --wp-table-compact-padding-x: var(--wp-space-2);
+  --wp-menu-compact-item-padding-y: var(--wp-space-1);
+  --wp-menu-compact-item-padding-x: var(--wp-space-2);
+  --wp-skeleton-circle-size: 2rem;
   --wp-select-max-height: 18rem;
   --wp-menu-min-width: 11rem;
   --wp-tooltip-max-width: 20rem;
@@ -116,6 +126,8 @@
   --wp-color-border: hsl(217 33% 18%);
   --wp-color-input: hsl(217 33% 18%);
   --wp-input-border-hover: var(--wp-color-input);
+  --wp-tabs-pill-active-background: var(--wp-color-muted);
+  --wp-tabs-pill-active-foreground: var(--wp-color-foreground);
   --wp-color-ring: hsl(217 91% 60%);
   --wp-color-primary: hsl(217 91% 60%);
   --wp-color-primary-foreground: hsl(222 47% 6%);

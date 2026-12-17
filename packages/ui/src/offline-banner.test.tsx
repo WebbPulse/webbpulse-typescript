@@ -1,7 +1,7 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { OfflineBanner } from './index';
+import { OfflineBanner, type OfflineBannerTone } from './index';
 
 /**
  * Sets what the browser reports and fires the matching window event.
@@ -53,4 +53,19 @@ describe('OfflineBanner', () => {
     render(<OfflineBanner online />);
     expect(screen.queryByRole('status')).toBeNull();
   });
+
+  it.each([
+    [undefined, 'wp-offline-banner extra'],
+    ['neutral', 'wp-offline-banner extra'],
+    ['warning', 'wp-offline-banner wp-offline-banner--warning extra'],
+  ] as const satisfies readonly (readonly [
+    OfflineBannerTone | undefined,
+    string,
+  ])[])(
+    'draws the %s tone and merges a className after it',
+    (tone, classes) => {
+      render(<OfflineBanner online={false} tone={tone} className="extra" />);
+      expect(screen.getByRole('status').className).toBe(classes);
+    }
+  );
 });
