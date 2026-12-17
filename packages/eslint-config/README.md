@@ -57,11 +57,13 @@ backward compatible `plugins`.
 ## Performance rules
 
 `reactConfig` registers the `webbpulse-perf` plugin, shipped inside this
-package, and turns its four rules on as `error`. They catch the data loading
+package, and turns its five rules on as `error`. They catch the data loading
 shapes that made Standupless pages slow (STUP-1009). They are off in test files.
 
-Every rule looks only at request calls, and only at reads. A request call is
-one that matches a callee pattern; a write is never reported.
+Every rule except `no-full-drain` looks only at request calls, and only at
+reads. A request call is one that matches a callee pattern; a write is never
+reported. `no-full-drain` looks at the shape of the loop instead, so it also
+catches a drain through a product wrapper that no callee pattern names.
 
 - **`webbpulse-perf/no-fetch-in-effect`.** A read started from a `useEffect`,
   `useLayoutEffect` or `useInsertionEffect` callback, directly, in an
@@ -69,6 +71,17 @@ one that matches a callee pattern; a write is never reported.
   effect calls. Event handlers, timers and subscriptions the effect only
   registers are not followed. Read through `usePolledQuery` or the product's
   query hook instead.
+- **`webbpulse-perf/no-full-drain`.** Code that follows a cursor until it
+  runs out: a `while`, `do...while` or `for` loop that awaits something and
+  whose condition reads a `cursor`, `next_cursor`, `nextCursor`,
+  `nextPageToken` or `hasMore` value (directly or as a property, such as
+  `page.next_cursor`) that the loop reassigns, or a function that calls itself
+  with the next cursor. It reports whether or not the request sets a `limit`.
+  Show one page at a time with `usePagedList` from `@webbpulse/api-client`.
+  When a feature truly needs every page, such as an export, drain through
+  `useAllPages({ reason })` from the same package, which is the only sanctioned
+  drain and is never reported. A loop that drains without a `limit` is also
+  reported by `no-serial-pagination`; see below.
 - **`webbpulse-perf/no-interval-polling`.** A `setInterval`, or a `setTimeout`
   that reschedules the function it runs in, whose callback starts a read, in a
   `.tsx` or `.jsx` file or inside a component or hook. A clock tick that only
@@ -80,6 +93,14 @@ one that matches a callee pattern; a write is never reported.
   `offset` or `page`). A call that already passes a page size (`limit`,
   `pageSize`, `page_size`, `perPage`) is left alone. Read with one large
   `limit`, or add a server aggregate.
+
+  A cursor loop that drains without a `limit` gets both reports, with
+  different messages: `no-full-drain` on the loop, because it reads to the
+  end, and `no-serial-pagination` on the request, because each page is small.
+  Each points at a separate fix. A drain kept on purpose passes a large
+  `limit`, which clears `no-serial-pagination`, and carries one
+  `no-full-drain` disable with its reason.
+
 - **`webbpulse-perf/prefer-parallel-reads`.** Two or more consecutive
   statements that each await a read, when no later call uses a name an earlier
   statement bound. Any other statement between them ends the run. Start them
@@ -133,6 +154,22 @@ A disable names the one rule on the one line, as every disable must:
 // eslint-disable-next-line webbpulse-perf/prefer-parallel-reads -- the second read needs the session the first refreshes
 ```
 
+The text after `--` is required: a disable without a description is an error
+(see Scoped disables below). For a drain kept on purpose, the disable sits on
+the line before the loop:
+
+```ts
+// eslint-disable-next-line webbpulse-perf/no-full-drain -- the CSV export needs every row
+do {
+  const page = await listRows(workspaceId, { cursor, limit: 500 });
+  rows.push(...page.rows);
+  cursor = page.next_cursor;
+} while (cursor !== null);
+```
+
+Prefer `useAllPages({ reason: 'export' })` over the disable wherever a hook
+can do the read.
+
 To turn one off for a whole product, pass it through `rules`:
 
 ```js
@@ -184,6 +221,8 @@ disagree.
 - **Scoped disables.** A disable names one rule on one line
   (`eslint-disable-next-line` or `eslint-disable-line`). Block, file and
   unlimited disables are errors, and so is a disable that suppresses nothing.
+  Every disable gives its reason after `--`
+  (`eslint-comments/require-description`).
 - **TypeScript directives.** `@ts-expect-error` needs a description;
   `@ts-ignore` and `@ts-nocheck` are banned.
 

@@ -28,6 +28,7 @@ const COLD_LINT = { timeout: 30_000 };
 
 const CONDITIONAL_HOOK = 'react/conditional-hook.ts';
 const SERIAL_PAGES = 'react/serial-pages.ts';
+const FULL_DRAIN = 'react/full-drain.ts';
 const FORMATTED = 'prettier/formatted.ts';
 const MISFORMATTED_SOURCE =
   'export const settings = {enabled:true,retries:3}\n';
@@ -48,6 +49,7 @@ const EXPECTED_FAILURES: Record<string, string> = {
     '@eslint-community/eslint-comments/no-unlimited-disable',
   'block-disable.ts': '@eslint-community/eslint-comments/no-use',
   'unused-disable.ts': UNUSED_DIRECTIVE,
+  'bare-disable.ts': '@eslint-community/eslint-comments/require-description',
 };
 
 async function ruleIdsFor(
@@ -104,14 +106,27 @@ describe('reactConfig', COLD_LINT, () => {
     );
   });
 
-  it('reports serial cursor pages through the webbpulse-perf plugin', async () => {
+  it('reports an unlimited cursor drain as both a drain and serial pages', async () => {
     expect(await ruleIdsFor(SERIAL_PAGES, reactEslint)).toEqual([
+      'webbpulse-perf/no-full-drain',
       'webbpulse-perf/no-serial-pagination',
+    ]);
+  });
+
+  it('reports full drains as errors and leaves useAllPages and described disables alone', async () => {
+    const [result] = await reactEslint.lintFiles([FULL_DRAIN]);
+    const messages = result?.messages ?? [];
+    expect(
+      messages.map(({ ruleId, line, severity }) => ({ ruleId, line, severity }))
+    ).toEqual([
+      { ruleId: 'webbpulse-perf/no-full-drain', line: 23, severity: 2 },
+      { ruleId: 'webbpulse-perf/no-full-drain', line: 45, severity: 2 },
     ]);
   });
 
   it.each([
     'no-fetch-in-effect',
+    'no-full-drain',
     'no-interval-polling',
     'no-serial-pagination',
     'prefer-parallel-reads',

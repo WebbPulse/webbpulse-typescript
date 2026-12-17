@@ -1,5 +1,6 @@
 import { DEFAULT_REQUEST_CALLEES, DEFAULT_WRITE_CALLEES } from './analysis.js';
 import { noFetchInEffect } from './rules/no-fetch-in-effect.js';
+import { noFullDrain } from './rules/no-full-drain.js';
 import { noIntervalPolling } from './rules/no-interval-polling.js';
 import { noSerialPagination } from './rules/no-serial-pagination.js';
 import { preferParallelReads } from './rules/prefer-parallel-reads.js';
@@ -18,6 +19,7 @@ export const PERF_PLUGIN_NAME = 'webbpulse-perf';
  */
 export const perfRules = {
   'no-fetch-in-effect': noFetchInEffect,
+  'no-full-drain': noFullDrain,
   'no-interval-polling': noIntervalPolling,
   'no-serial-pagination': noSerialPagination,
   'prefer-parallel-reads': preferParallelReads,

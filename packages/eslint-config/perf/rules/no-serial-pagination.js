@@ -1,9 +1,10 @@
 import {
+  assignmentsIn,
   awaitedRequestOf,
   boundNames,
   childrenOf,
   findVariable,
-  isFunction,
+  ownNodes,
   referencedNames,
   requestMatcher,
   unwrap,
@@ -27,50 +28,9 @@ const PAGE_SIZE_NAME =
   /^(limit|page_?size|pageSize|per_?page|perPage|max_?results|maxResults)$/;
 
 /**
- * Loop statement types.
- *
- * @type {ReadonlySet<string>}
- */
-const LOOP_TYPES = new Set([
-  'ForStatement',
-  'ForInStatement',
-  'ForOfStatement',
-  'WhileStatement',
-  'DoWhileStatement',
-]);
-
-/**
  * @typedef {import('estree').Node} Node
  * @typedef {import('estree').CallExpression} CallExpression
  */
-
-/**
- * Every node in a loop that belongs to this loop: not inside a nested
- * function or a nested loop.
- *
- * @param {import('eslint').Rule.RuleContext} context the rule context.
- * @param {Node} loop the loop.
- * @returns {Node[]} the nodes.
- */
-function ownNodes(context, loop) {
-  /** @type {Node[]} */
-  const nodes = [];
-  /**
-   * @param {Node} node the node to visit.
-   * @returns {void}
-   */
-  const visit = (node) => {
-    if (node !== loop && (isFunction(node) || LOOP_TYPES.has(node.type))) {
-      return;
-    }
-    nodes.push(node);
-    for (const child of childrenOf(context, node)) {
-      visit(child);
-    }
-  };
-  visit(loop);
-  return nodes;
-}
 
 /**
  * The names an awaited request's result is stored under: the declarator or
@@ -181,35 +141,6 @@ function carriesCursor(context, node, response, cursors) {
   };
   visit(node);
   return found;
-}
-
-/**
- * The value assignments in a loop's own nodes, as target names and the
- * assigned expression.
- *
- * @param {Node[]} nodes the loop's own nodes.
- * @returns {{ targets: string[], value: Node, declared: boolean }[]} the assignments.
- */
-function assignmentsIn(nodes) {
-  /** @type {{ targets: string[], value: Node, declared: boolean }[]} */
-  const assignments = [];
-  for (const node of nodes) {
-    if (node.type === 'VariableDeclarator' && node.init) {
-      assignments.push({
-        targets: boundNames(node.id),
-        value: node.init,
-        declared: true,
-      });
-    }
-    if (node.type === 'AssignmentExpression') {
-      assignments.push({
-        targets: boundNames(node.left),
-        value: node.right,
-        declared: false,
-      });
-    }
-  }
-  return assignments;
 }
 
 /**

@@ -412,6 +412,137 @@ describe('webbpulse-perf', () => {
     ],
   });
 
+  tester.run('no-full-drain', perfRules['no-full-drain'], {
+    valid: [
+      {
+        code: `export async function firstPage(workspaceId: string) {
+          const page = await listProjects(workspaceId, { cursor: null, limit: 50 });
+          return { projects: page.projects, nextCursor: page.next_cursor };
+        }`,
+        filename: HOOK_FILE,
+      },
+      {
+        code: `export async function process(cursor: string) {
+          while (cursor !== '') {
+            await apiClient.post('/process', { cursor });
+          }
+        }`,
+        filename: SERVICE_FILE,
+      },
+      {
+        code: `export async function render(page: Page) {
+          while (page.hasMore) {
+            await paint(page.items);
+          }
+        }`,
+        filename: SERVICE_FILE,
+      },
+      {
+        code: `export function moveToEnd(text: string) {
+          let cursor = 0;
+          while (cursor < text.length) {
+            cursor = text.indexOf(' ', cursor) + 1 || text.length;
+          }
+          return cursor;
+        }`,
+        filename: SERVICE_FILE,
+      },
+      {
+        code: `export function useExportRows() {
+          return useAllPages({ reason: 'export' });
+        }`,
+        filename: HOOK_FILE,
+      },
+      {
+        code: `export async function retry(cursor: string, attempts: number) {
+          const page = await listProjects(workspaceId, { cursor });
+          return page;
+        }`,
+        filename: SERVICE_FILE,
+      },
+    ],
+    invalid: [
+      {
+        code: USE_WORKSPACE_PROJECTS,
+        filename: 'src/hooks/useWorkspaceProjects.ts',
+        errors: [{ messageId: 'drainLoop', line: 11 }],
+      },
+      {
+        code: `export async function exportAll() {
+          let cursor: string | null = null;
+          do {
+            const page = await listProjects(workspaceId, { cursor, limit: 500 });
+            rows.push(...page.projects);
+            cursor = page.next_cursor;
+          } while (cursor !== null);
+        }`,
+        filename: SERVICE_FILE,
+        errors: [{ messageId: 'drainLoop', line: 3 }],
+      },
+      {
+        code: `export async function all() {
+          let hasMore = true;
+          let nextPageToken: string | undefined;
+          while (hasMore) {
+            ({ items, hasMore, nextPageToken } = await apiClient.get('/items', { query: { nextPageToken } }));
+            out.push(...items);
+          }
+        }`,
+        filename: SERVICE_FILE,
+        errors: [{ messageId: 'drainLoop', line: 4 }],
+      },
+      {
+        code: `export async function all() {
+          let page = await apiClient.get('/items');
+          while (page.data.nextCursor) {
+            out.push(...page.data.items);
+            page = await apiClient.get('/items', { query: { cursor: page.data.nextCursor } });
+          }
+        }`,
+        filename: SERVICE_FILE,
+        errors: [{ messageId: 'drainLoop', line: 3 }],
+      },
+      {
+        code: `export async function all() {
+          for (let page = await getPage(null); page.next_cursor !== null; page = await getPage(page.next_cursor)) {
+            out.push(...page.items);
+          }
+        }`,
+        filename: SERVICE_FILE,
+        errors: [{ messageId: 'drainLoop', line: 2 }],
+      },
+      {
+        code: `export async function all() {
+          let cursor: string | null = null;
+          for (; cursor !== undefined; ) {
+            const page = await getPage(cursor);
+            out.push(...page.items);
+            cursor = page.next_cursor ?? undefined;
+          }
+        }`,
+        filename: SERVICE_FILE,
+        errors: [{ messageId: 'drainLoop', line: 3 }],
+      },
+      {
+        code: `export async function fetchAll(cursor?: string): Promise<Item[]> {
+          const page = await apiClient.get('/items', { query: { cursor, limit: 100 } });
+          if (!page.data.next_cursor) return page.data.items;
+          return [...page.data.items, ...(await fetchAll(page.data.next_cursor))];
+        }`,
+        filename: SERVICE_FILE,
+        errors: [{ messageId: 'drainRecursion', line: 4 }],
+      },
+      {
+        code: `const loadAll = async (after: string | null, acc: Item[]): Promise<Item[]> => {
+          const page = await getPage(after);
+          return page.hasMore ? loadAll(page.nextCursor, [...acc, ...page.items]) : acc;
+        };`,
+        filename: HOOK_FILE,
+        errors: [{ messageId: 'drainRecursion', line: 3 }],
+      },
+    ],
+  });
+
   tester.run('prefer-parallel-reads', perfRules['prefer-parallel-reads'], {
     valid: [
       {
