@@ -115,6 +115,8 @@ export interface CollectedPages<T> {
   nextCursor: string | undefined;
   /** How many pages were read. */
   pageCount: number;
+  /** The cursor the last page was read with, or undefined for page one. */
+  lastCursor: string | undefined;
 }
 
 /**
@@ -138,15 +140,17 @@ export async function collectPages<T>(
   const readWith = new Set<string | undefined>();
   let items: readonly T[] = [];
   let next: string | undefined;
+  let lastCursor: string | undefined;
   let pageCount = 0;
   do {
     signal.throwIfAborted();
     readWith.add(next);
+    lastCursor = next;
     const page = await fetchPage(next, { signal });
     signal.throwIfAborted();
     items = appendPage(items, page.items, getKey);
     pageCount += 1;
     next = nextCursorOf(page, readWith);
   } while (next !== undefined && pageCount < maxPages);
-  return { items, nextCursor: next, pageCount };
+  return { items, nextCursor: next, pageCount, lastCursor };
 }

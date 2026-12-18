@@ -468,7 +468,7 @@ describe('usePagedList refetchInterval', () => {
     expect(result.current.items).toEqual([row('c'), row('d')]);
     expect(fetchPage).toHaveBeenCalledTimes(1);
 
-    server.head = [row('a'), row('b'), row('c')];
+    server.head = [row('a'), row('b'), row('c'), row('d')];
     await advance(1000);
     expect(fetchPage).toHaveBeenCalledTimes(2);
     expect(result.current.items).toEqual([
@@ -497,7 +497,7 @@ describe('usePagedList refetchInterval', () => {
     await settle();
     const untouched = result.current.items?.[2];
 
-    server.head = [row('b', 2), row('a', 2)];
+    server.head = [row('b', 2), row('a', 2), ...server.head.slice(2)];
     await advance(1000);
     expect(result.current.items).toEqual([row('a', 2), row('b', 2), row('c')]);
     expect(result.current.items?.[2]).toBe(untouched);
@@ -639,6 +639,103 @@ describe('usePagedList refetchInterval', () => {
 
     unmount();
     expect(signals[1]?.aborted).toBe(true);
+  });
+
+  it('drops a row page one no longer lists, but keeps rows pushed past it', async () => {
+    const server: Server = {
+      head: [row('a'), row('b'), row('c')],
+      tail: [[row('d')]],
+      failHead: false,
+    };
+    const fetchPage = serverFetcher(server);
+    const { result } = renderHook(() =>
+      usePagedList({
+        fetchPage,
+        queryKey: 'rows-prune',
+        refetchInterval: 1000,
+        getKey,
+      })
+    );
+    await settle();
+    act(() => {
+      result.current.fetchNext();
+    });
+    await settle();
+    expect(result.current.items).toEqual([
+      row('a'),
+      row('b'),
+      row('c'),
+      row('d'),
+    ]);
+
+    server.head = [row('x'), row('a'), row('c')];
+    await advance(1000);
+    expect(result.current.items).toEqual([
+      row('x'),
+      row('a'),
+      row('c'),
+      row('d'),
+    ]);
+
+    server.head = [row('y'), row('x'), row('a')];
+    await advance(1000);
+    expect(result.current.items).toEqual([
+      row('y'),
+      row('x'),
+      row('a'),
+      row('c'),
+      row('d'),
+    ]);
+    expect(result.current.hasMore).toBe(false);
+  });
+
+  it('drops a deleted row anywhere when page one is the whole list', async () => {
+    const server: Server = {
+      head: [row('a'), row('b'), row('c')],
+      tail: [],
+      failHead: false,
+    };
+    const fetchPage = serverFetcher(server);
+    const { result } = renderHook(() =>
+      usePagedList({
+        fetchPage,
+        queryKey: 'rows-prune-whole',
+        refetchInterval: 1000,
+        getKey,
+      })
+    );
+    await settle();
+
+    server.head = [row('a')];
+    await advance(1000);
+    expect(result.current.items).toEqual([row('a')]);
+  });
+
+  it('keeps every row when page one shares none with the rows held', async () => {
+    const server: Server = {
+      head: [row('a'), row('b')],
+      tail: [[row('c')]],
+      failHead: false,
+    };
+    const fetchPage = serverFetcher(server);
+    const { result } = renderHook(() =>
+      usePagedList({
+        fetchPage,
+        queryKey: 'rows-prune-disjoint',
+        refetchInterval: 1000,
+        getKey,
+      })
+    );
+    await settle();
+
+    server.head = [row('x'), row('y')];
+    await advance(1000);
+    expect(result.current.items).toEqual([
+      row('x'),
+      row('y'),
+      row('a'),
+      row('b'),
+    ]);
   });
 
   it('requires getKey with refetchInterval at type level', () => {
@@ -972,6 +1069,7 @@ describe('paged lists in the shared cache', () => {
       items: ['a'],
       nextCursor: null,
       pageCount: 1,
+      tailCursor: null,
     });
   });
 
@@ -1098,5 +1196,162 @@ describe('retainPolledQuery', () => {
     expect(getPolledQueryData('retained')).toBe('value');
     vi.advanceTimersByTime(1);
     expect(getPolledQueryData('retained')).toBeUndefined();
+  });
+});
+
+describe('oldest-first refetchInterval', () => {
+  const getKey = (item: Row): string => item.id;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    setVisibility('visible');
+    clearPolledQueryCache();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('re-reads the last page read and appends new rows at the bottom', async () => {
+    const server: Server = {
+      head: [row('a'), row('b')],
+      tail: [[row('c')]],
+      failHead: false,
+    };
+    const fetchPage = serverFetcher(server);
+    const { result } = renderHook(() =>
+      usePagedList({
+        fetchPage,
+        queryKey: 'oldest-append',
+        refetchInterval: 1000,
+        getKey,
+        order: 'oldest-first',
+      })
+    );
+    await settle();
+    act(() => {
+      result.current.fetchNext();
+    });
+    await settle();
+    expect(result.current.items).toEqual([row('a'), row('b'), row('c')]);
+    expect(result.current.hasMore).toBe(false);
+
+    server.tail = [[row('c', 2), row('d')]];
+    await advance(1000);
+    expect(fetchPage.mock.calls.at(-1)?.[0]).toBe('c1');
+    expect(headReads(fetchPage)).toBe(1);
+    expect(result.current.items).toEqual([
+      row('a'),
+      row('b'),
+      row('c', 2),
+      row('d'),
+    ]);
+    expect(result.current.hasMore).toBe(false);
+  });
+
+  it('drops a row the last page no longer lists', async () => {
+    const server: Server = {
+      head: [row('a'), row('b'), row('c')],
+      tail: [],
+      failHead: false,
+    };
+    const fetchPage = serverFetcher(server);
+    const { result } = renderHook(() =>
+      usePagedList({
+        fetchPage,
+        queryKey: 'oldest-delete',
+        refetchInterval: 1000,
+        getKey,
+        order: 'oldest-first',
+      })
+    );
+    await settle();
+
+    server.head = [row('a'), row('c'), row('d')];
+    await advance(1000);
+    expect(result.current.items).toEqual([row('a'), row('c'), row('d')]);
+  });
+
+  it('turns hasMore on when the last page fills, and fetchNext reads on', async () => {
+    const server: Server = { head: [row('a')], tail: [], failHead: false };
+    const fetchPage = serverFetcher(server);
+    const { result } = renderHook(() =>
+      usePagedList({
+        fetchPage,
+        queryKey: 'oldest-grow',
+        refetchInterval: 1000,
+        getKey,
+        order: 'oldest-first',
+      })
+    );
+    await settle();
+    expect(result.current.hasMore).toBe(false);
+
+    server.head = [row('a'), row('b')];
+    server.tail = [[row('c')]];
+    await advance(1000);
+    expect(result.current.items).toEqual([row('a'), row('b')]);
+    expect(result.current.hasMore).toBe(true);
+
+    act(() => {
+      result.current.fetchNext();
+    });
+    await settle();
+    expect(fetchPage.mock.calls.at(-1)?.[0]).toBe('c1');
+    expect(result.current.items).toEqual([row('a'), row('b'), row('c')]);
+  });
+
+  it('keeps a drained list on screen while it reads a page the tail grew', async () => {
+    const server: Server = { head: [row('a')], tail: [], failHead: false };
+    const serve = serverFetcher(server);
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const fetchPage = vi.fn(
+      async (
+        cursor: string | undefined,
+        context: PageFetchContext
+      ): Promise<CursorPage<Row>> => {
+        if (cursor === 'c1') {
+          await held;
+        }
+        return serve(cursor, context);
+      }
+    );
+    const { result } = renderHook(() =>
+      useAllPages({
+        reason: 'completeness-critical',
+        fetchPage,
+        queryKey: 'oldest-drain',
+        refetchInterval: 1000,
+        getKey,
+        order: 'oldest-first',
+      })
+    );
+    await settle();
+    expect(result.current.items).toEqual([row('a')]);
+
+    server.head = [row('a'), row('b')];
+    server.tail = [[row('c')]];
+    await advance(1000);
+    expect(fetchPage.mock.calls.at(-1)?.[0]).toBe('c1');
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.items).toEqual([row('a')]);
+
+    release();
+    await settle();
+    expect(result.current.items).toEqual([row('a'), row('b'), row('c')]);
+    expect(result.current.isLoading).toBe(false);
+  });
+
+  it('rejects order without refetchInterval at type level', () => {
+    const fetchPage = serverFetcher({ head: [], tail: [], failHead: false });
+    expectTypeOf({
+      fetchPage,
+      queryKey: 'k',
+      order: 'oldest-first',
+    } as const).not.toExtend<PagedListOptions<Row>>();
   });
 });

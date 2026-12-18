@@ -2842,6 +2842,7 @@ export {
   type FullFetchReason,
   type PagedListBaseOptions,
   type PagedListOptions,
+  type PagedListOrder,
   type PagedListPollingOptions,
   type PagedListResult,
   type PagedListSnapshot,

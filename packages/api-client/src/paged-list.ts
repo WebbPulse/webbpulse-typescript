@@ -97,7 +97,18 @@ export interface PagedListSnapshot<T> {
   nextCursor: string | null;
   /** How many pages the rows came from. At least 1. */
   pageCount: number;
+  /**
+   * The cursor the last page was read with, or null for page one, which an
+   * `oldest-first` list re-reads on each tick. Absent means page one.
+   */
+  tailCursor?: string | null;
 }
+
+/**
+ * Which end of a polled list new rows arrive at, and so which page a tick
+ * re-reads. See {@link PagedListPollingOptions.order}.
+ */
+export type PagedListOrder = 'newest-first' | 'oldest-first';
 
 /** Options for {@link prefetchPagedList}. */
 export interface PrefetchPagedListOptions<
@@ -121,8 +132,23 @@ export interface PagedListPollingOptions<T> {
    * place, and every later page, the stored cursor and `hasMore` stay as they
    * are. Ticks pause while the document is hidden and resume when it is
    * visible again. A failed tick leaves the list as it was. Must be positive.
+   *
+   * A tick also drops the rows it can tell were deleted: a held row the fresh
+   * page no longer lists, when it sits within the span that page covers. With
+   * `order: 'oldest-first'` the tick reads the last page read instead of page
+   * one, as described there.
    */
   refetchInterval: number;
+  /**
+   * Which end new rows arrive at. `newest-first`, the default, re-reads page
+   * one on each tick and puts new rows on top. `oldest-first`, for a list in
+   * creation order such as a comment thread, re-reads the last page read on
+   * each tick: rows already held are replaced in place, rows it no longer
+   * lists are dropped, new rows are appended at the bottom, and when the page
+   * has filled and gained a next cursor, `hasMore` turns true so `fetchNext`
+   * reads on from there.
+   */
+  order?: PagedListOrder;
   /**
    * The stable identity of a row, such as its id. Read through a ref, so an
    * inline closure is fine.
@@ -134,6 +160,8 @@ export interface PagedListPollingOptions<T> {
 export interface PagedListStaticOptions<T> {
   /** Absent: page one is read once per key, refetch or invalidation. */
   refetchInterval?: undefined;
+  /** Absent: a list that does not poll has no tick to order. */
+  order?: undefined;
   /**
    * The stable identity of a row. Optional here; when given, a row a later
    * page repeats replaces the one already held instead of appearing twice.
@@ -215,6 +243,7 @@ interface PagedState<T> {
   status: PagedStatus;
   items: readonly T[] | null;
   cursor: string | undefined;
+  tailCursor: string | undefined;
   error: unknown;
   pageCount: number;
 }
@@ -237,7 +266,11 @@ function isSnapshot<T>(value: unknown): value is PagedListSnapshot<T> {
     'pageCount' in value &&
     typeof value.pageCount === 'number' &&
     Number.isInteger(value.pageCount) &&
-    value.pageCount > 0
+    value.pageCount > 0 &&
+    (!('tailCursor' in value) ||
+      value.tailCursor === undefined ||
+      value.tailCursor === null ||
+      typeof value.tailCursor === 'string')
   );
 }
 
@@ -286,6 +319,7 @@ function initialState<T>(
         snapshot.nextCursor === ''
           ? undefined
           : (snapshot.nextCursor ?? undefined),
+      tailCursor: snapshot.tailCursor ?? undefined,
       error: null,
       pageCount: snapshot.pageCount,
     };
@@ -295,15 +329,21 @@ function initialState<T>(
     status: enabled ? 'loading' : 'disabled',
     items: null,
     cursor: undefined,
+    tailCursor: undefined,
     error: null,
     pageCount: 0,
   };
 }
 
-/** The page one rows a refetch tick read, tagged with the key it was read for. */
-interface HeadSnapshot<T> {
+/**
+ * The page a refetch tick read, tagged with the key it was read for and the
+ * cursor it was read with: null for page one.
+ */
+interface TickSnapshot<T> {
   key: string;
+  cursor: string | null;
   items: readonly T[];
+  nextCursor: string | null;
 }
 
 /** The first segment of the shared cache key a list's page one ticks use. */
@@ -321,35 +361,80 @@ function headKeyOf(key: string): QueryKey {
 }
 
 /**
- * Merges a fresh read of page one into the rows held: rows with a new key go
- * on top in page-one order, rows already held are replaced in place, and every
- * other row stays where it is.
+ * The keys of a page's rows, mapped to the rows.
+ *
+ * @param rows - The page's rows.
+ * @param getKey - The row identity.
+ * @returns Each key with its row.
+ */
+function byKey<T>(
+  rows: readonly T[],
+  getKey: (item: T) => string
+): Map<string, T> {
+  const keyed = new Map<string, T>();
+  for (const item of rows) {
+    keyed.set(getKey(item), item);
+  }
+  return keyed;
+}
+
+/**
+ * The index of the last row matching a predicate.
+ *
+ * @param rows - The rows to search.
+ * @param matches - The predicate.
+ * @returns The last matching index, or -1 when none matches.
+ */
+function lastIndexWhere<T>(
+  rows: readonly T[],
+  matches: (item: T) => boolean
+): number {
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    if (matches(rows[index]!)) {
+      return index;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Replaces the held rows the fresh page lists, drops the held rows between
+ * `from` and `to` it does not list, and collects the fresh rows not held.
  *
  * @param held - The rows read so far, across every page.
- * @param head - The rows of the fresh page one.
+ * @param incoming - The fresh page's rows by key.
+ * @param from - The first index of the span the fresh page covers.
+ * @param to - The last index of that span, inclusive.
  * @param getKey - The row identity.
- * @returns The merged rows, or `held` itself when nothing changed.
+ * @returns The kept rows, the fresh rows not held, and whether anything held
+ *   changed.
  */
-function mergeHead<T>(
+function reconcile<T>(
   held: readonly T[],
-  head: readonly T[],
+  incoming: ReadonlyMap<string, T>,
+  from: number,
+  to: number,
   getKey: (item: T) => string
-): readonly T[] {
-  const incoming = new Map<string, T>();
-  for (const item of head) {
-    incoming.set(getKey(item), item);
-  }
+): { kept: T[]; added: T[]; changed: boolean } {
   const heldKeys = new Set<string>();
+  const kept: T[] = [];
   let changed = false;
-  const kept = held.map((item) => {
+  held.forEach((item, index) => {
     const key = getKey(item);
     heldKeys.add(key);
     const update = incoming.get(key);
-    if (update === undefined || update === item) {
-      return item;
+    if (update === undefined) {
+      if (index >= from && index <= to) {
+        changed = true;
+      } else {
+        kept.push(item);
+      }
+      return;
     }
-    changed = true;
-    return update;
+    if (update !== item) {
+      changed = true;
+    }
+    kept.push(update);
   });
   const added: T[] = [];
   for (const [key, item] of incoming) {
@@ -357,10 +442,69 @@ function mergeHead<T>(
       added.push(item);
     }
   }
+  return { kept, added, changed };
+}
+
+/**
+ * Merges a fresh read of page one into the rows held: rows with a new key go
+ * on top in page-one order, rows already held are replaced in place, and a
+ * held row page one no longer lists is dropped when it sits above the last
+ * held row page one still lists, or anywhere when page one is the whole list
+ * and the held rows are too. Rows pushed off page one by new rows are kept.
+ *
+ * @param held - The rows read so far, across every page.
+ * @param head - The fresh page one.
+ * @param heldComplete - Whether the held rows reach the end of the list.
+ * @param getKey - The row identity.
+ * @returns The merged rows, or `held` itself when nothing changed.
+ */
+function mergeHead<T>(
+  held: readonly T[],
+  head: TickSnapshot<T>,
+  heldComplete: boolean,
+  getKey: (item: T) => string
+): readonly T[] {
+  const incoming = byKey(head.items, getKey);
+  const whole = heldComplete && head.nextCursor === null;
+  const to = whole
+    ? held.length - 1
+    : lastIndexWhere(held, (item) => incoming.has(getKey(item)));
+  const { kept, added, changed } = reconcile(held, incoming, 0, to, getKey);
   if (added.length === 0 && !changed) {
     return held;
   }
   return [...added, ...kept];
+}
+
+/**
+ * Merges a fresh read of the last page read into the rows held, for an
+ * `oldest-first` list: rows already held are replaced in place, a held row
+ * the page no longer lists is dropped when it sits within the span the page
+ * covers, and rows with a new key are appended at the bottom in page order.
+ *
+ * @param held - The rows read so far, across every page.
+ * @param tail - The fresh last page.
+ * @param getKey - The row identity.
+ * @returns The merged rows, or `held` itself when nothing changed.
+ */
+function mergeTail<T>(
+  held: readonly T[],
+  tail: TickSnapshot<T>,
+  getKey: (item: T) => string
+): readonly T[] {
+  const incoming = byKey(tail.items, getKey);
+  const listed = (item: T): boolean => incoming.has(getKey(item));
+  const from = tail.cursor === null ? 0 : held.findIndex(listed);
+  const to =
+    tail.nextCursor === null ? held.length - 1 : lastIndexWhere(held, listed);
+  const { kept, added, changed } =
+    from === -1
+      ? reconcile(held, incoming, 0, -1, getKey)
+      : reconcile(held, incoming, from, to, getKey);
+  if (added.length === 0 && !changed) {
+    return held;
+  }
+  return [...kept, ...added];
 }
 
 /**
@@ -376,6 +520,7 @@ function usePagedListState<T>(
   drainAll: boolean
 ): PagedListResult<T> {
   const { fetchPage, queryKey, enabled = true, getKey, auth } = options;
+  const order = options.order ?? 'newest-first';
   const refetchInterval =
     options.refetchInterval !== undefined && options.refetchInterval > 0
       ? options.refetchInterval
@@ -395,7 +540,9 @@ function usePagedListState<T>(
   staleTimeRef.current = staleTimeMs;
   const pollingRef = useRef(refetchInterval !== undefined);
   pollingRef.current = refetchInterval !== undefined;
-  const appliedHead = useRef<HeadSnapshot<T> | null>(null);
+  const orderRef = useRef(order);
+  orderRef.current = order;
+  const appliedHead = useRef<TickSnapshot<T> | null>(null);
   const waited = useRef(false);
   const written = useRef<readonly T[] | null>(null);
 
@@ -452,8 +599,16 @@ function usePagedListState<T>(
         if (own.signal.aborted) {
           return;
         }
-        if (cursor === undefined && pollingRef.current) {
-          const snapshot: HeadSnapshot<T> = { key, items: page.items };
+        if (
+          pollingRef.current &&
+          (cursor === undefined || orderRef.current === 'oldest-first')
+        ) {
+          const snapshot: TickSnapshot<T> = {
+            key,
+            cursor: cursor ?? null,
+            items: page.items,
+            nextCursor: nextCursorOf(page, new Set([cursor])) ?? null,
+          };
           appliedHead.current = snapshot;
           setPolledQueryData(headKeyOf(key), snapshot);
         }
@@ -465,6 +620,7 @@ function usePagedListState<T>(
             status: 'idle',
             items: appendPage(base.items ?? [], page.items, getKeyRef.current),
             cursor: nextCursorOf(page, new Set([cursor])),
+            tailCursor: cursor,
             error: null,
             pageCount: base.pageCount + 1,
           };
@@ -510,6 +666,7 @@ function usePagedListState<T>(
                 status: 'idle',
                 items: run.items,
                 cursor: run.nextCursor,
+                tailCursor: run.lastCursor,
                 error: null,
                 pageCount: run.pageCount,
               }
@@ -577,6 +734,7 @@ function usePagedListState<T>(
       items: state.items,
       nextCursor: state.cursor ?? null,
       pageCount: state.pageCount,
+      tailCursor: state.tailCursor ?? null,
     };
     setPolledQueryData(serializedKey, snapshot, { cacheTimeMs });
   }, [
@@ -586,6 +744,7 @@ function usePagedListState<T>(
     state.status,
     state.items,
     state.cursor,
+    state.tailCursor,
     state.pageCount,
     cacheTimeMs,
   ]);
@@ -618,13 +777,22 @@ function usePagedListState<T>(
   }, [read]);
 
   const fetchHead = useCallback(
-    async ({ signal }: PolledQueryContext): Promise<HeadSnapshot<T>> => {
-      const page = await fetchPageRef.current(undefined, { signal });
-      return { key: serializedKey, items: page.items };
+    async ({ signal }: PolledQueryContext): Promise<TickSnapshot<T>> => {
+      const cursor =
+        orderRef.current === 'oldest-first'
+          ? stateRef.current.tailCursor
+          : undefined;
+      const page = await fetchPageRef.current(cursor, { signal });
+      return {
+        key: serializedKey,
+        cursor: cursor ?? null,
+        items: page.items,
+        nextCursor: nextCursorOf(page, new Set([cursor])) ?? null,
+      };
     },
     [serializedKey]
   );
-  const headOptions: TypedPolledQueryOptions<HeadSnapshot<T>> =
+  const headOptions: TypedPolledQueryOptions<TickSnapshot<T>> =
     refetchInterval === undefined
       ? { enabled: false }
       : {
@@ -645,10 +813,31 @@ function usePagedListState<T>(
       if (previous.key !== head.key || previous.items === null) {
         return previous;
       }
-      const merged = mergeHead(previous.items, head.items, keyOf);
-      return merged === previous.items
+      if (orderRef.current === 'newest-first') {
+        if (head.cursor !== null) {
+          return previous;
+        }
+        const merged = mergeHead(
+          previous.items,
+          head,
+          previous.cursor === undefined,
+          keyOf
+        );
+        return merged === previous.items
+          ? previous
+          : { ...previous, items: merged };
+      }
+      if (
+        head.cursor !== (previous.tailCursor ?? null) ||
+        previous.status !== 'idle'
+      ) {
+        return previous;
+      }
+      const merged = mergeTail(previous.items, head, keyOf);
+      const cursor = head.nextCursor ?? undefined;
+      return merged === previous.items && cursor === previous.cursor
         ? previous
-        : { ...previous, items: merged };
+        : { ...previous, items: merged, cursor };
     });
   }, [head]);
 
@@ -749,6 +938,11 @@ export function useAllPages<T>(options: AllPagesOptions<T>): AllPagesResult<T> {
 
   const draining = error === null && (isLoading || isFetchingNext || hasMore);
   const complete = error === null && !draining && items !== null;
+  const [settled, setSettled] = useState<readonly T[] | null>(null);
+  const shown = items === null ? null : complete ? items : settled;
+  if (shown !== settled) {
+    setSettled(shown);
+  }
 
   useEffect(() => {
     if (error === null && hasMore && !isFetchingNext) {
@@ -758,14 +952,14 @@ export function useAllPages<T>(options: AllPagesOptions<T>): AllPagesResult<T> {
 
   return useMemo(
     () => ({
-      items: complete ? items : null,
+      items: error === null ? shown : null,
       isLoading: draining,
       error,
       pageCount,
       refetch,
       reason,
     }),
-    [complete, draining, items, error, pageCount, refetch, reason]
+    [shown, draining, error, pageCount, refetch, reason]
   );
 }
 
