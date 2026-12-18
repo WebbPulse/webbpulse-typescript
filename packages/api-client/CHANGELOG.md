@@ -1,5 +1,13 @@
 # @webbpulse/api-client
 
+## 0.35.0
+
+### Minor Changes
+
+- 4d572e9: A `usePagedList` or `useAllPages` refetch tick now drops rows it can tell were deleted: a held row page one no longer lists, within the span page one covers. A new `order: 'oldest-first'` option makes each tick re-read the last page read, replacing rows in place, dropping deleted ones and appending new rows at the bottom, with `hasMore` turning true once that page fills. A drain keeps its last complete rows on screen while it reads a page the tail grew. Adds the `PagedListOrder` type, and `PagedListSnapshot` gains an optional `tailCursor`.
+- 1819f3d: `usePagedList` and `useAllPages` keep their rows in the shared polled query cache under `queryKey`, so a list mounted again draws the pages it held at once and re-reads them in the background once they are older than the new `staleTimeMs` option. Adds `cacheTimeMs` and `auth` options, `prefetchPagedList` to warm page one, the `PagedListSnapshot` and `PrefetchPagedListOptions` types, and the cache primitives `isPolledQueryStale` and `retainPolledQuery`.
+- 99582e8: Adds `readAllPages({ reason, fetchPage, signal?, maxPages?, getKey? })` to the core entry: a framework-free full drain for exports and other reads that run outside a hook, sharing the loop `useAllPages` uses and the closed `FullFetchReason` set. It stops at a repeated cursor, aborts on `signal`, and rejects with the new `PageLimitError`, carrying what was read, when pages are left past `maxPages`. The core entry also exports `CursorPage`, `PageFetcher`, `PageFetchContext` and `FullFetchReason`.
+
 ## 0.34.0
 
 ### Minor Changes
