@@ -52,7 +52,7 @@
   "devDependencies": {
     "@testing-library/react": "^16.3.0",
     "@types/react": "^19.2.2",
-    "@webbpulse/api-client": "0.34.0",
+    "@webbpulse/api-client": "0.35.0",
     "@webbpulse/tenancy": "0.3.0",
     "@webbpulse/tsconfig": "0.13.0",
     "react": "^19.3.1",
