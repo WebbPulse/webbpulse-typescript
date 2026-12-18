@@ -415,6 +415,13 @@ describe('webbpulse-perf', () => {
   tester.run('no-full-drain', perfRules['no-full-drain'], {
     valid: [
       {
+        code: `export async function exportIssues(signal: AbortSignal) {
+          const issues = await readAllPages({ reason: 'export', fetchPage: readIssuePage, signal });
+          return toCsv(issues);
+        }`,
+        filename: SERVICE_FILE,
+      },
+      {
         code: `export async function firstPage(workspaceId: string) {
           const page = await listProjects(workspaceId, { cursor: null, limit: 50 });
           return { projects: page.projects, nextCursor: page.next_cursor };

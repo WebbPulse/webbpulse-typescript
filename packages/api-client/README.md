@@ -731,6 +731,27 @@ const { items, isLoading, error } = useAllPages({
 A new reason is a change to this package, reviewed like any other, rather than
 a string a call site can invent.
 
+A drain that runs from a click or inside another read, such as an export
+button, uses `readAllPages` from the core `@webbpulse/api-client` entry rather
+than a hand-written cursor loop. It takes the same `reason`, reads every page
+one after another, stops at a cursor it has already read with, and resolves
+with all the rows. `signal` aborts it between pages and is passed to each page
+read. `maxPages` caps it: when the list has pages left past the cap, it rejects
+with a `PageLimitError` that carries the rows read, `pageCount` and
+`nextCursor`, so a capped read never passes for a complete one. The
+`webbpulse-perf/no-full-drain` rule does not report a call to it, so no
+eslint-disable is needed.
+
+```ts
+import { readAllPages } from '@webbpulse/api-client';
+
+const issues = await readAllPages({
+  reason: 'export',
+  fetchPage: readIssuePage,
+  signal,
+});
+```
+
 A drained list is cached the same way, and a remount returns it at once. A
 cached snapshot that stops short of the last page, such as a prefetched page
 one, is not drawn: the drain reads every page first. A stale drained list is
@@ -1099,7 +1120,9 @@ Register the file under `test.setupFiles` in the vitest config.
 policies `clearSharedReads` and `DEFAULT_PASS_THROUGH_CODES` with the types
 `SharedReadsOptions` and `RateLimitOptions`, the gateway denial
 `GatewayDenialError` with `isGatewayDenial` and `isGatewayDenialBody`, the URL helpers `joinUrl` and
-`serializeQuery`, the paged body schema `parsePagedResponse` and
+`serializeQuery`, the full drain `readAllPages` with `PageLimitError` and the
+types `ReadAllPagesOptions`, `FullFetchReason`, `CursorPage`, `PageFetcher` and
+`PageFetchContext`, the paged body schema `parsePagedResponse` and
 `pagedResponseParser` with the type `PagedResponse`, the count formatter
 `formatCount` with the type `CountState`, the opt in envelope layer `toEnvelope`,
 `createEnvelopeClient` with the types `ApiEnvelope`, `EnvelopeClient` and

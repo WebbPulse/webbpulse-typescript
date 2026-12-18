@@ -154,3 +154,99 @@ export async function collectPages<T>(
   } while (next !== undefined && pageCount < maxPages);
   return { items, nextCursor: next, pageCount, lastCursor };
 }
+
+/** Options for {@link readAllPages}. */
+export interface ReadAllPagesOptions<T> {
+  /** Why every page is read. Required, from the closed {@link FullFetchReason} set. */
+  reason: FullFetchReason;
+  /** Reads one page. */
+  fetchPage: PageFetcher<T>;
+  /** Aborts the read between pages and is passed to every page read. */
+  signal?: AbortSignal;
+  /**
+   * The most pages to read. When the list has pages left past it, the read
+   * rejects with a {@link PageLimitError}. Defaults to no limit.
+   */
+  maxPages?: number;
+  /** The row identity, so a row a later page repeats replaces the one held. */
+  getKey?: (item: T) => string;
+}
+
+/**
+ * Thrown by {@link readAllPages} when the list has pages left once `maxPages`
+ * have been read, so a capped read never passes for a complete one. Carries
+ * what was read.
+ */
+export class PageLimitError<T> extends Error {
+  /** The rows read before the cap. */
+  readonly items: readonly T[];
+  /** How many pages were read: the cap. */
+  readonly pageCount: number;
+  /** The cursor of the first page not read. */
+  readonly nextCursor: string;
+  /** The reason the read was made with. */
+  readonly reason: FullFetchReason;
+
+  /**
+   * @param init - What was read, where it stopped and why it was read.
+   */
+  constructor(init: {
+    items: readonly T[];
+    pageCount: number;
+    nextCursor: string;
+    reason: FullFetchReason;
+  }) {
+    super(
+      `Read ${String(init.pageCount)} pages for ${init.reason} and the list has more.`
+    );
+    this.name = 'PageLimitError';
+    this.items = init.items;
+    this.pageCount = init.pageCount;
+    this.nextCursor = init.nextCursor;
+    this.reason = init.reason;
+    Object.setPrototypeOf(this, PageLimitError.prototype);
+  }
+}
+
+/**
+ * Reads every page of a cursor paged list, one after another, and resolves
+ * with all the rows: the imperative twin of `useAllPages`, for a drain that
+ * runs from a click or inside another read, such as an export. It costs a
+ * request per page, so it demands a {@link FullFetchReason}. Stops at a cursor
+ * already read with, so a server that repeats one cannot loop it.
+ *
+ * @param options - The reason, the page fetcher, and the optional signal,
+ *   page cap and row identity.
+ * @example
+ * ```ts
+ * const issues = await readAllPages({
+ *   reason: 'export',
+ *   fetchPage: readIssuePage,
+ *   signal,
+ * });
+ * ```
+ * @returns Every row, page one first.
+ * @throws The signal's reason when it aborts, whatever `fetchPage` throws, or
+ *   a {@link PageLimitError} when pages are left past `maxPages`.
+ */
+export async function readAllPages<T>(
+  options: ReadAllPagesOptions<T>
+): Promise<readonly T[]> {
+  const { reason, fetchPage, signal, getKey } = options;
+  const maxPages = options.maxPages ?? Number.POSITIVE_INFINITY;
+  const run = await collectPages(
+    fetchPage,
+    signal ?? new AbortController().signal,
+    maxPages,
+    getKey
+  );
+  if (run.nextCursor !== undefined) {
+    throw new PageLimitError({
+      items: run.items,
+      pageCount: run.pageCount,
+      nextCursor: run.nextCursor,
+      reason,
+    });
+  }
+  return run.items;
+}
