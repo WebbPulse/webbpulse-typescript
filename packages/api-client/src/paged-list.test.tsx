@@ -11,13 +11,19 @@ import {
 
 import {
   clearPolledQueryCache,
+  getPolledQueryData,
   invalidateQueries,
+  isPolledQueryStale,
+  prefetchPagedList,
+  retainPolledQuery,
+  setPolledQueryData,
   useAllPages,
   usePagedList,
   type AllPagesOptions,
   type CursorPage,
   type PageFetchContext,
   type PagedListOptions,
+  type PagedListSnapshot,
   type PageFetcher,
 } from './react.js';
 
@@ -40,6 +46,10 @@ function pagesOf(pages: readonly (readonly string[])[]) {
     }
   );
 }
+
+afterEach(() => {
+  clearPolledQueryCache();
+});
 
 describe('usePagedList', () => {
   it('draws page one after exactly one request', async () => {
@@ -821,5 +831,272 @@ describe('row type inference with getKey', () => {
     for (const list of [polled, keyed, inline, annotated, drained]) {
       expect(list.items).toEqual([row('a')]);
     }
+  });
+});
+
+describe('paged lists in the shared cache', () => {
+  it('draws the pages it held at once when remounted on the same key', async () => {
+    const fetchPage = pagesOf([['a', 'b'], ['c'], ['d']]);
+    const first = renderHook(() =>
+      usePagedList({ fetchPage, queryKey: ['cached', 'remount'] })
+    );
+    await waitFor(() => {
+      expect(first.result.current.items).toEqual(['a', 'b']);
+    });
+    act(() => {
+      first.result.current.fetchNext();
+    });
+    await waitFor(() => {
+      expect(first.result.current.pageCount).toBe(2);
+    });
+    first.unmount();
+
+    const second = renderHook(() =>
+      usePagedList({ fetchPage, queryKey: ['cached', 'remount'] })
+    );
+    expect(second.result.current.items).toEqual(['a', 'b', 'c']);
+    expect(second.result.current.isLoading).toBe(false);
+    expect(second.result.current.hasMore).toBe(true);
+    expect(second.result.current.pageCount).toBe(2);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+
+    act(() => {
+      second.result.current.fetchNext();
+    });
+    await waitFor(() => {
+      expect(second.result.current.items).toEqual(['a', 'b', 'c', 'd']);
+    });
+    expect(fetchPage.mock.calls.at(-1)?.[0]).toBe('c2');
+  });
+
+  it('re-reads the pages it held in the background once they are stale', async () => {
+    const pages: string[][] = [['a'], ['b'], ['c']];
+    const fetchPage = vi.fn(
+      (cursor: string | undefined): Promise<CursorPage<string>> => {
+        const index = cursor === undefined ? 0 : Number(cursor.slice(1));
+        return Promise.resolve({
+          items: pages[index] ?? [],
+          nextCursor: index + 1 < pages.length ? `c${index + 1}` : null,
+        });
+      }
+    );
+    const first = renderHook(() =>
+      usePagedList({ fetchPage, queryKey: 'cached-stale', staleTimeMs: 0 })
+    );
+    await waitFor(() => {
+      expect(first.result.current.items).toEqual(['a']);
+    });
+    act(() => {
+      first.result.current.fetchNext();
+    });
+    await waitFor(() => {
+      expect(first.result.current.items).toEqual(['a', 'b']);
+    });
+    first.unmount();
+
+    pages[0] = ['a2'];
+    pages[1] = ['b2'];
+    const second = renderHook(() =>
+      usePagedList({ fetchPage, queryKey: 'cached-stale', staleTimeMs: 0 })
+    );
+    expect(second.result.current.items).toEqual(['a', 'b']);
+    expect(second.result.current.isLoading).toBe(false);
+    await waitFor(() => {
+      expect(second.result.current.items).toEqual(['a2', 'b2']);
+    });
+    expect(fetchPage.mock.calls.slice(2).map(([cursor]) => cursor)).toEqual([
+      undefined,
+      'c1',
+    ]);
+    expect(second.result.current.pageCount).toBe(2);
+    expect(second.result.current.hasMore).toBe(true);
+  });
+
+  it('keeps the held rows and reports the error when a background re-read fails', async () => {
+    setPolledQueryData<PagedListSnapshot<string>>(
+      'cached-fail',
+      { items: ['a'], nextCursor: null, pageCount: 1 },
+      { updatedAt: 0 }
+    );
+    const fetchPage = vi.fn((): Promise<CursorPage<string>> =>
+      Promise.reject(new Error('down'))
+    );
+    const { result } = renderHook(() =>
+      usePagedList({ fetchPage, queryKey: 'cached-fail' })
+    );
+    expect(result.current.items).toEqual(['a']);
+    await waitFor(() => {
+      expect(result.current.error).toBeInstanceOf(Error);
+    });
+    expect(result.current.items).toEqual(['a']);
+  });
+
+  it('draws a prefetched page one without reading it again', async () => {
+    const fetchPage = pagesOf([['a', 'b'], ['c']]);
+    await prefetchPagedList({ queryKey: ['cached', 'prefetch'], fetchPage });
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+
+    const { result } = renderHook(() =>
+      usePagedList({ fetchPage, queryKey: ['cached', 'prefetch'] })
+    );
+    expect(result.current.items).toEqual(['a', 'b']);
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.hasMore).toBe(true);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips a prefetch while the key holds fresh rows', async () => {
+    const fetchPage = pagesOf([['a']]);
+    await prefetchPagedList({ queryKey: 'cached-prefetch-twice', fetchPage });
+    await prefetchPagedList({ queryKey: 'cached-prefetch-twice', fetchPage });
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads afresh when the key holds something that is not a list snapshot', async () => {
+    setPolledQueryData('cached-foreign', { id: 'not-a-list' });
+    const fetchPage = pagesOf([['a']]);
+    const { result } = renderHook(() =>
+      usePagedList({ fetchPage, queryKey: 'cached-foreign' })
+    );
+    expect(result.current.items).toBeNull();
+    await waitFor(() => {
+      expect(result.current.items).toEqual(['a']);
+    });
+    expect(getPolledQueryData('cached-foreign')).toEqual({
+      items: ['a'],
+      nextCursor: null,
+      pageCount: 1,
+    });
+  });
+
+  it('re-reads a key invalidated while no list was mounted on it', async () => {
+    const fetchPage = pagesOf([['a']]);
+    const first = renderHook(() =>
+      usePagedList({ fetchPage, queryKey: 'cached-invalidated' })
+    );
+    await waitFor(() => {
+      expect(first.result.current.items).toEqual(['a']);
+    });
+    first.unmount();
+    expect(isPolledQueryStale('cached-invalidated', 60_000)).toBe(false);
+
+    invalidateQueries('cached-invalidated');
+    expect(isPolledQueryStale('cached-invalidated', 60_000)).toBe(true);
+    const second = renderHook(() =>
+      usePagedList({ fetchPage, queryKey: 'cached-invalidated' })
+    );
+    expect(second.result.current.items).toEqual(['a']);
+    await waitFor(() => {
+      expect(fetchPage).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('waits on the auth provider before the first read', async () => {
+    let release: (token: string | null) => void = () => undefined;
+    const waitForToken = vi.fn(
+      () =>
+        new Promise<string | null>((resolve) => {
+          release = resolve;
+        })
+    );
+    const fetchPage = pagesOf([['a']]);
+    const { result } = renderHook(() =>
+      usePagedList({
+        fetchPage,
+        queryKey: 'cached-auth',
+        auth: { waitForToken },
+      })
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(waitForToken).toHaveBeenCalledTimes(1);
+    expect(fetchPage).not.toHaveBeenCalled();
+
+    await act(async () => {
+      release('token');
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(result.current.items).toEqual(['a']);
+    });
+  });
+
+  it('returns a drained list at once when remounted on the same key', async () => {
+    const fetchPage = pagesOf([['a'], ['b']]);
+    const options = {
+      reason: 'export',
+      fetchPage,
+      queryKey: 'cached-drain',
+    } as const;
+    const first = renderHook(() => useAllPages(options));
+    await waitFor(() => {
+      expect(first.result.current.items).toEqual(['a', 'b']);
+    });
+    first.unmount();
+
+    const second = renderHook(() => useAllPages(options));
+    expect(second.result.current.items).toEqual(['a', 'b']);
+    expect(second.result.current.isLoading).toBe(false);
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+  });
+
+  it('drains rather than drawing a cached snapshot that stops short of the end', async () => {
+    const fetchPage = pagesOf([['a'], ['b']]);
+    await prefetchPagedList({ queryKey: 'cached-partial', fetchPage });
+    const { result } = renderHook(() =>
+      useAllPages({ reason: 'export', fetchPage, queryKey: 'cached-partial' })
+    );
+    expect(result.current.items).toBeNull();
+    await waitFor(() => {
+      expect(result.current.items).toEqual(['a', 'b']);
+    });
+  });
+
+  it('re-drains a stale drained list in the background and swaps it in whole', async () => {
+    setPolledQueryData<PagedListSnapshot<string>>(
+      'cached-redrain',
+      { items: ['old'], nextCursor: null, pageCount: 1 },
+      { updatedAt: 0 }
+    );
+    const fetchPage = pagesOf([['a'], ['b'], ['c']]);
+    const { result } = renderHook(() =>
+      useAllPages({ reason: 'export', fetchPage, queryKey: 'cached-redrain' })
+    );
+    expect(result.current.items).toEqual(['old']);
+    await waitFor(() => {
+      expect(result.current.items).toEqual(['a', 'b', 'c']);
+    });
+    expect(fetchPage).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('retainPolledQuery', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('keeps an entry past its cache time until released', () => {
+    const release = retainPolledQuery('retained', 50);
+    setPolledQueryData('retained', 'value', { cacheTimeMs: 10 });
+    vi.advanceTimersByTime(1000);
+    expect(getPolledQueryData('retained')).toBe('value');
+
+    release();
+    release();
+    vi.advanceTimersByTime(49);
+    expect(getPolledQueryData('retained')).toBe('value');
+    vi.advanceTimersByTime(1);
+    expect(getPolledQueryData('retained')).toBeUndefined();
   });
 });
