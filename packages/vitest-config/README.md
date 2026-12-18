@@ -136,6 +136,38 @@ with any client built on it.
 sweeping a page before making the check a gate. `findPlaceholderText` runs the
 match on an element you already rendered.
 
+### Mocked API modules
+
+A test that mocks its API modules with `vi.mock` never calls `fetch`, so the
+fetch swap holds nothing pending (PLAT-749). Return a pending gate's promise
+from the mocked call and pass the gate as `pending`:
+
+```tsx
+import {
+  createPendingGate,
+  expectNoPlaceholderWhilePending,
+} from '@webbpulse/vitest-config/pending';
+import { listProjects, type Project } from '../api/projects';
+
+vi.mock('../api/projects');
+
+it('shows a loading state until the projects arrive', async () => {
+  const gate = createPendingGate<Project[]>();
+  vi.mocked(listProjects).mockReturnValue(gate.promise);
+  const result = await expectNoPlaceholderWhilePending(<ProjectPicker />, {
+    pending: gate,
+  });
+  gate.release([{ id: 'p1', name: 'Roadmap' }]);
+  expect(await result.findByText('Roadmap')).toBeInTheDocument();
+});
+```
+
+`createPendingGate<T>()` returns `{ promise, settled, release(value),
+reject(error) }`. With `pending`, the helpers leave the global `fetch` alone and
+fail if a gate has already settled, since the check would then not see a
+loading state. Pass a list of gates when the component makes several calls.
+The show delay and fake-timer handling are the same as on the fetch path.
+
 | Option          | What it does                                                      |
 | --------------- | ----------------------------------------------------------------- |
 | `pendingText`   | Patterns that replace `DEFAULT_PLACEHOLDER_PATTERNS`.             |
@@ -143,6 +175,7 @@ match on an element you already rendered.
 | `cellDash`      | Whether a cell holding only a dash counts. Defaults to true.      |
 | `showDelayMs`   | The show delay to wait past. Defaults to `DEFAULT_SHOW_DELAY_MS`. |
 | `renderOptions` | Passed to Testing Library's `render`, such as `wrapper`.          |
+| `pending`       | A gate or list of gates to rely on instead of the fetch swap.     |
 
 By default it flags an element whose whole text is "No" followed by one to
 three words ("No project", "No open issues"), "Unknown", "None", "N/A", or a

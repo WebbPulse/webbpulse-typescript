@@ -23,6 +23,7 @@
     "src",
     "!src/**/*.test.ts",
     "!src/**/*.test.tsx",
+    "!src/**/*.fixture.ts",
     "README.md"
   ],
   "main": "./dist/index.js",

@@ -1,8 +1,9 @@
 /**
  * Catches empty-value text, such as "No project" or "Unknown", that a component
  * renders while its data is still loading. The helpers hold every `fetch`
- * pending, render the component, wait past the loading indicator's show delay
- * and look for text that claims the data is empty when it has not arrived.
+ * pending, or rely on the pending gates a test hands them, render the
+ * component, wait past the loading indicator's show delay and look for text
+ * that claims the data is empty when it has not arrived.
  *
  * The helpers are opt-in: they run only in the tests that call them.
  *
@@ -42,6 +43,68 @@ export const CELL_DASHES: readonly string[] = ['\u2014', '\u2013', '-'];
 /** The selector for the elements whose whole content can be a dash. */
 const CELL_SELECTOR = 'td, th, dd, [role="cell"], [role="gridcell"]';
 
+/**
+ * A promise a test settles by hand, for holding a mocked API call pending.
+ * Return `promise` from a `vi.mock`-ed function, run the pending check, then
+ * call `release` or `reject` to let the data arrive.
+ *
+ * @template T - The value the mocked call resolves with.
+ */
+export interface PendingGate<T> {
+  /** The promise to return from the mocked call. */
+  readonly promise: Promise<T>;
+  /** Whether `release` or `reject` has been called. */
+  readonly settled: boolean;
+  /**
+   * Resolves the promise. Calls after the gate has settled are ignored.
+   *
+   * @param value - The value the mocked call resolves with.
+   */
+  release(value: T): void;
+  /**
+   * Rejects the promise. Calls after the gate has settled are ignored.
+   *
+   * @param error - The reason the mocked call rejects with.
+   */
+  reject(error: unknown): void;
+}
+
+/**
+ * Creates a gate whose promise stays pending until the test settles it.
+ *
+ * @template T - The value the mocked call resolves with.
+ * @returns The gate, unsettled.
+ */
+export function createPendingGate<T>(): PendingGate<T> {
+  let resolvePromise: (value: T) => void = () => undefined;
+  let rejectPromise: (error: unknown) => void = () => undefined;
+  let settled = false;
+  const promise = new Promise<T>((resolve, reject) => {
+    resolvePromise = resolve;
+    rejectPromise = reject;
+  });
+  return {
+    promise,
+    get settled() {
+      return settled;
+    },
+    release(value: T) {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      resolvePromise(value);
+    },
+    reject(error: unknown) {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      rejectPromise(error);
+    },
+  };
+}
+
 /** Options for the pending-placeholder helpers. */
 export interface PlaceholderWhilePendingOptions {
   /**
@@ -57,6 +120,12 @@ export interface PlaceholderWhilePendingOptions {
   readonly showDelayMs?: number;
   /** Options passed through to Testing Library's `render`. */
   readonly renderOptions?: PendingRenderOptions;
+  /**
+   * The gate, or gates, holding the component's mocked API calls pending.
+   * When given, the helpers leave the global `fetch` alone and fail if any
+   * gate has already settled.
+   */
+  readonly pending?: PendingGate<unknown> | readonly PendingGate<unknown>[];
 }
 
 /** One element showing empty-value text while data was pending. */
@@ -71,7 +140,10 @@ export interface PlaceholderMatch {
 export interface PlaceholderReport {
   /** The elements that showed empty-value text, in document order. */
   readonly matches: readonly PlaceholderMatch[];
-  /** The render result, with every `fetch` it started still pending. */
+  /**
+   * The render result, with every `fetch` it started, or every gate it was
+   * given, still pending.
+   */
   readonly result: RenderResult;
 }
 
@@ -190,6 +262,47 @@ function pendingFetch(
 }
 
 /**
+ * Replaces the global `fetch` with one that never settles.
+ *
+ * @returns A function that restores the original `fetch`.
+ */
+function holdFetchPending(): () => void {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
+  Object.defineProperty(globalThis, 'fetch', {
+    configurable: true,
+    writable: true,
+    value: pendingFetch,
+  });
+  return () => {
+    if (original) {
+      Object.defineProperty(globalThis, 'fetch', original);
+    } else {
+      Reflect.deleteProperty(globalThis, 'fetch');
+    }
+  };
+}
+
+/**
+ * Checks that the gates a test passed are all still pending, so the check
+ * runs against a loading state.
+ *
+ * @param pending - The gate or gates from the options.
+ * @throws Error when a gate has already settled.
+ */
+function assertGatesPending(
+  pending: PendingGate<unknown> | readonly PendingGate<unknown>[]
+): void {
+  const gates: readonly PendingGate<unknown>[] = Array.isArray(pending)
+    ? pending
+    : [pending];
+  if (gates.some((gate) => gate.settled)) {
+    throw new Error(
+      'A pending gate was already settled before the check; create a fresh gate with createPendingGate for each check.'
+    );
+  }
+}
+
+/**
  * Waits past the show delay inside `act`, advancing Vitest's fake timers when
  * the test has them installed and waiting in real time otherwise.
  *
@@ -212,22 +325,22 @@ async function waitPastShowDelay(delayMs: number): Promise<void> {
  * delay and reports the empty-value text it shows, logging each match with
  * `console.warn` instead of failing. Use it to sweep a page before making the
  * check a gate. The global `fetch` is restored before it returns; the requests
- * the component started stay pending.
+ * the component started stay pending. With the `pending` option it leaves
+ * `fetch` alone and relies on the given gates to hold the data pending.
  *
  * @param ui - The component to render.
- * @param options - The patterns, show delay and render options.
+ * @param options - The patterns, show delay, render options and gates.
  * @returns The matches and the render result.
+ * @throws Error when a gate in `pending` has already settled.
  */
 export async function reportPlaceholderWhilePending(
   ui: PendingUi,
   options: PlaceholderWhilePendingOptions = {}
 ): Promise<PlaceholderReport> {
-  const original = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
-  Object.defineProperty(globalThis, 'fetch', {
-    configurable: true,
-    writable: true,
-    value: pendingFetch,
-  });
+  if (options.pending) {
+    assertGatesPending(options.pending);
+  }
+  const restore = options.pending ? () => undefined : holdFetchPending();
   try {
     const result = options.renderOptions
       ? render(ui, options.renderOptions)
@@ -241,11 +354,7 @@ export async function reportPlaceholderWhilePending(
     }
     return { matches, result };
   } finally {
-    if (original) {
-      Object.defineProperty(globalThis, 'fetch', original);
-    } else {
-      Reflect.deleteProperty(globalThis, 'fetch');
-    }
+    restore();
   }
 }
 
@@ -254,12 +363,16 @@ export async function reportPlaceholderWhilePending(
  * delay and fails if it shows empty-value text such as "No project",
  * "Unknown", "None", "N/A" or a cell holding only a dash. A component should
  * show a loading state until its data arrives, and only then say the data is
- * empty. The global `fetch` is restored before it returns.
+ * empty. The global `fetch` is restored before it returns. With the `pending`
+ * option it leaves `fetch` alone and relies on the given gates instead, for
+ * components whose API modules are mocked with `vi.mock`.
  *
  * @param ui - The component to render.
- * @param options - The patterns, show delay and render options.
- * @returns The render result, with every `fetch` it started still pending.
- * @throws Error listing the empty-value text when any is shown.
+ * @param options - The patterns, show delay, render options and gates.
+ * @returns The render result, with every `fetch` it started, or every gate it
+ *   was given, still pending.
+ * @throws Error listing the empty-value text when any is shown, or when a
+ *   gate in `pending` has already settled.
  */
 export async function expectNoPlaceholderWhilePending(
   ui: PendingUi,
