@@ -72,6 +72,15 @@ export {
   type Unsubscribe,
 } from './refetch-registry.js';
 export {
+  PageLimitError,
+  readAllPages,
+  type CursorPage,
+  type FullFetchReason,
+  type PageFetchContext,
+  type PageFetcher,
+  type ReadAllPagesOptions,
+} from './pages.js';
+export {
   joinUrl,
   serializeQuery,
   type QueryParams,
