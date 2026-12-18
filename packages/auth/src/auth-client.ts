@@ -1950,7 +1950,9 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
   /**
    * Spends a reset link and sets a new password. Every session for the account
    * is revoked, this browser's included, so the client drops its own token and
-   * the user signs in again. Three refusals, because the remedies differ:
+   * the user signs in again. When this client held a session, the reset ends it
+   * like a logout does, `onSessionEnded` included, so the product clears what it
+   * cached for that session. Three refusals, because the remedies differ:
    * `invalid-link`, `password-rejected` and `rate-limited`. `familyIds` is an
    * exact-revocation seam almost no caller has.
    *
@@ -1968,6 +1970,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     if (input.familyIds !== undefined) {
       body['family_ids'] = input.familyIds;
     }
+    const heldSession = this.getAccessToken() !== null;
     try {
       await this.client.post(this.paths.passwordResetConfirm, body, {
         retries: 0,
@@ -1977,7 +1980,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
           message: 'The password was reset and every session was ended.',
           reason: 'logged-out',
         }),
-        { notify: false, recordError: false }
+        { notify: heldSession, recordError: false }
       );
       return { ok: true };
     } catch (error) {

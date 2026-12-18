@@ -1,7 +1,11 @@
 import { ApiError } from '@webbpulse/api-client';
 import { describe, expect, it, vi, type Mock } from 'vitest';
 
-import { createAuthClient, type AuthClient } from './auth-client.js';
+import {
+  createAuthClient,
+  receiveBootData,
+  type AuthClient,
+} from './auth-client.js';
 import {
   LINK_TOKEN_PARAM,
   RESET_PASSWORD_PATH,
@@ -9,6 +13,7 @@ import {
   readLinkToken,
   retryAfterSeconds,
 } from './email-flows.js';
+import { AuthSessionEndedError } from './errors.js';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -523,8 +528,72 @@ describe('confirmPasswordReset', () => {
 
     expect(auth.getAccessToken()).toBeNull();
     expect(auth.getState().status).toBe('anonymous');
-    expect(onSessionEnded).not.toHaveBeenCalled();
+    expect(onSessionEnded).toHaveBeenCalledTimes(1);
+    expect(onSessionEnded.mock.calls[0]?.[0]).toBeInstanceOf(
+      AuthSessionEndedError
+    );
     expect(auth.getState().sessionEnded?.reason).toBe('logged-out');
+  });
+
+  it('fires no onSessionEnded when the reset is confirmed signed out', async () => {
+    const onSessionEnded = vi.fn();
+    const auth = createAuthClient({
+      baseUrl: 'https://api.example.test',
+      disableProactiveRefresh: true,
+      clientOptions: {
+        fetch: routedFetch({
+          '/api/auth/reset/confirm': () => jsonResponse({ reset: true }),
+        }),
+        retries: 0,
+      },
+      onSessionEnded,
+    });
+
+    await auth.confirmPasswordReset({
+      token: 'tok',
+      newPassword: 'p'.repeat(16),
+    });
+
+    expect(onSessionEnded).not.toHaveBeenCalled();
+    expect(auth.getState().status).toBe('anonymous');
+  });
+
+  it('lets the product clear boot-seeded caches when a signed-in reset ends the session', async () => {
+    const seeded = new Map<string, unknown>();
+    const auth = createAuthClient({
+      baseUrl: 'https://api.example.test',
+      disableProactiveRefresh: true,
+      clientOptions: {
+        fetch: routedFetch({
+          '/api/auth/refresh': () =>
+            jsonResponse({
+              access_token: 'a1',
+              expires_in: 600,
+              boot: { workspaces: ['w1'] },
+            }),
+          '/api/auth/reset/confirm': () => jsonResponse({ reset: true }),
+        }),
+        retries: 0,
+      },
+      bootData: receiveBootData({
+        parse: (value) => value,
+        onBoot: (boot) => {
+          seeded.set('boot', boot);
+        },
+      }),
+      onSessionEnded: () => {
+        seeded.clear();
+      },
+    });
+    await auth.initialize();
+    expect(seeded.get('boot')).toEqual({ workspaces: ['w1'] });
+
+    await auth.confirmPasswordReset({
+      token: 'tok',
+      newPassword: 'p'.repeat(16),
+    });
+
+    expect(seeded.size).toBe(0);
   });
 
   it('returns invalid-link for a spent link', async () => {
