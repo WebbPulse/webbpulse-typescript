@@ -113,16 +113,31 @@ createBrowserRouter([
 ```
 
 `RouteErrorBoundary` keys `ErrorBoundary` to the pathname, so navigating away
-recovers. `RouteErrorElement` is a data router's `errorElement`: it reads
-`useRouteError()`, tells a 404 response (`not-found`) from any other response
+recovers; pass `resetKey` to key it to something else. `RouteErrorElement`
+is a data router's `errorElement`: it reads `useRouteError()`, tells a 404 response (`not-found`) from any other response
 (`response`), a failed chunk (`chunk`) and anything else (`error`), and joins
 one chunk reload. Retrying reloads for a chunk and revalidates otherwise.
 
-Neither ever shows the thrown error's text. The default `RouteErrorFallback`
+The default `RouteErrorFallback` never shows the thrown error's text: it
 draws its heading, sentence and button label from `copy`, merged over
 `DEFAULT_ROUTE_ERROR_COPY`, with optional `classNames`. Pass `fallback` to
-draw your own; it gets `{ kind, status, reloading, retry }` and no error
-object. `summarizeRouteError(error)` gives the same summary anywhere else.
+draw your own; it gets `{ error, kind, status, reloading, retry }`. Pass
+`reloadingFallback`, an element or a function returning one, to draw the
+screen shown while a chunk reload is on its way; when chunk recovery declines
+to reload, `fallback` shows instead. With both passed, nothing this package
+draws or says reaches the page. `summarizeRouteError(error)` gives the same
+summary anywhere else.
+
+```tsx
+<RouteErrorBoundary
+  fallback={({ error, retry }) => (
+    <RouteErrorState error={error} retry={retry} />
+  )}
+  reloadingFallback={<BootSplash />}
+>
+  <Outlet />
+</RouteErrorBoundary>
+```
 
 ## Theme
 
