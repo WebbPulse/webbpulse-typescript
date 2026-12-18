@@ -479,6 +479,26 @@ describe('useInfiniteList', () => {
     expect(observer.disconnected).toBe(true);
   });
 
+  it('reads every page once the sentinel is set when IntersectionObserver is missing', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    const fetchPage = pagesOf([['a'], ['b'], ['c']]);
+    const { result } = renderHook(() =>
+      useInfiniteList({ fetchPage, queryKey: 'infinite-no-observer' })
+    );
+    await waitFor(() => {
+      expect(result.current.items).toEqual(['a']);
+    });
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+    act(() => {
+      result.current.sentinelRef(document.createElement('div'));
+    });
+    await waitFor(() => {
+      expect(result.current.items).toEqual(['a', 'b', 'c']);
+    });
+    expect(result.current.hasMore).toBe(false);
+    expect(fetchPage).toHaveBeenCalledTimes(3);
+  });
+
   it('requires getKey whenever refetchInterval is set', () => {
     const fetchPage = pagesOf([['a']]);
     expectTypeOf({

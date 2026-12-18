@@ -2863,6 +2863,12 @@ export {
   type InfinitePageFetcher,
 } from './infinite-list.js';
 export {
+  DEFAULT_LIST_END_ROOT_MARGIN,
+  useListEndTrigger,
+  type ListEndTriggerOptions,
+  type ListEndTriggerResult,
+} from './list-end-trigger.js';
+export {
   invalidateQueries,
   serializeQueryKey,
   subscribeToRefetch,
