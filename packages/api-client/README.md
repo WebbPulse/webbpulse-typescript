@@ -671,6 +671,26 @@ Ticks pause while the document is hidden and resume when it is visible again. A
 tick in flight is aborted when the key changes, the list reloads or the hook
 unmounts, and a failed tick leaves the list as it was.
 
+The rows a list reads live in the shared polled query cache under its
+`queryKey`, as a `PagedListSnapshot` of the rows, the next cursor and the page
+count. A list mounted again on the key, such as after navigating away and back,
+draws them at once with `isLoading` false and no request in the way, and
+`fetchNext` carries on from the cached cursor. Once the snapshot is older than
+`staleTimeMs` (the `refetchInterval`, or `DEFAULT_POLL_INTERVAL_MS` without
+one), a list that does not poll re-reads the pages it holds in the background
+and swaps them in together; a failed re-read keeps the rows and sets `error`.
+`refetch()` and `invalidateQueries` on the key still start over from page one.
+The entry is kept while a list is mounted on it and evicted `cacheTimeMs` after
+the last one unmounts, and `persistPolledQueryCache` stores it like any query.
+Give a list its own key, never one a `usePolledQuery` also reads. Pass `auth`
+to wait for a token before the first read.
+
+`prefetchPagedList({ queryKey, fetchPage })` warms page one, for example on
+hover, so the list mounted afterwards draws without waiting. It skips the read
+while the key is fresh and never rejects. `isPolledQueryStale(key, staleTimeMs)`
+and `retainPolledQuery(key, cacheTimeMs)` are the cache primitives the lists
+use, for other caches built on the same store.
+
 Reading every page is an explicit opt-in. `useAllPages` drains the list one
 page after another and returns `items` only once the last page has arrived, so
 it costs a request per page before anything draws. It requires a `reason` from
@@ -696,6 +716,11 @@ const { items, isLoading, error } = useAllPages({
 
 A new reason is a change to this package, reviewed like any other, rather than
 a string a call site can invent.
+
+A drained list is cached the same way, and a remount returns it at once. A
+cached snapshot that stops short of the last page, such as a prefetched page
+one, is not drawn: the drain reads every page first. A stale drained list is
+re-drained in the background and swapped in only once the last page lands.
 
 `useAllPages` takes the same `refetchInterval` and `getKey` as `usePagedList`,
 with `getKey` required whenever the interval is set. A tick re-reads page one
@@ -1082,17 +1107,19 @@ and `QUERY_CACHE_DATABASE_NAME` with the types `PersistedQuery`,
 `LoadStateIdlePending`, `LoadStateLoading`, `LoadStateError`,
 `LoadStateEmpty`, `LoadStateReady`, `LoadStateOptions`, `LoadStateInput`,
 `LoadSource`, `QueryLoadSource`, `PolledLoadSource` and `PagedLoadSource`, the paged list hooks `usePagedList` and
-`useAllPages`, the infinite list `useInfiniteList` with `Count`,
+`useAllPages` with `prefetchPagedList`, the infinite list `useInfiniteList` with `Count`,
 `DEFAULT_INFINITE_ROOT_MARGIN`, `DEFAULT_INFINITE_RANGE_THRESHOLD` and the
 types `InfiniteListOptions`, `InfiniteListBaseOptions`, `InfiniteListResult`,
 `InfinitePageFetcher` and `CountProps`, the paged list types `CursorPage`, `PageFetcher`, `PageFetchContext`,
 `PagedListOptions`, `PagedListBaseOptions`, `PagedListPollingOptions`,
-`PagedListStaticOptions`, `PagedListResult`, `AllPagesOptions`, `AllPagesReasonOptions`, `AllPagesResult` and
+`PagedListStaticOptions`, `PagedListResult`, `PagedListSnapshot`,
+`PrefetchPagedListOptions`, `AllPagesOptions`, `AllPagesReasonOptions`, `AllPagesResult` and
 `FullFetchReason`, the constants `DEFAULT_POLL_INTERVAL_MS`,
 `DEFAULT_MAX_BACKOFF_MS`, `DEFAULT_ATTEMPT_TIMEOUT_MS`, `DEFAULT_IDLE_AFTER_MS`,
 `DEFAULT_MAX_IDLE_INTERVAL_MS`, `DEFAULT_IDLE_BACKOFF_MULTIPLIER`,
 `DEFAULT_CACHE_TIME_MS` and `IF_NONE_MATCH_HEADER`, the cache controls
-`clearPolledQueryCache` and `prefetchPolledQuery`, the persister
+`clearPolledQueryCache`, `prefetchPolledQuery`, `isPolledQueryStale` and
+`retainPolledQuery`, the persister
 `persistPolledQueryCache`, `clearPersistedPolledQueries`,
 `clearAllPersistedPolledQueries` and `listPersistedNamespaces` with the
 `DEFAULT_PERSIST_*` constants, `useOnline`, the errors `PolledQueryTimeoutError` and

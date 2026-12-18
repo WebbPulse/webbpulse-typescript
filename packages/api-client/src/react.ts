@@ -1089,6 +1089,48 @@ export function getPolledQueryData(
   }
 }
 
+/**
+ * Whether the shared {@link usePolledQuery} cache needs a read for `key`: it
+ * holds no data, its data is older than `staleTimeMs`, or the key was
+ * invalidated or restored from persistence since it was last read.
+ *
+ * @param key - The query key to check.
+ * @param staleTimeMs - How long data stays fresh.
+ * @returns True when the key holds nothing fresh.
+ */
+export function isPolledQueryStale(
+  key: QueryKey,
+  staleTimeMs: number
+): boolean {
+  const entry = cache.get(serializeQueryKey(key));
+  return entry === undefined || !isFresh(entry, staleTimeMs, Date.now());
+}
+
+/**
+ * Keeps the shared {@link usePolledQuery} cache entry for `key` alive until the
+ * returned release is called, the way a mounted query on the key does,
+ * without reading or listening. Once released and unheld, the entry is
+ * evicted after `cacheTimeMs`.
+ *
+ * @param key - The query key to hold.
+ * @param cacheTimeMs - How long the entry survives once nothing holds it.
+ *   Defaults to {@link DEFAULT_CACHE_TIME_MS}.
+ * @returns Releases the hold; calling it again does nothing.
+ */
+export function retainPolledQuery(
+  key: QueryKey,
+  cacheTimeMs: number = DEFAULT_CACHE_TIME_MS
+): () => void {
+  const entry = acquireEntry(serializeQueryKey(key));
+  let held = true;
+  return () => {
+    if (held) {
+      held = false;
+      releaseEntry(entry, cacheTimeMs);
+    }
+  };
+}
+
 /** How old a persisted entry may be before it is dropped, when `maxAgeMs` is not given. */
 export const DEFAULT_PERSIST_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -2790,6 +2832,7 @@ export {
   type QueryLoadSource,
 } from './load-state.js';
 export {
+  prefetchPagedList,
   useAllPages,
   usePagedList,
   type AllPagesOptions,
@@ -2801,9 +2844,11 @@ export {
   type PagedListOptions,
   type PagedListPollingOptions,
   type PagedListResult,
+  type PagedListSnapshot,
   type PagedListStaticOptions,
   type PageFetchContext,
   type PageFetcher,
+  type PrefetchPagedListOptions,
 } from './paged-list.js';
 export {
   Count,

@@ -6,10 +6,25 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import type { AuthTokenProvider } from './client.js';
 import {
+  appendPage,
+  collectPages,
+  nextCursorOf,
+  type FullFetchReason,
+  type PageFetcher,
+} from './pages.js';
+import {
+  DEFAULT_CACHE_TIME_MS,
+  DEFAULT_POLL_INTERVAL_MS,
+  getPolledQueryData,
+  isPolledQueryStale,
+  prefetchPolledQuery,
+  retainPolledQuery,
   setPolledQueryData,
   usePolledQuery,
   type PolledQueryContext,
+  type PrefetchPolledQueryOptions,
   type TypedPolledQueryOptions,
 } from './react.js';
 import {
@@ -18,35 +33,12 @@ import {
   type QueryKey,
 } from './refetch-registry.js';
 
-/** What a page fetcher receives alongside the cursor. */
-export interface PageFetchContext {
-  /**
-   * Aborts when the list is superseded by a key change, a refetch or unmount.
-   * Pass it straight to the client.
-   */
-  signal: AbortSignal;
-}
-
-/**
- * One page of a cursor paged list. Map the backend's body into it, for
- * example `{ items: body.issues, nextCursor: body.next_cursor }`. A null,
- * undefined or empty `nextCursor` means this was the last page.
- */
-export interface CursorPage<T> {
-  /** The rows on this page, in order. */
-  items: readonly T[];
-  /** The cursor that reads the page after this one, or nothing at the end. */
-  nextCursor: string | null | undefined;
-}
-
-/**
- * Reads one page. `cursor` is undefined for page one and the previous page's
- * `nextCursor` after that.
- */
-export type PageFetcher<T> = (
-  cursor: string | undefined,
-  context: PageFetchContext
-) => Promise<CursorPage<T>>;
+export type {
+  CursorPage,
+  FullFetchReason,
+  PageFetchContext,
+  PageFetcher,
+} from './pages.js';
 
 /** Options shared by {@link usePagedList} and {@link useAllPages}. */
 export interface PagedListBaseOptions<T> {
@@ -58,10 +50,63 @@ export interface PagedListBaseOptions<T> {
    * invalidating it with `invalidateQueries` or `useMutationWithRefetch`
    * reloads from page one. Compared by its serialisation, so an inline array
    * does not restart anything.
+   *
+   * The rows read are also kept under this key in the shared
+   * {@link usePolledQuery} cache, as a {@link PagedListSnapshot}, so a list
+   * mounted again on the key draws them at once, {@link prefetchPagedList}
+   * can warm it, and `persistPolledQueryCache` stores it when the key matches
+   * one of its prefixes. Give a paged list a key of its own: a
+   * `usePolledQuery` on the same key would read the snapshot as its data.
    */
   queryKey: QueryKey;
   /** When false, nothing is read and the list holds no items. Defaults to true. */
   enabled?: boolean;
+  /**
+   * Milliseconds the rows held in the shared cache stay fresh. A list mounted
+   * on a key the cache holds draws those rows without waiting; when they are
+   * older than this, or the key was invalidated or restored from persistence,
+   * a list without `refetchInterval` reads the same pages again in the
+   * background and swaps them in once all have landed, while a list with one
+   * leaves it to its page one tick. Defaults to `refetchInterval` when set,
+   * and otherwise to {@link DEFAULT_POLL_INTERVAL_MS}.
+   */
+  staleTimeMs?: number;
+  /**
+   * Milliseconds the shared cache keeps the rows once no mounted list holds
+   * the key. Defaults to {@link DEFAULT_CACHE_TIME_MS}.
+   */
+  cacheTimeMs?: number;
+  /**
+   * The auth provider the client was built with. When it exposes
+   * `waitForToken`, the first read waits on it, so a list mounted during boot
+   * reads with the restored session rather than going out anonymous.
+   */
+  auth?: Pick<AuthTokenProvider, 'waitForToken'>;
+}
+
+/**
+ * What the shared {@link usePolledQuery} cache holds under a paged list's key:
+ * the rows read, the cursor of the next page and how many pages were read.
+ * Plain JSON, so `persistPolledQueryCache` can store it. Write one with
+ * `setPolledQueryData` to apply a mutation to a list that is not mounted.
+ */
+export interface PagedListSnapshot<T> {
+  /** Every row read, page one first. */
+  items: readonly T[];
+  /** The cursor of the page after the last one read, or null at the end. */
+  nextCursor: string | null;
+  /** How many pages the rows came from. At least 1. */
+  pageCount: number;
+}
+
+/** Options for {@link prefetchPagedList}. */
+export interface PrefetchPagedListOptions<
+  T,
+> extends PrefetchPolledQueryOptions {
+  /** The list's key, exactly as the hook that will draw it names it. */
+  queryKey: QueryKey;
+  /** Reads one page; only page one is read. */
+  fetchPage: PageFetcher<T>;
 }
 
 /**
@@ -132,20 +177,6 @@ export interface PagedListResult<T> {
   refetch: () => void;
 }
 
-/**
- * Why a caller needs every page rather than the first. A string literal union
- * on purpose: adding a reason is a reviewed change to this package, not a
- * free-text escape hatch at the call site.
- *
- * - `export`: writing the whole set to a file or the clipboard.
- * - `bulk-edit`: applying one change to every matching row.
- * - `client-side-aggregate`: a count, sum or chart the backend cannot compute.
- * - `completeness-critical`: a view that is wrong, not merely short, when
- *   rows are missing, such as a picker that must offer every option.
- */
-export type FullFetchReason =
-  'export' | 'bulk-edit' | 'client-side-aggregate' | 'completeness-critical';
-
 /** The option only {@link useAllPages} takes. */
 export interface AllPagesReasonOptions {
   /** Why this call site must read every page. Required. */
@@ -189,13 +220,76 @@ interface PagedState<T> {
 }
 
 /**
- * The state a key starts in, before its first page is read.
+ * Whether a cached value is a {@link PagedListSnapshot}. The rows themselves
+ * are trusted to be the list's, as a typed `usePolledQuery` trusts its key.
+ *
+ * @param value - The value the cache holds.
+ * @returns True when it has the snapshot's shape.
+ */
+function isSnapshot<T>(value: unknown): value is PagedListSnapshot<T> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'items' in value &&
+    Array.isArray(value.items) &&
+    'nextCursor' in value &&
+    (value.nextCursor === null || typeof value.nextCursor === 'string') &&
+    'pageCount' in value &&
+    typeof value.pageCount === 'number' &&
+    Number.isInteger(value.pageCount) &&
+    value.pageCount > 0
+  );
+}
+
+/**
+ * The snapshot the shared cache holds for a list, if it can draw from it. A
+ * drain only draws a snapshot that reaches the end of the list.
+ *
+ * @param key - The serialised query key.
+ * @param drainAll - Whether the list reads every page.
+ * @returns The snapshot, or undefined when there is none to draw.
+ */
+function readSnapshot<T>(
+  key: string,
+  drainAll: boolean
+): PagedListSnapshot<T> | undefined {
+  const value = getPolledQueryData(key);
+  if (!isSnapshot<T>(value)) {
+    return undefined;
+  }
+  if (drainAll && value.nextCursor !== null && value.nextCursor !== '') {
+    return undefined;
+  }
+  return value;
+}
+
+/**
+ * The state a key starts in: drawn from a cached snapshot when there is one,
+ * and otherwise before its first page is read.
  *
  * @param key - The serialised query key.
  * @param enabled - Whether the list reads at all.
+ * @param snapshot - The cached rows to start from, if any.
  * @returns The starting state.
  */
-function initialState<T>(key: string, enabled: boolean): PagedState<T> {
+function initialState<T>(
+  key: string,
+  enabled: boolean,
+  snapshot?: PagedListSnapshot<T>
+): PagedState<T> {
+  if (enabled && snapshot !== undefined) {
+    return {
+      key,
+      status: 'idle',
+      items: snapshot.items,
+      cursor:
+        snapshot.nextCursor === ''
+          ? undefined
+          : (snapshot.nextCursor ?? undefined),
+      error: null,
+      pageCount: snapshot.pageCount,
+    };
+  }
   return {
     key,
     status: enabled ? 'loading' : 'disabled',
@@ -204,26 +298,6 @@ function initialState<T>(key: string, enabled: boolean): PagedState<T> {
     error: null,
     pageCount: 0,
   };
-}
-
-/**
- * The cursor to read next, or undefined when the list has ended. A page that
- * hands back the cursor it was read with also ends the list, so a backend that
- * repeats itself cannot spin the drain forever.
- *
- * @param page - The page just read.
- * @param usedCursor - The cursor that page was read with.
- * @returns The next cursor, or undefined at the end.
- */
-function nextCursorOf<T>(
-  page: CursorPage<T>,
-  usedCursor: string | undefined
-): string | undefined {
-  const next = page.nextCursor;
-  if (typeof next !== 'string' || next === '' || next === usedCursor) {
-    return undefined;
-  }
-  return next;
 }
 
 /** The page one rows a refetch tick read, tagged with the key it was read for. */
@@ -244,46 +318,6 @@ const HEAD_KEY_PREFIX = '@webbpulse/api-client:paged-list-head';
  */
 function headKeyOf(key: string): QueryKey {
   return [HEAD_KEY_PREFIX, key];
-}
-
-/**
- * Appends a later page to the rows held. With a `getKey`, a row the page
- * repeats replaces the one held in place rather than appearing twice.
- *
- * @param held - The rows read so far.
- * @param page - The rows of the page just read.
- * @param getKey - The row identity, or undefined to append as is.
- * @returns The combined rows.
- */
-function appendPage<T>(
-  held: readonly T[],
-  page: readonly T[],
-  getKey: ((item: T) => string) | undefined
-): readonly T[] {
-  if (getKey === undefined) {
-    return [...held, ...page];
-  }
-  const incoming = new Map<string, T>();
-  for (const item of page) {
-    incoming.set(getKey(item), item);
-  }
-  const replaced = new Set<string>();
-  const kept = held.map((item) => {
-    const key = getKey(item);
-    const update = incoming.get(key);
-    if (update === undefined) {
-      return item;
-    }
-    replaced.add(key);
-    return update;
-  });
-  const appended: T[] = [];
-  for (const [key, item] of incoming) {
-    if (!replaced.has(key)) {
-      appended.push(item);
-    }
-  }
-  return [...kept, ...appended];
 }
 
 /**
@@ -330,63 +364,76 @@ function mergeHead<T>(
 }
 
 /**
- * A cursor paged list that draws page one as soon as it resolves and reads
- * each later page only when `fetchNext` is called. Page two is never requested
- * on its own: wire `fetchNext` to a "Load more" button or a scroll sentinel.
+ * The shared body of {@link usePagedList} and {@link useAllPages}.
  *
- * With `refetchInterval`, page one is read again on that interval through
- * {@link usePolledQuery}, which pauses while the document is hidden, and the
- * fresh rows are merged in by `getKey` without touching later pages, the
- * cursor or `hasMore`. A tick never reads past page one, and one in flight is
- * aborted when the key changes, the list reloads or the hook unmounts.
- *
- * @param options - The page fetcher, the list's key, whether it is enabled,
- *   and the optional page one refetch interval with its row key.
- * @example
- * ```ts
- * const { items, hasMore, fetchNext } = usePagedList({
- *   queryKey: ['issues', teamId],
- *   fetchPage: async (cursor, { signal }) => {
- *     const { data } = await client.get<IssuePage>('/issues/', {
- *       query: { team_id: teamId, cursor },
- *       signal,
- *     });
- *     return { items: data.issues, nextCursor: data.next_cursor };
- *   },
- * });
- * ```
- * @returns The rows read so far and the controls to read more.
+ * @param options - The list's options.
+ * @param drainAll - Whether the caller reads every page, which decides how
+ *   much a background revalidation reads and which snapshots it can draw.
+ * @returns The list's state and controls.
  */
-export function usePagedList<T>(
-  options: PagedListOptions<T>
+function usePagedListState<T>(
+  options: PagedListOptions<T>,
+  drainAll: boolean
 ): PagedListResult<T> {
-  const { fetchPage, queryKey, enabled = true, getKey } = options;
+  const { fetchPage, queryKey, enabled = true, getKey, auth } = options;
   const refetchInterval =
     options.refetchInterval !== undefined && options.refetchInterval > 0
       ? options.refetchInterval
       : undefined;
+  const staleTimeMs =
+    options.staleTimeMs ?? refetchInterval ?? DEFAULT_POLL_INTERVAL_MS;
+  const cacheTimeMs = options.cacheTimeMs ?? DEFAULT_CACHE_TIME_MS;
   const serializedKey = serializeQueryKey(queryKey);
 
   const fetchPageRef = useRef(fetchPage);
   fetchPageRef.current = fetchPage;
   const getKeyRef = useRef(getKey);
   getKeyRef.current = getKey;
+  const authRef = useRef(auth);
+  authRef.current = auth;
+  const staleTimeRef = useRef(staleTimeMs);
+  staleTimeRef.current = staleTimeMs;
   const pollingRef = useRef(refetchInterval !== undefined);
   pollingRef.current = refetchInterval !== undefined;
   const appliedHead = useRef<HeadSnapshot<T> | null>(null);
+  const waited = useRef(false);
+  const written = useRef<readonly T[] | null>(null);
 
   const [stored, setStored] = useState<PagedState<T>>(() =>
-    initialState(serializedKey, enabled)
+    initialState(
+      serializedKey,
+      enabled,
+      readSnapshot<T>(serializedKey, drainAll)
+    )
   );
   const state =
     stored.key === serializedKey && (stored.status === 'disabled') === !enabled
       ? stored
-      : initialState<T>(serializedKey, enabled);
+      : initialState<T>(
+          serializedKey,
+          enabled,
+          readSnapshot<T>(serializedKey, drainAll)
+        );
   const stateRef = useRef(state);
   stateRef.current = state;
 
+  useEffect(
+    () => retainPolledQuery(serializedKey, cacheTimeMs),
+    [serializedKey, cacheTimeMs]
+  );
+
   const controller = useRef<AbortController | undefined>(undefined);
   const [reloads, setReloads] = useState(0);
+  const reloadsSeen = useRef(reloads);
+
+  const waitForAuth = useCallback((): Promise<unknown> | undefined => {
+    const provider = authRef.current;
+    if (waited.current || provider?.waitForToken === undefined) {
+      return undefined;
+    }
+    waited.current = true;
+    return provider.waitForToken();
+  }, []);
 
   const read = useCallback(
     async (key: string, cursor: string | undefined): Promise<void> => {
@@ -394,6 +441,11 @@ export function usePagedList<T>(
       const own = new AbortController();
       controller.current = own;
       try {
+        const authWait = waitForAuth();
+        if (authWait !== undefined) {
+          await authWait;
+          own.signal.throwIfAborted();
+        }
         const page = await fetchPageRef.current(cursor, {
           signal: own.signal,
         });
@@ -412,7 +464,7 @@ export function usePagedList<T>(
             key,
             status: 'idle',
             items: appendPage(base.items ?? [], page.items, getKeyRef.current),
-            cursor: nextCursorOf(page, cursor),
+            cursor: nextCursorOf(page, new Set([cursor])),
             error: null,
             pageCount: base.pageCount + 1,
           };
@@ -432,7 +484,51 @@ export function usePagedList<T>(
         }
       }
     },
-    []
+    [waitForAuth]
+  );
+
+  const revalidate = useCallback(
+    async (key: string, maxPages: number): Promise<void> => {
+      controller.current?.abort();
+      const own = new AbortController();
+      controller.current = own;
+      try {
+        await waitForAuth();
+        const run = await collectPages(
+          fetchPageRef.current,
+          own.signal,
+          maxPages,
+          getKeyRef.current
+        );
+        if (own.signal.aborted) {
+          return;
+        }
+        setStored((previous) =>
+          previous.key === key
+            ? {
+                key,
+                status: 'idle',
+                items: run.items,
+                cursor: run.nextCursor,
+                error: null,
+                pageCount: run.pageCount,
+              }
+            : previous
+        );
+      } catch (thrown) {
+        if (own.signal.aborted) {
+          return;
+        }
+        setStored((previous) =>
+          previous.key === key ? { ...previous, error: thrown } : previous
+        );
+      } finally {
+        if (controller.current === own) {
+          controller.current = undefined;
+        }
+      }
+    },
+    [waitForAuth]
   );
 
   useEffect(() => {
@@ -440,13 +536,59 @@ export function usePagedList<T>(
       setStored(initialState<T>(serializedKey, false));
       return;
     }
-    setStored(initialState<T>(serializedKey, true));
-    void read(serializedKey, undefined);
+    const reloaded = reloadsSeen.current !== reloads;
+    reloadsSeen.current = reloads;
+    const snapshot = reloaded
+      ? undefined
+      : readSnapshot<T>(serializedKey, drainAll);
+    setStored(initialState<T>(serializedKey, true, snapshot));
+    if (snapshot === undefined) {
+      void read(serializedKey, undefined);
+    } else {
+      written.current = snapshot.items;
+      if (
+        !pollingRef.current &&
+        isPolledQueryStale(serializedKey, staleTimeRef.current)
+      ) {
+        void revalidate(
+          serializedKey,
+          drainAll ? Number.POSITIVE_INFINITY : snapshot.pageCount
+        );
+      }
+    }
     return () => {
       controller.current?.abort();
       controller.current = undefined;
     };
-  }, [enabled, serializedKey, reloads, read]);
+  }, [enabled, serializedKey, reloads, read, revalidate, drainAll]);
+
+  useEffect(() => {
+    if (
+      !enabled ||
+      state.status !== 'idle' ||
+      state.key !== serializedKey ||
+      state.items === null ||
+      state.items === written.current
+    ) {
+      return;
+    }
+    written.current = state.items;
+    const snapshot: PagedListSnapshot<T> = {
+      items: state.items,
+      nextCursor: state.cursor ?? null,
+      pageCount: state.pageCount,
+    };
+    setPolledQueryData(serializedKey, snapshot, { cacheTimeMs });
+  }, [
+    enabled,
+    serializedKey,
+    state.key,
+    state.status,
+    state.items,
+    state.cursor,
+    state.pageCount,
+    cacheTimeMs,
+  ]);
 
   const refetch = useCallback((): void => {
     setReloads((count) => count + 1);
@@ -489,6 +631,7 @@ export function usePagedList<T>(
           enabled: enabled && state.items !== null,
           intervalMs: refetchInterval,
           queryKey: headKeyOf(serializedKey),
+          ...(auth === undefined ? {} : { auth }),
         };
   const head = usePolledQuery(fetchHead, headOptions).data;
 
@@ -526,11 +669,59 @@ export function usePagedList<T>(
 }
 
 /**
+ * A cursor paged list that draws page one as soon as it resolves and reads
+ * each later page only when `fetchNext` is called. Page two is never requested
+ * on its own: wire `fetchNext` to a "Load more" button or a scroll sentinel.
+ *
+ * The rows read live in the shared {@link usePolledQuery} cache under
+ * `queryKey`, so a list mounted again on the key draws them at once, with
+ * `isLoading` false and no request in the way, and re-reads them in the
+ * background once they are older than `staleTimeMs`. {@link prefetchPagedList}
+ * warms the key, and `persistPolledQueryCache` stores it like any query.
+ *
+ * With `refetchInterval`, page one is read again on that interval through
+ * {@link usePolledQuery}, which pauses while the document is hidden, and the
+ * fresh rows are merged in by `getKey` without touching later pages, the
+ * cursor or `hasMore`. A tick never reads past page one, and one in flight is
+ * aborted when the key changes, the list reloads or the hook unmounts.
+ *
+ * @param options - The page fetcher, the list's key, whether it is enabled,
+ *   the cache's freshness and lifetime, the auth provider, and the optional
+ *   page one refetch interval with its row key.
+ * @example
+ * ```ts
+ * const { items, hasMore, fetchNext } = usePagedList({
+ *   queryKey: ['issues', teamId],
+ *   fetchPage: async (cursor, { signal }) => {
+ *     const { data } = await client.get<IssuePage>('/issues/', {
+ *       query: { team_id: teamId, cursor },
+ *       signal,
+ *     });
+ *     return { items: data.issues, nextCursor: data.next_cursor };
+ *   },
+ * });
+ * ```
+ * @returns The rows read so far and the controls to read more.
+ */
+export function usePagedList<T>(
+  options: PagedListOptions<T>
+): PagedListResult<T> {
+  return usePagedListState(options, false);
+}
+
+/**
  * Reads every page of a cursor paged list, one after another, and returns the
  * rows only once the last page has arrived. This is the one shared way to
  * drain a list, and it costs a request per page before anything draws, so it
  * demands a {@link FullFetchReason}. A list view should use
  * {@link usePagedList} instead.
+ *
+ * The drained rows live in the shared {@link usePolledQuery} cache under
+ * `queryKey`, so a drain mounted again on the key returns them at once and
+ * re-drains in the background once they are older than `staleTimeMs`,
+ * swapping the fresh rows in only when the last page has landed. A cached
+ * snapshot that stops short of the last page, such as a prefetched page one,
+ * is not drawn.
  *
  * With `refetchInterval`, page one is read again on that interval exactly as
  * {@link usePagedList} does it: the fresh rows are merged in by `getKey`, the
@@ -538,7 +729,8 @@ export function usePagedList<T>(
  * document is hidden. A tick never re-drains the later pages.
  *
  * @param options - The reason, the page fetcher, the list's key, whether it
- *   is enabled, and the optional page one refetch interval with its row key.
+ *   is enabled, the cache's freshness and lifetime, the auth provider, and the
+ *   optional page one refetch interval with its row key.
  * @example
  * ```ts
  * const { items } = useAllPages({
@@ -551,7 +743,7 @@ export function usePagedList<T>(
  */
 export function useAllPages<T>(options: AllPagesOptions<T>): AllPagesResult<T> {
   const { reason } = options;
-  const list = usePagedList(options);
+  const list = usePagedListState(options, true);
   const { items, hasMore, isLoading, isFetchingNext, error, pageCount } = list;
   const { fetchNext, refetch } = list;
 
@@ -574,5 +766,40 @@ export function useAllPages<T>(options: AllPagesOptions<T>): AllPagesResult<T> {
       reason,
     }),
     [complete, draining, items, error, pageCount, refetch, reason]
+  );
+}
+
+/**
+ * Warms the shared cache for a paged list, for example on hover or on intent
+ * to navigate, so a {@link usePagedList} mounted on the key afterwards draws
+ * page one at once. Reads page one only, skips the read when the key holds a
+ * snapshot fresher than `staleTimeMs`, and joins a read already in flight.
+ * Never rejects: a failed prefetch leaves the list to read for itself.
+ *
+ * @param options - The list's key and page fetcher, and the freshness,
+ *   timeout and lifetime of the warmed entry.
+ * @example
+ * ```ts
+ * onMouseEnter={() =>
+ *   void prefetchPagedList({ queryKey: ['issues', teamId], fetchPage: readIssuePage })
+ * }
+ * ```
+ * @returns A promise that settles once the read has.
+ */
+export function prefetchPagedList<T>(
+  options: PrefetchPagedListOptions<T>
+): Promise<void> {
+  const { queryKey, fetchPage, ...prefetchOptions } = options;
+  return prefetchPolledQuery<PagedListSnapshot<T>>(
+    queryKey,
+    async ({ signal }) => {
+      const page = await fetchPage(undefined, { signal });
+      return {
+        items: page.items,
+        nextCursor: nextCursorOf(page, new Set([undefined])) ?? null,
+        pageCount: 1,
+      };
+    },
+    prefetchOptions
   );
 }
