@@ -166,6 +166,39 @@ as a confirmed address. It rotates first, so a page that mounts on the new profi
 already holds a token the API accepts. With no session held it resolves to null
 without a request.
 
+## Boot data on the token response
+
+A product can read its own boot data, such as a workspace list, off the token
+response that settles the session instead of requesting it after sign-in:
+
+```ts
+const auth = createAuthClient<User>({
+  baseUrl,
+  parseUser: UserReadSchema,
+  bootData: receiveBootData({
+    parse: BootSchema,
+    onBoot: (boot) => queryClient.setQueryData(['workspaces'], boot.workspaces),
+    onError: (error) => reportError(error),
+  }),
+});
+```
+
+- **The startup refresh honours an embedded `user`.** When `parseUser` accepts
+  it, `loadUser` is not called, as on a login.
+- **Only the `boot` field reaches `onBoot`**, parsed by the required `parse`; the
+  token and the rest of the body never do.
+- **When it arrives:** on a response that settles the session, which is the
+  startup refresh, a login, an MFA completion, a sign-up and a handoff exchange.
+  Proactive and on-401 refreshes leave it alone.
+- **`onBoot` runs before `status` becomes `'authenticated'`**, so queries
+  mounted on that status find the cache seeded.
+- **A rejected value or a throwing `onBoot` goes to `onError`** and leaves the
+  session alone; an absent or null `boot` calls nothing. Either way the product
+  falls back to its own boot requests.
+- **The product clears what `onBoot` seeded.** The library stores nothing, so
+  clear the seeded cache in `onSessionEnded` and when the account changes, as
+  with any other query cache.
+
 ## The session ending, from React
 
 `AuthState.sessionEnded` carries the `AuthSessionEndedError` for the current
@@ -1250,7 +1283,7 @@ to keep it `unknown`. The typed React bindings come from
 
 `@webbpulse/auth`
 
-- Client: `AuthClient`, `createAuthClient`, `TypedAuthClientOptions`,
+- Client: `AuthClient`, `createAuthClient`, `receiveBootData`, `TypedAuthClientOptions`,
   `TimerHandle`, and the deprecated `SessionManager`.
 - Return destinations: `safeReturnPath`, `isSafeReturnPath`,
   `identityReturnUrl`.

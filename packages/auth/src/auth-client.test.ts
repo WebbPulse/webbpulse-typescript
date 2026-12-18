@@ -20,6 +20,7 @@ import {
 import {
   AuthClient,
   createAuthClient,
+  receiveBootData,
   type AuthClientOptions,
   type AuthState,
   type TimerHandle,
@@ -1275,6 +1276,227 @@ describe('AuthClient parseUser', () => {
 
     expectTypeOf(auth.getState().user).toEqualTypeOf<unknown>();
     expect(auth.getState().user).toEqual(ALICE);
+  });
+});
+
+interface Boot {
+  workspaces: string[];
+}
+
+/**
+ * Narrows test boot data.
+ *
+ * @param value - The untyped boot data.
+ * @returns The boot data.
+ * @throws Error when the value is not boot data.
+ */
+function parseBoot(value: unknown): Boot {
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    'workspaces' in value &&
+    Array.isArray(value.workspaces) &&
+    value.workspaces.every(
+      (entry): entry is string => typeof entry === 'string'
+    )
+  ) {
+    return { workspaces: value.workspaces };
+  }
+  throw new Error('not boot data');
+}
+
+const BOOT: Boot = { workspaces: ['w_1', 'w_2'] };
+
+describe('AuthClient startup embedded user', () => {
+  it('takes the user the startup refresh embeds without calling loadUser', async () => {
+    const loadUser = vi.fn(() => Promise.resolve(ALICE));
+    const fetchMock = routedFetch({
+      '/api/auth/refresh': () =>
+        jsonResponse({ access_token: 'a1', expires_in: 600, user: ALICE }),
+    });
+    const auth = authWith(fetchMock, { loadUser });
+
+    await expect(auth.initialize()).resolves.toEqual(ALICE);
+    expect(loadUser).not.toHaveBeenCalled();
+    expect(auth.getState().user).toEqual(ALICE);
+  });
+
+  it('falls back to loadUser when the startup refresh embeds no user', async () => {
+    const loadUser = vi.fn(() => Promise.resolve(ALICE));
+    const fetchMock = routedFetch({
+      '/api/auth/refresh': () =>
+        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+    });
+    const auth = authWith(fetchMock, { loadUser });
+
+    await auth.initialize();
+    expect(loadUser).toHaveBeenCalledTimes(1);
+    expect(auth.getState().user).toEqual(ALICE);
+  });
+});
+
+describe('AuthClient boot data', () => {
+  it('hands the startup refresh boot data to onBoot before authenticating', async () => {
+    const seen: { boot: Boot; status: string }[] = [];
+    const fetchMock = routedFetch({
+      '/api/auth/refresh': () =>
+        jsonResponse({
+          access_token: 'a1',
+          expires_in: 600,
+          user: ALICE,
+          boot: BOOT,
+        }),
+    });
+    const auth: AuthClient<User> = authWith(fetchMock, {
+      bootData: receiveBootData({
+        parse: parseBoot,
+        onBoot: (boot) => {
+          expectTypeOf(boot).toEqualTypeOf<Boot>();
+          seen.push({ boot, status: auth.getState().status });
+        },
+      }),
+    });
+
+    await auth.initialize();
+
+    expect(seen).toEqual([{ boot: BOOT, status: 'loading' }]);
+    expect(auth.getState().status).toBe('authenticated');
+  });
+
+  it('hands over only the boot field, never the token', async () => {
+    const onBoot = vi.fn();
+    const fetchMock = routedFetch({
+      '/api/auth/refresh': () =>
+        jsonResponse({ access_token: 'a1', expires_in: 600, boot: BOOT }),
+    });
+    const auth = authWith(fetchMock, {
+      bootData: receiveBootData({ parse: (value) => value, onBoot }),
+    });
+
+    await auth.initialize();
+
+    expect(onBoot).toHaveBeenCalledTimes(1);
+    expect(onBoot).toHaveBeenCalledWith(BOOT);
+    expect(JSON.stringify(onBoot.mock.calls)).not.toContain('a1');
+  });
+
+  it('delivers boot data a login response embeds', async () => {
+    const onBoot = vi.fn();
+    const fetchMock = routedFetch({
+      '/api/auth/login': () =>
+        jsonResponse({
+          access_token: 'a1',
+          expires_in: 600,
+          user: ALICE,
+          boot: BOOT,
+        }),
+    });
+    const auth = authWith(fetchMock, {
+      bootData: receiveBootData({ parse: parseBoot, onBoot }),
+    });
+
+    await auth.login({ email: 'a@b.test', password: 'pw' });
+
+    expect(onBoot).toHaveBeenCalledWith(BOOT);
+  });
+
+  it('calls nothing when the response carries no boot data', async () => {
+    const onBoot = vi.fn();
+    const onError = vi.fn();
+    const fetchMock = routedFetch({
+      '/api/auth/refresh': () =>
+        jsonResponse({ access_token: 'a1', expires_in: 600, boot: null }),
+    });
+    const auth = authWith(fetchMock, {
+      bootData: receiveBootData({ parse: parseBoot, onBoot, onError }),
+    });
+
+    await auth.initialize();
+
+    expect(onBoot).not.toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it('reports rejected boot data without leaking it or ending the session', async () => {
+    const onBoot = vi.fn();
+    const onError = vi.fn();
+    const fetchMock = routedFetch({
+      '/api/auth/refresh': () =>
+        jsonResponse({
+          access_token: 'a1',
+          expires_in: 600,
+          user: ALICE,
+          boot: { workspaces: 'boot-secret' },
+        }),
+    });
+    const auth = authWith(fetchMock, {
+      bootData: receiveBootData({ parse: parseBoot, onBoot, onError }),
+    });
+
+    await expect(auth.initialize()).resolves.toEqual(ALICE);
+
+    expect(onBoot).not.toHaveBeenCalled();
+    expect(onError).toHaveBeenCalledTimes(1);
+    const reported: unknown = onError.mock.calls[0]?.[0];
+    expect(reported).toBeInstanceOf(ApiResponseValidationError);
+    expect(reported instanceof Error ? reported.message : '').not.toContain(
+      'boot-secret'
+    );
+    expect(auth.getState().status).toBe('authenticated');
+    expect(auth.getState().error).toBeNull();
+  });
+
+  it('keeps the session when onBoot throws', async () => {
+    const onError = vi.fn();
+    const fetchMock = routedFetch({
+      '/api/auth/refresh': () =>
+        jsonResponse({ access_token: 'a1', expires_in: 600, boot: BOOT }),
+    });
+    const auth = authWith(fetchMock, {
+      bootData: receiveBootData({
+        parse: parseBoot,
+        onBoot: () => {
+          throw new Error('cache seeding failed');
+        },
+        onError,
+      }),
+    });
+
+    await auth.initialize();
+
+    expect(onError).toHaveBeenCalledWith(new Error('cache seeding failed'));
+    expect(auth.getState().status).toBe('authenticated');
+  });
+
+  it('leaves boot data alone on a mid-session refresh', async () => {
+    const onBoot = vi.fn();
+    const fetchMock = routedFetch({
+      '/api/auth/refresh': () =>
+        jsonResponse({ access_token: 'a2', expires_in: 600, boot: BOOT }),
+      '/api/auth/login': () =>
+        jsonResponse({ access_token: 'a1', expires_in: 600, user: ALICE }),
+    });
+    const auth = authWith(fetchMock, {
+      bootData: receiveBootData({ parse: parseBoot, onBoot }),
+    });
+    await auth.login({ email: 'a@b.test', password: 'pw' });
+
+    await expect(auth.refresh()).resolves.toBe('a2');
+
+    expect(onBoot).not.toHaveBeenCalled();
+  });
+
+  it('ignores boot data when no receiver was given', async () => {
+    const fetchMock = routedFetch({
+      '/api/auth/refresh': () =>
+        jsonResponse({ access_token: 'a1', expires_in: 600, boot: BOOT }),
+    });
+    const auth = authWith(fetchMock, {
+      loadUser: () => Promise.resolve(ALICE),
+    });
+
+    await expect(auth.initialize()).resolves.toEqual(ALICE);
+    expect(auth.getState().error).toBeNull();
   });
 });
 

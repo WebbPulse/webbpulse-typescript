@@ -311,6 +311,12 @@ export interface AuthClientOptions<TUser = unknown> {
    */
   parseUser?: ResponseParser<TUser>;
   /**
+   * Receives the product's boot data, the `boot` field a token response
+   * embeds, as built by {@link receiveBootData}. Without it the field is
+   * ignored. See {@link receiveBootData} for when it is delivered.
+   */
+  bootData?: BootDataReceiver;
+  /**
    * Called once each time the session ends, whether by a failed refresh or a
    * logout. It does not fire on a startup refresh that found no cookie; read
    * `status === 'anonymous'` for that. React code reaches the same ending
@@ -394,7 +400,8 @@ function clearGlobalTimeout(handle: TimerHandle): void {
 /**
  * Fields of a token response, as the identity service writes it. Every field
  * stays `unknown` until the code that uses it narrows it; `user` is narrowed
- * by the caller's `parseUser`.
+ * by the caller's `parseUser` and `boot` by the parser given to
+ * {@link receiveBootData}.
  */
 interface TokenResponseBody {
   access_token: unknown;
@@ -403,6 +410,95 @@ interface TokenResponseBody {
   mfa_ticket: unknown;
   factors: unknown;
   user: unknown;
+  boot: unknown;
+}
+
+/** A refresh the server accepted: the new token and what the body embedded. */
+interface RefreshOutcome {
+  token: string;
+  /** The embedded user, unparsed. */
+  user: unknown;
+  /** The embedded boot data, unparsed. */
+  boot: unknown;
+}
+
+/**
+ * Where a token response's boot data goes. Built by {@link receiveBootData},
+ * which keeps the product's boot type out of the client's own type parameters.
+ */
+export interface BootDataReceiver {
+  /**
+   * Validates one embedded `boot` value and hands it to the product. Never
+   * throws: a rejection or a failing handler goes to the receiver's `onError`.
+   *
+   * @param raw - The `boot` field as the response carried it.
+   */
+  readonly receive: (raw: unknown) => void;
+}
+
+/** Options for {@link receiveBootData}. */
+export interface BootDataOptions<TBoot> {
+  /**
+   * Narrows the boot data, a zod or valibot schema or any function from
+   * `unknown` to `TBoot`. Required: boot data is never trusted unparsed.
+   */
+  parse: ResponseParser<TBoot>;
+  /**
+   * Receives the parsed boot data, typically to seed a query cache. Runs
+   * before the client reports `'authenticated'`, so queries mounted on that
+   * status find the cache already seeded.
+   */
+  onBoot: (boot: TBoot) => void;
+  /**
+   * Receives a rejected boot value or an `onBoot` that threw. The session is
+   * unaffected, and the product falls back to its own boot requests. The
+   * rejection's message carries no response body.
+   */
+  onError?: (error: Error) => void;
+}
+
+/**
+ * Builds the {@link AuthClientOptions.bootData} receiver, so a product can read
+ * its own boot data (a workspace list, say) off the token response that
+ * settles the session instead of making a second request for it.
+ *
+ * Only the response's `boot` field is handed over, never the rest of the body,
+ * so the token never reaches the product's handler. It is delivered when a
+ * token response settles the session: the startup refresh, a login, an MFA
+ * completion, a sign-up and a handoff exchange. Proactive and on-401 refreshes
+ * leave it alone, so a live cache is not overwritten mid-session. An absent or
+ * null `boot` calls nothing.
+ *
+ * @param options - The parser and the handlers.
+ * @returns The receiver to pass as `bootData`.
+ */
+export function receiveBootData<TBoot>(
+  options: BootDataOptions<TBoot>
+): BootDataReceiver {
+  const report = (error: unknown): void => {
+    options.onError?.(
+      error instanceof Error ? error : new Error(String(error))
+    );
+  };
+  return {
+    receive(raw: unknown): void {
+      if (raw === undefined || raw === null) {
+        return;
+      }
+      let boot: TBoot;
+      try {
+        boot = parseResponse(options.parse, raw);
+      } catch (error) {
+        report(error);
+        return;
+      }
+      try {
+        options.onBoot(boot);
+      } catch (error) {
+        report(error);
+      }
+    },
+  };
 }
 
 /**
@@ -421,6 +517,7 @@ function parseTokenResponse(value: unknown): TokenResponseBody {
     mfa_ticket: readField(value, 'mfa_ticket'),
     factors: readField(value, 'factors'),
     user: readField(value, 'user'),
+    boot: readField(value, 'boot'),
   };
 }
 
@@ -1032,11 +1129,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     const run = async (): Promise<TUser | null> => {
       this.setState({ status: 'loading', error: null });
       try {
-        const token = await this.performRefresh({ startup: true });
-        if (token === null) {
-          return null;
-        }
-        return await this.settleAuthenticated(undefined);
+        const outcome = await this.performRefresh({ startup: true });
+        return await this.settleAuthenticated(outcome.user, outcome.boot);
       } catch (error) {
         if (
           error instanceof AuthSessionEndedError &&
@@ -1076,7 +1170,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     }
     const run = async (): Promise<string | null> => {
       try {
-        return await this.performRefresh({ startup: false });
+        const outcome = await this.performRefresh({ startup: false });
+        return outcome.token;
       } catch {
         return null;
       } finally {
@@ -1092,11 +1187,16 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * `initialize` can distinguish a startup refresh, which must not fire
    * `onSessionEnded`, from a mid session one, which must.
    *
-   * @returns The new access token, or null when the session has ended.
+   * @param opts - Whether this is the startup refresh.
+   * @returns The new access token and the user and boot data the body
+   *   embedded, still unparsed.
+   * @throws AuthSessionEndedError when the session could not be refreshed, or
+   *   the network error itself while a mid-session refresh holds through an
+   *   outage.
    */
   private async performRefresh(opts: {
     startup: boolean;
-  }): Promise<string | null> {
+  }): Promise<RefreshOutcome> {
     try {
       const response = await this.client.post(this.paths.refresh, undefined, {
         parse: parseTokenResponse,
@@ -1118,7 +1218,11 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
         this.holdingThroughOutage = false;
         this.setState({ hasAccessToken: true, error: null });
       }
-      return token;
+      return {
+        token,
+        user: response.data.user,
+        boot: response.data.boot,
+      };
     } catch (error) {
       if (
         !opts.startup &&
@@ -1222,7 +1326,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     const expiresIn =
       typeof data.expires_in === 'number' ? data.expires_in : undefined;
     this.adoptToken(token, expiresIn);
-    const user = await this.settleAuthenticated(data.user);
+    const user = await this.settleAuthenticated(data.user, data.boot);
     return { signedIn: true, user, expiresIn };
   }
 
@@ -2517,7 +2621,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
       const expiresIn =
         typeof data.expires_in === 'number' ? data.expires_in : undefined;
       this.adoptToken(token, expiresIn);
-      const user = await this.settleAuthenticated(data.user);
+      const user = await this.settleAuthenticated(data.user, data.boot);
       return { ok: true, user, expiresIn };
     } catch (error) {
       return this.settleRefusal(
@@ -2788,7 +2892,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
       const expiresIn =
         typeof data.expires_in === 'number' ? data.expires_in : undefined;
       this.adoptToken(token, expiresIn);
-      const user = await this.settleAuthenticated(data.user);
+      const user = await this.settleAuthenticated(data.user, data.boot);
       return { mfaRequired: false, user, expiresIn };
     } catch (error) {
       const asError = error instanceof Error ? error : new Error(String(error));
@@ -2883,12 +2987,19 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * `loadUser` that throws does not undo the session: the token is valid, and a
    * null user is a better outcome than signing someone out.
    *
+   * Boot data, when the response embedded any and a receiver was given, is
+   * delivered first, so the product's cache is seeded before the status flips.
+   *
    * @param embeddedUser - The user the response embedded, if any, unparsed.
+   * @param embeddedBoot - The boot data the response embedded, if any,
+   *   unparsed.
    * @returns The user, or null.
    */
   private async settleAuthenticated(
-    embeddedUser: unknown
+    embeddedUser: unknown,
+    embeddedBoot: unknown
   ): Promise<TUser | null> {
+    this.options.bootData?.receive(embeddedBoot);
     let user: TUser | null = null;
     let loadError: Error | null = null;
     const parseUser = this.options.parseUser;
