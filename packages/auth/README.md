@@ -195,6 +195,9 @@ const auth = createAuthClient<User>({
 - **A rejected value or a throwing `onBoot` goes to `onError`** and leaves the
   session alone; an absent or null `boot` calls nothing. Either way the product
   falls back to its own boot requests.
+- **The product clears what `onBoot` seeded.** The library stores nothing, so
+  clear the seeded cache in `onSessionEnded` and when the account changes, as
+  with any other query cache.
 
 ## The session ending, from React
 
