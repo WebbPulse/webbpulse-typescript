@@ -40,8 +40,9 @@ export interface ListEndTriggerResult {
   /** A callback ref for the element at the end of the list. */
   ref: (node: Element | null) => void;
   /**
-   * True while an observer is watching the element. False before the ref is
-   * set, after it is cleared, and where IntersectionObserver does not exist.
+   * True while the trigger is live on an element: an observer is watching
+   * it, or, where IntersectionObserver does not exist, the element is set and
+   * treated as in range. False before the ref is set and after it is cleared.
    */
   attached: boolean;
 }
@@ -53,9 +54,12 @@ export interface ListEndTriggerResult {
  * while the element is still in range, it calls `onLoadMore` again, so a page
  * too short to push the end out of range is followed by the next one.
  *
- * Without IntersectionObserver it observes nothing, `attached` stays false and
- * `onLoadMore` is never called. Each attached trigger is counted for
- * `waitForListEndTrigger` from `@webbpulse/api-client/testing`.
+ * Without IntersectionObserver the element counts as in range as soon as the
+ * ref is set: `attached` turns true and `onLoadMore` is called straight away,
+ * still never while `loading` is true or `hasMore` is false, and again each
+ * time `loading` clears while `hasMore` holds. A list that loads early beats
+ * rows that can never be reached. Each attached trigger, observed or not, is
+ * counted for `waitForListEndTrigger` from `@webbpulse/api-client/testing`.
  *
  * @param options - The paging state, the load callback and the observer
  *   settings.
@@ -93,8 +97,18 @@ export function useListEndTrigger(
   }, []);
 
   useEffect(() => {
-    if (node === null || typeof IntersectionObserver === 'undefined') {
+    if (node === null) {
       return;
+    }
+    if (typeof IntersectionObserver === 'undefined') {
+      const detachFallback = markListEndTriggerAttached();
+      setAttached(true);
+      setInRange(true);
+      return () => {
+        detachFallback();
+        setAttached(false);
+        setInRange(false);
+      };
     }
     const observer = new IntersectionObserver(
       (entries) => {

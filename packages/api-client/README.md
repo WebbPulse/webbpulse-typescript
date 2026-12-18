@@ -935,8 +935,12 @@ return <div ref={trigger.ref} />;
   When `loading` clears while the element is still in range, it calls it
   again, so a short page is followed by the next one.
 - `onLoadMore` is read through a ref; a new identity does not call it again.
-- `attached` is true while an observer is watching the element. Without
-  IntersectionObserver nothing is watched and `onLoadMore` is never called.
+- `attached` is true while the trigger is live on an element.
+- Without IntersectionObserver the element counts as in range as soon as the
+  ref is set: `attached` turns true and `onLoadMore` is called straight away,
+  never while `loading` or without `hasMore`, and again each time `loading`
+  clears while `hasMore` holds. A list that loads early beats rows that can
+  never be reached. `useInfiniteList` behaves the same way through it.
 - Changing the element or unmounting disconnects the observer.
 - The hook renders nothing and carries no styles; the foot, its count text,
   skeleton and Retry stay in the product.

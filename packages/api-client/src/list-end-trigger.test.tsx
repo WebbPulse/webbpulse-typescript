@@ -281,19 +281,90 @@ describe('useListEndTrigger', () => {
     });
     expect(result.current.attached).toBe(false);
   });
+});
 
-  it('stays detached and silent without IntersectionObserver', () => {
+describe('useListEndTrigger without IntersectionObserver', () => {
+  beforeEach(() => {
     vi.stubGlobal('IntersectionObserver', undefined);
+  });
+
+  it('calls onLoadMore as soon as the ref is set', () => {
     const { result, onLoadMore } = renderTrigger({
+      hasMore: true,
+      loading: false,
+    });
+    expect(onLoadMore).not.toHaveBeenCalled();
+    act(() => {
+      result.current.ref(document.createElement('div'));
+    });
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+    expect(result.current.attached).toBe(true);
+    expect(attachedListEndTriggerCount()).toBe(1);
+  });
+
+  it('does not call onLoadMore while loading', () => {
+    const { result, onLoadMore } = renderTrigger({
+      hasMore: true,
+      loading: true,
+    });
+    act(() => {
+      result.current.ref(document.createElement('div'));
+    });
+    expect(onLoadMore).not.toHaveBeenCalled();
+  });
+
+  it('does not call onLoadMore when there is no more', () => {
+    const { result, onLoadMore } = renderTrigger({
+      hasMore: false,
+      loading: false,
+    });
+    act(() => {
+      result.current.ref(document.createElement('div'));
+    });
+    expect(onLoadMore).not.toHaveBeenCalled();
+  });
+
+  it('calls onLoadMore again each time loading clears while hasMore holds', () => {
+    const { result, onLoadMore, rerender } = renderTrigger({
       hasMore: true,
       loading: false,
     });
     act(() => {
       result.current.ref(document.createElement('div'));
     });
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+    rerender({ hasMore: true, loading: true });
+    rerender({ hasMore: true, loading: false });
+    expect(onLoadMore).toHaveBeenCalledTimes(2);
+    rerender({ hasMore: false, loading: true });
+    rerender({ hasMore: false, loading: false });
+    expect(onLoadMore).toHaveBeenCalledTimes(2);
+  });
+
+  it('detaches and stops when the ref is cleared', () => {
+    const { result, onLoadMore, rerender } = renderTrigger({
+      hasMore: true,
+      loading: true,
+    });
+    act(() => {
+      result.current.ref(document.createElement('div'));
+    });
+    act(() => {
+      result.current.ref(null);
+    });
     expect(result.current.attached).toBe(false);
     expect(attachedListEndTriggerCount()).toBe(0);
+    rerender({ hasMore: true, loading: false });
     expect(onLoadMore).not.toHaveBeenCalled();
+  });
+
+  it('resolves waitForListEndTrigger once the ref is set', async () => {
+    const { result } = renderTrigger({ hasMore: true, loading: false });
+    const waiting = waitForListEndTrigger();
+    act(() => {
+      result.current.ref(document.createElement('div'));
+    });
+    await expect(waiting).resolves.toBeUndefined();
   });
 });
 
