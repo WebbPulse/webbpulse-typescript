@@ -6,6 +6,20 @@ Checkout or the customer portal. The core is framework free; the React
 components live in `@webbpulse/billing/react` and render inside `OrgProvider`
 from `@webbpulse/tenancy/react`.
 
+## Installing
+
+`@webbpulse/api-client` (from 0.27.0) and `@webbpulse/tenancy` (from 0.2.5) are
+peer dependencies, accepted up to the next major, so install them alongside
+this package:
+
+```bash
+npm install @webbpulse/billing @webbpulse/tenancy @webbpulse/api-client
+```
+
+Peers keep one copy of each in the app. The components read the org from
+tenancy's `OrgProvider` context, which a nested second copy of tenancy would
+not share.
+
 ## The summary
 
 `fetchBillingSummary(client, orgId)` reads `GET /orgs/{org_id}/billing` and

@@ -5,6 +5,19 @@ switching between the signed-in user's orgs, and rendering gated on
 permissions. The core is framework free; the React bindings live in
 `@webbpulse/tenancy/react`, with React as an optional peer.
 
+## Installing
+
+`@webbpulse/api-client` is a peer dependency, accepted from 0.27.0 up to the
+next major, so install it alongside this package:
+
+```bash
+npm install @webbpulse/tenancy @webbpulse/api-client
+```
+
+A peer keeps one copy of api-client in the app, so `ApiError` checks and the
+client `OrgProvider` hands out are the app's own, whichever api-client minor
+the app is on.
+
 ## Roles and permissions
 
 Five roles (`owner`, `admin`, `billing`, `member`, `viewer`) map onto nine
