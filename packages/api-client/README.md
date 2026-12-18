@@ -671,6 +671,20 @@ Ticks pause while the document is hidden and resume when it is visible again. A
 tick in flight is aborted when the key changes, the list reloads or the hook
 unmounts, and a failed tick leaves the list as it was.
 
+A tick also drops rows it can tell were deleted. A held row page one no longer
+lists is dropped when it sits above the last held row page one still lists, or
+anywhere when page one is the whole list and every page has been read. Rows
+that new rows pushed off page one are kept, since page one cannot say whether
+they still exist.
+
+For a list in creation order, such as a comment thread, pass
+`order: 'oldest-first'` with `refetchInterval`. Each tick then re-reads the
+last page read rather than page one: rows already held are replaced in place,
+rows that page no longer lists are dropped, new rows are appended at the
+bottom, and once the page fills and gains a next cursor, `hasMore` turns true
+so `fetchNext` reads on. A `useAllPages` drain with `oldest-first` reads that
+next page itself and keeps the rows it last completed on screen meanwhile.
+
 The rows a list reads live in the shared polled query cache under its
 `queryKey`, as a `PagedListSnapshot` of the rows, the next cursor and the page
 count. A list mounted again on the key, such as after navigating away and back,
@@ -1112,7 +1126,7 @@ and `QUERY_CACHE_DATABASE_NAME` with the types `PersistedQuery`,
 types `InfiniteListOptions`, `InfiniteListBaseOptions`, `InfiniteListResult`,
 `InfinitePageFetcher` and `CountProps`, the paged list types `CursorPage`, `PageFetcher`, `PageFetchContext`,
 `PagedListOptions`, `PagedListBaseOptions`, `PagedListPollingOptions`,
-`PagedListStaticOptions`, `PagedListResult`, `PagedListSnapshot`,
+`PagedListStaticOptions`, `PagedListResult`, `PagedListSnapshot`, `PagedListOrder`,
 `PrefetchPagedListOptions`, `AllPagesOptions`, `AllPagesReasonOptions`, `AllPagesResult` and
 `FullFetchReason`, the constants `DEFAULT_POLL_INTERVAL_MS`,
 `DEFAULT_MAX_BACKOFF_MS`, `DEFAULT_ATTEMPT_TIMEOUT_MS`, `DEFAULT_IDLE_AFTER_MS`,
