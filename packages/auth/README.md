@@ -559,8 +559,10 @@ const token = readLinkToken({ expectedPath: RESET_PASSWORD_PATH });
   verified and just-sent all answer 200 with the same body, and
   `EmailRequestOutcome` has no `sent: false`. Render the server's copy.
 - **A successful reset revokes every refresh family**, this browser's included,
-  so `confirmPasswordReset` drops the client's own token. It does not fire
-  `onSessionEnded`; the reset page's success branch navigates.
+  so `confirmPasswordReset` drops the client's own token. When the client held
+  a session, it fires `onSessionEnded` with reason `logged-out`, as `logout`
+  does, so caches seeded for that session are cleared; a signed-out reset fires
+  nothing. The reset page's success branch still owns the navigation.
 
 Refusal reasons: `invalid-link`, `password-rejected`, `rate-limited`,
 `unavailable`. These return outcomes rather than throwing.
