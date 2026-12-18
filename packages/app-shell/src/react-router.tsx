@@ -2,8 +2,10 @@
  * Route error handling for applications on `react-router-dom` 7: a boundary
  * that wraps rendered routes and resets on navigation, and an `errorElement`
  * for data routers that tells a missing page from a failed one. Both start
- * stale-chunk recovery and never show the thrown error's own text: every word
- * the user reads comes from {@link RouteErrorCopy}.
+ * stale-chunk recovery. Their default fallback never shows the thrown error's
+ * own text: every word it draws comes from {@link RouteErrorCopy}. Pass
+ * `fallback` and `reloadingFallback` to draw everything yourself, unstyled and
+ * without any of this package's copy.
  *
  * @packageDocumentation
  */
@@ -42,6 +44,11 @@ export interface RouteErrorSummary {
 
 /** What a route fallback is handed: what went wrong and how to recover. */
 export interface RouteErrorFallbackProps extends RouteErrorSummary {
+  /**
+   * The value that was thrown, for reporting or for telling errors apart.
+   * Its message can carry internal detail, so think before showing it.
+   */
+  error: unknown;
   /**
    * Whether a page reload for a chunk error is already on its way, so the
    * fallback can draw a loading screen rather than an error.
@@ -119,6 +126,12 @@ export interface RouteErrorHandlingProps {
    * {@link RouteErrorFallback} with `copy` and `classNames`.
    */
   fallback?: (props: RouteErrorFallbackProps) => ReactNode;
+  /**
+   * Drawn in place of the fallback while a chunk reload is on its way, as an
+   * element or a function returning one. Left out, the fallback draws that
+   * state itself from `reloading`.
+   */
+  reloadingFallback?: ReactNode | (() => ReactNode);
   /** Words for the default fallback, merged over {@link DEFAULT_ROUTE_ERROR_COPY}. */
   copy?: Partial<RouteErrorCopy>;
   /** Class names for the default fallback. */
@@ -134,6 +147,11 @@ export interface RouteErrorHandlingProps {
 export interface RouteErrorBoundaryProps extends RouteErrorHandlingProps {
   /** The routes to guard. */
   children?: ReactNode;
+  /**
+   * Clears a caught error when it changes. Defaults to the location's
+   * pathname, so navigating to another page recovers.
+   */
+  resetKey?: string;
   /** Told about every caught error, with React's component stack. */
   onError?: (error: unknown, info: ErrorInfo) => void;
 }
@@ -145,7 +163,10 @@ export interface RouteErrorElementProps extends RouteErrorHandlingProps {
 }
 
 /** Props for {@link RouteErrorFallback}. */
-export interface RouteErrorFallbackComponentProps extends RouteErrorFallbackProps {
+export interface RouteErrorFallbackComponentProps extends Omit<
+  RouteErrorFallbackProps,
+  'error'
+> {
   /** Words merged over {@link DEFAULT_ROUTE_ERROR_COPY}. */
   copy?: Partial<RouteErrorCopy>;
   /** Class names for each part. */
@@ -221,12 +242,33 @@ export function RouteErrorFallback(
 }
 
 /**
- * Chooses the product's fallback, or the default one drawn from its copy.
+ * Draws the product's reload screen while a chunk reload is on its way, and
+ * its fallback, or the default one drawn from its copy, otherwise.
  *
  * @param props - The handling props.
  * @returns A function drawing the fallback.
  */
 function fallbackOf(
+  props: RouteErrorHandlingProps
+): (fallbackProps: RouteErrorFallbackProps) => ReactNode {
+  const draw = errorFallbackOf(props);
+  const { reloadingFallback } = props;
+  if (reloadingFallback === undefined) return draw;
+  return (fallbackProps) => {
+    if (!fallbackProps.reloading) return draw(fallbackProps);
+    return typeof reloadingFallback === 'function'
+      ? reloadingFallback()
+      : reloadingFallback;
+  };
+}
+
+/**
+ * Chooses the product's fallback, or the default one drawn from its copy.
+ *
+ * @param props - The handling props.
+ * @returns A function drawing the fallback.
+ */
+function errorFallbackOf(
   props: RouteErrorHandlingProps
 ): (fallbackProps: RouteErrorFallbackProps) => ReactNode {
   if (props.fallback !== undefined) return props.fallback;
@@ -243,11 +285,14 @@ function fallbackOf(
 
 /**
  * Catches what a rendered route throws and draws a fallback in its place,
- * keyed to the pathname so moving to another page recovers. A chunk that a
- * deploy pruned starts one page reload, and the fallback is told it is on its
- * way. Must render inside a router.
+ * keyed to the pathname, or to `resetKey` when given, so moving to another
+ * page recovers. A chunk that a deploy pruned starts one page reload through
+ * {@link joinChunkReload}, and `reloadingFallback` shows while it is on its
+ * way; when recovery declines, the fallback shows instead. Must render inside
+ * a router.
  *
- * @param props - The routes, fallback or copy, and error reporting.
+ * @param props - The routes, fallback or copy, reload screen, reset key and
+ *   error reporting.
  * @returns The routes, or the fallback after they threw.
  */
 export function RouteErrorBoundary(props: RouteErrorBoundaryProps): ReactNode {
@@ -255,13 +300,13 @@ export function RouteErrorBoundary(props: RouteErrorBoundaryProps): ReactNode {
   const draw = fallbackOf(props);
   return (
     <ErrorBoundary
-      resetKey={pathname}
+      resetKey={props.resetKey ?? pathname}
       {...(props.onError === undefined ? {} : { onError: props.onError })}
       {...(props.recoverChunk === undefined
         ? {}
         : { recoverChunk: props.recoverChunk })}
       fallback={({ error, retry, reloading }) =>
-        draw({ ...summarizeRouteError(error), reloading, retry })
+        draw({ ...summarizeRouteError(error), error, reloading, retry })
       }
     >
       {props.children}
@@ -310,6 +355,7 @@ export function RouteErrorElement(props: RouteErrorElementProps): ReactNode {
 
   return fallbackOf(props)({
     ...summary,
+    error,
     reloading: chunk && reloadingFor === error,
     retry,
   });

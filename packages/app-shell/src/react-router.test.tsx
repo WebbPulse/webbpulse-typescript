@@ -16,6 +16,7 @@ import {
   RouteErrorBoundary,
   RouteErrorElement,
   summarizeRouteError,
+  type RouteErrorBoundaryProps,
   type RouteErrorElementProps,
   type RouteErrorFallbackProps,
 } from './react-router';
@@ -259,5 +260,190 @@ describe('RouteErrorBoundary', () => {
     expect(screen.getByText('Broke')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Again' })).toBeTruthy();
     expect(document.body.textContent).not.toContain(SECRET);
+  });
+});
+
+describe('RouteErrorBoundary without styles or copy', () => {
+  /**
+   * Draws the error a fallback was handed and a retry button, using no copy
+   * from the package.
+   *
+   * @param props - The fallback props.
+   * @returns The fallback markup.
+   */
+  function Unstyled(props: RouteErrorFallbackProps): ReactNode {
+    const message = props.error instanceof Error ? props.error.message : '';
+    return (
+      <div>
+        <p>
+          failed: {message} reloading={String(props.reloading)}
+        </p>
+        <button type="button" onClick={props.retry}>
+          again
+        </button>
+      </div>
+    );
+  }
+
+  /**
+   * Renders two routes inside an unstyled boundary, the first throwing while
+   * the switch is on.
+   *
+   * @param error - What the first route throws.
+   * @param throwing - The switch.
+   * @param props - Extra boundary props.
+   * @returns A function that re-renders with new boundary props.
+   */
+  function renderUnstyled(
+    error: unknown,
+    throwing: { current: boolean },
+    props: Omit<RouteErrorBoundaryProps, 'fallback' | 'children'> = {}
+  ): (next: Omit<RouteErrorBoundaryProps, 'fallback' | 'children'>) => void {
+    /**
+     * Builds the tree for the given boundary props.
+     *
+     * @param boundaryProps - The boundary props.
+     * @returns The router tree.
+     */
+    const tree = (
+      boundaryProps: Omit<RouteErrorBoundaryProps, 'fallback' | 'children'>
+    ): ReactNode => (
+      <MemoryRouter initialEntries={['/broken']}>
+        <Link to="/other">other</Link>
+        <Routes>
+          <Route
+            element={
+              <RouteErrorBoundary
+                {...boundaryProps}
+                fallback={(fallbackProps) => <Unstyled {...fallbackProps} />}
+              >
+                <Outlet />
+              </RouteErrorBoundary>
+            }
+          >
+            <Route
+              path="/broken"
+              element={<Thrower error={error} throwing={throwing} />}
+            />
+            <Route path="/other" element={<p>other page</p>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    );
+    const { rerender } = render(tree(props));
+    return (next) => {
+      rerender(tree(next));
+    };
+  }
+
+  it('hands the fallback the error, adds no copy, and resets on navigation', () => {
+    renderUnstyled(new Error('boom'), { current: true });
+    expect(screen.getByText('failed: boom reloading=false')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('heading')).toBeNull();
+    act(() => {
+      screen.getByText('other').click();
+    });
+    expect(screen.getByText('other page')).toBeTruthy();
+  });
+
+  it('reloads once for a chunk error and draws the reload screen', () => {
+    const recoverChunk = vi.fn(() => true);
+    renderUnstyled(
+      chunkError(),
+      { current: true },
+      {
+        recoverChunk,
+        reloadingFallback: <p>updating</p>,
+      }
+    );
+    expect(screen.getByText('updating')).toBeTruthy();
+    expect(screen.queryByText(/failed:/)).toBeNull();
+    expect(recoverChunk).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes the reload screen as a render prop', () => {
+    const recoverChunk = vi.fn(() => true);
+    renderUnstyled(
+      chunkError(),
+      { current: true },
+      {
+        recoverChunk,
+        reloadingFallback: () => <p>updating from a function</p>,
+      }
+    );
+    expect(screen.getByText('updating from a function')).toBeTruthy();
+    expect(recoverChunk).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the fallback when chunk recovery declines to reload', () => {
+    const recoverChunk = vi.fn(() => false);
+    renderUnstyled(
+      chunkError(),
+      { current: true },
+      {
+        recoverChunk,
+        reloadingFallback: <p>updating</p>,
+      }
+    );
+    expect(
+      screen.getByText(/failed: Failed to fetch dynamically imported module/)
+    ).toBeTruthy();
+    expect(screen.getByText(/reloading=false/)).toBeTruthy();
+    expect(screen.queryByText('updating')).toBeNull();
+    expect(recoverChunk).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not start chunk recovery for another error, and retry renders again', () => {
+    const recoverChunk = vi.fn(() => true);
+    const throwing = { current: true };
+    renderUnstyled(new Error('boom'), throwing, {
+      recoverChunk,
+      reloadingFallback: <p>updating</p>,
+    });
+    expect(screen.getByText('failed: boom reloading=false')).toBeTruthy();
+    expect(recoverChunk).not.toHaveBeenCalled();
+    throwing.current = false;
+    act(() => {
+      screen.getByRole('button', { name: 'again' }).click();
+    });
+    expect(screen.getByText('page')).toBeTruthy();
+  });
+
+  it('resets on an explicit reset key instead of the pathname', () => {
+    const throwing = { current: true };
+    const rerender = renderUnstyled(new Error('boom'), throwing, {
+      resetKey: 'a',
+    });
+    expect(screen.getByText('failed: boom reloading=false')).toBeTruthy();
+    throwing.current = false;
+    rerender({ resetKey: 'b' });
+    expect(screen.getByText('page')).toBeTruthy();
+  });
+});
+
+describe('RouteErrorElement without styles or copy', () => {
+  it('hands the fallback the error and draws the reload screen for a chunk', async () => {
+    const error = new Error('boom');
+    renderErrorElement(
+      { element: <Thrower error={error} throwing={{ current: true }} /> },
+      {
+        fallback: (props) => (
+          <p>{props.error === error ? 'same error' : 'other error'}</p>
+        ),
+      }
+    );
+    expect(await screen.findByText('same error')).toBeTruthy();
+    cleanup();
+
+    const recoverChunk = vi.fn(() => true);
+    renderErrorElement(
+      {
+        element: <Thrower error={chunkError()} throwing={{ current: true }} />,
+      },
+      { recoverChunk, reloadingFallback: <p>updating</p> }
+    );
+    expect(await screen.findByText('updating')).toBeTruthy();
+    expect(recoverChunk).toHaveBeenCalledTimes(1);
   });
 });
