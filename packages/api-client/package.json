@@ -33,6 +33,11 @@
       "@webbpulse/source": "./src/react.ts",
       "types": "./dist/react.d.ts",
       "import": "./dist/react.js"
+    },
+    "./testing": {
+      "@webbpulse/source": "./src/testing.ts",
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js"
     }
   },
   "scripts": {

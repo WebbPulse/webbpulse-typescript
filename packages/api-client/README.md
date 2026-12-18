@@ -910,6 +910,59 @@ from `@webbpulse/api-client`, formats the count with `Intl.NumberFormat`:
 classes, or its `placeholder` (nothing by default) while `isLoading` is true.
 A `useInfiniteList` result spreads straight into either.
 
+## The list-end trigger, from `@webbpulse/api-client/react`
+
+`useListEndTrigger` is the sentinel `useInfiniteList` uses, on its own, for a
+list paged some other way, such as `usePagedList` or a grouped load:
+
+```tsx
+import { useListEndTrigger } from '@webbpulse/api-client/react';
+
+const trigger = useListEndTrigger({
+  hasMore: page.hasMore,
+  loading: page.isFetchingNext,
+  onLoadMore: page.fetchNext,
+});
+
+return <div ref={trigger.ref} />;
+```
+
+- `ref` is a callback ref for an element at the end of the list. The hook
+  watches it with an IntersectionObserver, with `rootMargin` (default `400px`,
+  `DEFAULT_LIST_END_ROOT_MARGIN`) and an optional `root`, and calls
+  `onLoadMore` when it comes into range.
+- It never calls `onLoadMore` while `loading` is true or `hasMore` is false.
+  When `loading` clears while the element is still in range, it calls it
+  again, so a short page is followed by the next one.
+- `onLoadMore` is read through a ref; a new identity does not call it again.
+- `attached` is true while an observer is watching the element. Without
+  IntersectionObserver nothing is watched and `onLoadMore` is never called.
+- Changing the element or unmounting disconnects the observer.
+- The hook renders nothing and carries no styles; the foot, its count text,
+  skeleton and Retry stay in the product.
+
+### Testing a list end, from `@webbpulse/api-client/testing`
+
+A page renders its rows before React runs the effect that starts the
+observer, so a test that fires its fake observer straight after the rows
+appear can find nothing watching. Await `waitForListEndTrigger()` first:
+
+```ts
+import { waitForListEndTrigger } from '@webbpulse/api-client/testing';
+
+await screen.findByText('50+ issues');
+await waitForListEndTrigger();
+act(() => {
+  fakeObserver.fire(true);
+});
+```
+
+It resolves once `count` triggers (default 1) are attached, and rejects after
+`timeoutMs` (default 1000, `DEFAULT_LIST_END_WAIT_MS`).
+`attachedListEndTriggerCount()` reads the current number. The entry imports
+no test runner, testing library or React, and nothing in the main or `react`
+entries imports it, so it never reaches an application bundle.
+
 ## Persisting the cache, from `@webbpulse/api-client/react`
 
 `persistPolledQueryCache` keeps the shared `usePolledQuery` cache in IndexedDB,
@@ -1147,7 +1200,9 @@ and `QUERY_CACHE_DATABASE_NAME` with the types `PersistedQuery`,
 `useAllPages` with `prefetchPagedList`, the infinite list `useInfiniteList` with `Count`,
 `DEFAULT_INFINITE_ROOT_MARGIN`, `DEFAULT_INFINITE_RANGE_THRESHOLD` and the
 types `InfiniteListOptions`, `InfiniteListBaseOptions`, `InfiniteListResult`,
-`InfinitePageFetcher` and `CountProps`, the paged list types `CursorPage`, `PageFetcher`, `PageFetchContext`,
+`InfinitePageFetcher` and `CountProps`, the list-end trigger `useListEndTrigger` with
+`DEFAULT_LIST_END_ROOT_MARGIN` and the types `ListEndTriggerOptions` and
+`ListEndTriggerResult`, the paged list types `CursorPage`, `PageFetcher`, `PageFetchContext`,
 `PagedListOptions`, `PagedListBaseOptions`, `PagedListPollingOptions`,
 `PagedListStaticOptions`, `PagedListResult`, `PagedListSnapshot`, `PagedListOrder`,
 `PrefetchPagedListOptions`, `AllPagesOptions`, `AllPagesReasonOptions`, `AllPagesResult` and
@@ -1166,3 +1221,7 @@ and the types `PolledQueryOptions`, `PrefetchPolledQueryOptions`,
 `PolledQueryResult`, `PolledQueryFetcher`,
 `PolledQueryContext`, `ConditionalResponse`, `MutationWithRefetch`,
 `PersistPolledQueryCacheOptions` and `PolledQueryPersistence`.
+
+`@webbpulse/api-client/testing` exports `waitForListEndTrigger`,
+`attachedListEndTriggerCount`, the constant `DEFAULT_LIST_END_WAIT_MS` and the
+type `WaitForListEndTriggerOptions`.

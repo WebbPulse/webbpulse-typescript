@@ -4,16 +4,13 @@
  * renders any DOM of its own beyond a text node.
  */
 
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { formatCount, type CountState } from './count.js';
+import {
+  DEFAULT_LIST_END_ROOT_MARGIN,
+  useListEndTrigger,
+} from './list-end-trigger.js';
 import type { PagedResponse } from './paged-response.js';
 import {
   usePagedList,
@@ -100,9 +97,9 @@ export interface InfiniteListResult<T> extends CountState {
   /** True when `total` is a floor rather than the exact count. */
   totalIsLowerBound: boolean;
   /**
-   * A callback ref for the element at the end of the list. When it comes
-   * into view, within `rootMargin`, the next page is read, and the next after
-   * that while it stays in view.
+   * A callback ref for the element at the end of the list, from
+   * {@link useListEndTrigger}. When it comes into view, within `rootMargin`,
+   * the next page is read, and the next after that while it stays in view.
    */
   sentinelRef: (node: Element | null) => void;
   /**
@@ -125,8 +122,11 @@ export interface InfiniteListResult<T> extends CountState {
   refetch: () => void;
 }
 
-/** The sentinel's default `rootMargin`: read ahead by 400 pixels. */
-export const DEFAULT_INFINITE_ROOT_MARGIN = '400px';
+/**
+ * The sentinel's default `rootMargin`: read ahead by 400 pixels. The same
+ * value as {@link DEFAULT_LIST_END_ROOT_MARGIN}.
+ */
+export const DEFAULT_INFINITE_ROOT_MARGIN = DEFAULT_LIST_END_ROOT_MARGIN;
 
 /** The default number of rows from the end that `onRangeChange` reads at. */
 export const DEFAULT_INFINITE_RANGE_THRESHOLD = 10;
@@ -217,35 +217,6 @@ export function useInfiniteList<T>(
   const { items, hasMore, isLoading, isFetchingNext, error } = list;
   const { fetchNext, refetch } = list;
 
-  const [sentinel, setSentinel] = useState<Element | null>(null);
-  const [sentinelVisible, setSentinelVisible] = useState(false);
-
-  const sentinelRef = useCallback((node: Element | null): void => {
-    setSentinel(node);
-    if (node === null) {
-      setSentinelVisible(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (sentinel === null || typeof IntersectionObserver === 'undefined') {
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[entries.length - 1];
-        if (entry !== undefined) {
-          setSentinelVisible(entry.isIntersecting);
-        }
-      },
-      { root, rootMargin }
-    );
-    observer.observe(sentinel);
-    return () => {
-      observer.disconnect();
-    };
-  }, [sentinel, root, rootMargin]);
-
   const canAutoLoad =
     enabled &&
     items !== null &&
@@ -256,11 +227,13 @@ export function useInfiniteList<T>(
   const canAutoLoadRef = useRef(canAutoLoad);
   canAutoLoadRef.current = canAutoLoad;
 
-  useEffect(() => {
-    if (sentinelVisible && canAutoLoad) {
-      fetchNext();
-    }
-  }, [sentinelVisible, canAutoLoad, fetchNext]);
+  const { ref: sentinelRef } = useListEndTrigger({
+    hasMore: enabled && items !== null && hasMore && error === null,
+    loading: isLoading || isFetchingNext,
+    onLoadMore: fetchNext,
+    rootMargin,
+    root,
+  });
 
   const loadedCount = items === null ? 0 : items.length;
   const loadedCountRef = useRef(loadedCount);
