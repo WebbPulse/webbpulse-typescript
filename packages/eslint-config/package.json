@@ -39,7 +39,7 @@
     "@eslint-community/eslint-plugin-eslint-comments": "4.8.1",
     "@eslint/js": "^10.0.1",
     "eslint-config-prettier": "^10.1.9",
-    "eslint-plugin-jsdoc": "65.7.5",
+    "eslint-plugin-jsdoc": "65.8.2",
     "eslint-plugin-prettier": "5.5.7",
     "eslint-plugin-react-hooks": "7.1.1",
     "eslint-plugin-react-refresh": "0.5.8",
