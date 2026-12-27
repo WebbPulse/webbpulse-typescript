@@ -8,6 +8,7 @@ export default defineConfig({
     'src/meta.ts',
     'src/time.tsx',
     'src/react-router.tsx',
+    'src/react-router-lean.tsx',
   ],
   format: ['esm'],
   dts: false,

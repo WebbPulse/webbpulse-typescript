@@ -128,6 +128,27 @@ to reload, `fallback` shows instead. With both passed, nothing this package
 draws or says reaches the page. `summarizeRouteError(error)` gives the same
 summary anywhere else.
 
+A product that always passes its own fallbacks can leave the default
+`RouteErrorFallback` and `DEFAULT_ROUTE_ERROR_COPY` out of its bundle with
+`LeanRouteErrorBoundary` from `@webbpulse/app-shell/react-router/lean`. It
+takes the same props as `RouteErrorBoundary` except `copy` and `classNames`,
+and `fallback` is required. That entry also exports `summarizeRouteError` and
+the fallback prop types. `RouteErrorBoundary` is built on it, so the two
+behave the same.
+
+```tsx
+import { LeanRouteErrorBoundary } from '@webbpulse/app-shell/react-router/lean';
+
+<LeanRouteErrorBoundary
+  fallback={({ error, retry }) => (
+    <RouteErrorState error={error} retry={retry} />
+  )}
+  reloadingFallback={<BootSplash />}
+>
+  <Outlet />
+</LeanRouteErrorBoundary>;
+```
+
 ```tsx
 <RouteErrorBoundary
   fallback={({ error, retry }) => (
