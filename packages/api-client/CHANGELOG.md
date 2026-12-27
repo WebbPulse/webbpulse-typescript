@@ -1,5 +1,11 @@
 # @webbpulse/api-client
 
+## 0.36.1
+
+### Patch Changes
+
+- 6d7a91f: A polled `usePagedList` or `useAllPages` mounted again on a key invalidated while it was unmounted now reads page one at once instead of waiting a full `refetchInterval` to show the new rows.
+
 ## 0.36.0
 
 ### Minor Changes
