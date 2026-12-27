@@ -29,7 +29,6 @@ import {
 } from './react.js';
 import {
   invalidateQueries,
-  observeInvalidations,
   serializeQueryKey,
   subscribeToRefetch,
   type QueryKey,
@@ -69,10 +68,8 @@ export interface PagedListBaseOptions<T> {
    * older than this, or the key was invalidated or restored from persistence,
    * a list without `refetchInterval` reads the same pages again in the
    * background and swaps them in once all have landed, while a list with one
-   * leaves it to its page one tick. Invalidating the key while no list is
-   * mounted on it marks that tick stale too, so a polled list mounted again
-   * reads page one at once rather than a full interval later. Defaults to
-   * `refetchInterval` when set,
+   * marks its page one tick stale, so the tick reads page one at once rather
+   * than a full interval later. Defaults to `refetchInterval` when set,
    * and otherwise to {@link DEFAULT_POLL_INTERVAL_MS}.
    */
   staleTimeMs?: number;
@@ -363,53 +360,6 @@ const HEAD_KEY_PREFIX = '@webbpulse/api-client:paged-list-head';
  */
 function headKeyOf(key: string): QueryKey {
   return [HEAD_KEY_PREFIX, key];
-}
-
-/** How many enabled lists are mounted on each serialised key. */
-const mountedLists = new Map<string, number>();
-
-let observingLists = false;
-
-/**
- * Starts marking a list's page one tick stale whenever its key is invalidated
- * while no list is mounted on it, once. A mounted list reloads from page one
- * on the invalidation and rewrites the tick's entry itself, so marking it as
- * well would read page one twice.
- */
-function observeListInvalidations(): void {
-  if (observingLists) {
-    return;
-  }
-  observingLists = true;
-  observeInvalidations((key) => {
-    const head = headKeyOf(key);
-    if (!mountedLists.has(key) && getPolledQueryData(head) !== undefined) {
-      invalidateQueries(head);
-    }
-  });
-}
-
-/**
- * Counts a list as mounted on `key` until the returned release is called.
- *
- * @param key - The list's serialised query key.
- * @returns Releases the count; calling it again does nothing.
- */
-function holdMountedList(key: string): () => void {
-  mountedLists.set(key, (mountedLists.get(key) ?? 0) + 1);
-  let held = true;
-  return () => {
-    if (!held) {
-      return;
-    }
-    held = false;
-    const remaining = (mountedLists.get(key) ?? 1) - 1;
-    if (remaining > 0) {
-      mountedLists.set(key, remaining);
-    } else {
-      mountedLists.delete(key);
-    }
-  };
 }
 
 /**
@@ -755,14 +705,15 @@ function usePagedListState<T>(
       void read(serializedKey, undefined);
     } else {
       written.current = snapshot.items;
-      if (
-        !pollingRef.current &&
-        isPolledQueryStale(serializedKey, staleTimeRef.current)
-      ) {
-        void revalidate(
-          serializedKey,
-          drainAll ? Number.POSITIVE_INFINITY : snapshot.pageCount
-        );
+      if (isPolledQueryStale(serializedKey, staleTimeRef.current)) {
+        if (pollingRef.current) {
+          invalidateQueries(headKeyOf(serializedKey));
+        } else {
+          void revalidate(
+            serializedKey,
+            drainAll ? Number.POSITIVE_INFINITY : snapshot.pageCount
+          );
+        }
       }
     }
     return () => {
@@ -809,13 +760,7 @@ function usePagedListState<T>(
     if (!enabled) {
       return;
     }
-    observeListInvalidations();
-    const release = holdMountedList(serializedKey);
-    const unsubscribe = subscribeToRefetch(serializedKey, refetch);
-    return () => {
-      unsubscribe();
-      release();
-    };
+    return subscribeToRefetch(serializedKey, refetch);
   }, [enabled, serializedKey, refetch]);
 
   const fetchNext = useCallback((): void => {
