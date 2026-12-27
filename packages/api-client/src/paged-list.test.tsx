@@ -807,6 +807,78 @@ describe('usePagedList refetchInterval', () => {
     expect(result.current.items).toEqual([row('b'), row('a')]);
   });
 
+  it('reads page one at once when remounted after an unmount cut its reload short', async () => {
+    const server: Server = { head: [row('a')], tail: [], failHead: false };
+    const serve = serverFetcher(server);
+    let calls = 0;
+    const fetchPage = vi.fn(
+      (
+        cursor: string | undefined,
+        context: PageFetchContext
+      ): Promise<CursorPage<Row>> =>
+        ++calls === 2
+          ? new Promise((_resolve, reject) => {
+              context.signal?.addEventListener('abort', () => {
+                reject(new Error('aborted'));
+              });
+            })
+          : serve(cursor, context)
+    );
+    const options: PagedListOptions<Row> = {
+      fetchPage,
+      queryKey: 'rows-reload-cut',
+      refetchInterval: 30_000,
+      getKey,
+    };
+    const first = renderHook(() => usePagedList(options));
+    await settle();
+    expect(first.result.current.items).toEqual([row('a')]);
+
+    server.head = [row('b'), row('a')];
+    act(() => {
+      invalidateQueries('rows-reload-cut');
+    });
+    await settle();
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    first.unmount();
+
+    const second = renderHook(() => usePagedList(options));
+    expect(second.result.current.items).toEqual([row('a')]);
+    await settle();
+    expect(fetchPage).toHaveBeenCalledTimes(3);
+    expect(second.result.current.items).toEqual([row('b'), row('a')]);
+  });
+
+  it('reads page one at once when remounted after its reload failed', async () => {
+    const server: Server = { head: [row('a')], tail: [], failHead: false };
+    const fetchPage = serverFetcher(server);
+    const options: PagedListOptions<Row> = {
+      fetchPage,
+      queryKey: 'rows-reload-failed',
+      refetchInterval: 30_000,
+      getKey,
+    };
+    const first = renderHook(() => usePagedList(options));
+    await settle();
+
+    server.failHead = true;
+    act(() => {
+      invalidateQueries('rows-reload-failed');
+    });
+    await settle();
+    expect(headReads(fetchPage)).toBe(2);
+    expect(first.result.current.error).toBeInstanceOf(Error);
+    first.unmount();
+
+    server.failHead = false;
+    server.head = [row('b'), row('a')];
+    const second = renderHook(() => usePagedList(options));
+    expect(second.result.current.items).toEqual([row('a')]);
+    await settle();
+    expect(headReads(fetchPage)).toBe(3);
+    expect(second.result.current.items).toEqual([row('b'), row('a')]);
+  });
+
   it('requires getKey with refetchInterval at type level', () => {
     const fetchPage = serverFetcher({ head: [], tail: [], failHead: false });
     // @ts-expect-error getKey is required with refetchInterval
