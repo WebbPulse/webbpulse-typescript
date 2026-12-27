@@ -22,6 +22,9 @@ updates:
     cooldown:
       default-days: 7
       semver-major-days: 14
+    ignore:
+      - dependency-name: 'typescript'
+        update-types: ['version-update:semver-major']
     groups:
       vitest:
         patterns: ['vitest', '@vitest/*']
