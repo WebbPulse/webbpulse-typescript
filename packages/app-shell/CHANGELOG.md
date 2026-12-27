@@ -1,5 +1,11 @@
 # @webbpulse/app-shell
 
+## 0.7.0
+
+### Minor Changes
+
+- Add `LeanRouteErrorBoundary` in `@webbpulse/app-shell/react-router/lean` (PLAT-828): the route error boundary with a required `fallback`, in an entry that never imports `RouteErrorFallback` or `DEFAULT_ROUTE_ERROR_COPY`, so a product that draws its own fallbacks leaves the default copy out of its bundle. It takes `reloadingFallback`, `resetKey`, `onError` and `recoverChunk` as before, and the entry also exports `summarizeRouteError` and the fallback prop types. `RouteErrorBoundary` is now built on it with no API change, and `@webbpulse/app-shell/react-router` re-exports the lean boundary too.
+
 ## 0.6.0
 
 ### Minor Changes

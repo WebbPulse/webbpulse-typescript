@@ -5,58 +5,34 @@
  * stale-chunk recovery. Their default fallback never shows the thrown error's
  * own text: every word it draws comes from {@link RouteErrorCopy}. Pass
  * `fallback` and `reloadingFallback` to draw everything yourself, unstyled and
- * without any of this package's copy.
+ * without any of this package's copy, or import `LeanRouteErrorBoundary` from
+ * `@webbpulse/app-shell/react-router/lean` to leave the default fallback and
+ * its copy out of the bundle.
  *
  * @packageDocumentation
  */
 
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useRevalidator, useRouteError } from 'react-router-dom';
+
+import { joinChunkReload } from './chunk';
 import {
-  useEffect,
-  useRef,
-  useState,
-  type ErrorInfo,
-  type ReactNode,
-} from 'react';
-import {
-  isRouteErrorResponse,
-  useLocation,
-  useRevalidator,
-  useRouteError,
-} from 'react-router-dom';
+  LeanRouteErrorBoundary,
+  summarizeRouteError,
+  type LeanRouteErrorBoundaryProps,
+  type RouteErrorFallbackProps,
+  type RouteErrorKind,
+} from './react-router-lean';
+import { withReloadingFallback } from './route-fallback';
 
-import { isChunkLoadError, joinChunkReload } from './chunk';
-import { ErrorBoundary } from './ErrorBoundary';
-
-/**
- * What went wrong: `not-found` for a 404 response, `response` for any other
- * thrown response, `chunk` for a code chunk that failed to load, and `error`
- * for anything else.
- */
-export type RouteErrorKind = 'not-found' | 'response' | 'chunk' | 'error';
-
-/** A thrown value reduced to what a fallback may safely show. */
-export interface RouteErrorSummary {
-  /** What went wrong. */
-  kind: RouteErrorKind;
-  /** The HTTP status of a thrown response, otherwise undefined. */
-  status: number | undefined;
-}
-
-/** What a route fallback is handed: what went wrong and how to recover. */
-export interface RouteErrorFallbackProps extends RouteErrorSummary {
-  /**
-   * The value that was thrown, for reporting or for telling errors apart.
-   * Its message can carry internal detail, so think before showing it.
-   */
-  error: unknown;
-  /**
-   * Whether a page reload for a chunk error is already on its way, so the
-   * fallback can draw a loading screen rather than an error.
-   */
-  reloading: boolean;
-  /** Renders the route again, or reloads the page for a chunk error. */
-  retry: () => void;
-}
+export {
+  LeanRouteErrorBoundary,
+  summarizeRouteError,
+  type LeanRouteErrorBoundaryProps,
+  type RouteErrorFallbackProps,
+  type RouteErrorKind,
+  type RouteErrorSummary,
+} from './react-router-lean';
 
 /** The words shown for one kind of route error. */
 export interface RouteErrorMessage {
@@ -144,17 +120,10 @@ export interface RouteErrorHandlingProps {
 }
 
 /** Props for {@link RouteErrorBoundary}. */
-export interface RouteErrorBoundaryProps extends RouteErrorHandlingProps {
-  /** The routes to guard. */
-  children?: ReactNode;
-  /**
-   * Clears a caught error when it changes. Defaults to the location's
-   * pathname, so navigating to another page recovers.
-   */
-  resetKey?: string;
-  /** Told about every caught error, with React's component stack. */
-  onError?: (error: unknown, info: ErrorInfo) => void;
-}
+export interface RouteErrorBoundaryProps
+  extends
+    RouteErrorHandlingProps,
+    Omit<LeanRouteErrorBoundaryProps, keyof RouteErrorHandlingProps> {}
 
 /** Props for {@link RouteErrorElement}. */
 export interface RouteErrorElementProps extends RouteErrorHandlingProps {
@@ -171,26 +140,6 @@ export interface RouteErrorFallbackComponentProps extends Omit<
   copy?: Partial<RouteErrorCopy>;
   /** Class names for each part. */
   classNames?: RouteErrorFallbackClassNames;
-}
-
-/**
- * Reduces a thrown value to its kind and status, dropping its message so no
- * caller is tempted to show it.
- *
- * @param error - The value a route threw or the router caught.
- * @returns What went wrong, and the status of a thrown response.
- */
-export function summarizeRouteError(error: unknown): RouteErrorSummary {
-  if (isRouteErrorResponse(error)) {
-    return {
-      kind: error.status === 404 ? 'not-found' : 'response',
-      status: error.status,
-    };
-  }
-  return {
-    kind: isChunkLoadError(error) ? 'chunk' : 'error',
-    status: undefined,
-  };
 }
 
 /**
@@ -251,15 +200,7 @@ export function RouteErrorFallback(
 function fallbackOf(
   props: RouteErrorHandlingProps
 ): (fallbackProps: RouteErrorFallbackProps) => ReactNode {
-  const draw = errorFallbackOf(props);
-  const { reloadingFallback } = props;
-  if (reloadingFallback === undefined) return draw;
-  return (fallbackProps) => {
-    if (!fallbackProps.reloading) return draw(fallbackProps);
-    return typeof reloadingFallback === 'function'
-      ? reloadingFallback()
-      : reloadingFallback;
-  };
+  return withReloadingFallback(errorFallbackOf(props), props.reloadingFallback);
 }
 
 /**
@@ -296,21 +237,20 @@ function errorFallbackOf(
  * @returns The routes, or the fallback after they threw.
  */
 export function RouteErrorBoundary(props: RouteErrorBoundaryProps): ReactNode {
-  const { pathname } = useLocation();
-  const draw = fallbackOf(props);
   return (
-    <ErrorBoundary
-      resetKey={props.resetKey ?? pathname}
+    <LeanRouteErrorBoundary
+      fallback={errorFallbackOf(props)}
+      {...(props.reloadingFallback === undefined
+        ? {}
+        : { reloadingFallback: props.reloadingFallback })}
+      {...(props.resetKey === undefined ? {} : { resetKey: props.resetKey })}
       {...(props.onError === undefined ? {} : { onError: props.onError })}
       {...(props.recoverChunk === undefined
         ? {}
         : { recoverChunk: props.recoverChunk })}
-      fallback={({ error, retry, reloading }) =>
-        draw({ ...summarizeRouteError(error), error, reloading, retry })
-      }
     >
       {props.children}
-    </ErrorBoundary>
+    </LeanRouteErrorBoundary>
   );
 }
 
