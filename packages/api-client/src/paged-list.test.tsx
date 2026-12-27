@@ -738,6 +738,75 @@ describe('usePagedList refetchInterval', () => {
     ]);
   });
 
+  it('reads page one at once when remounted on a key invalidated while unmounted', async () => {
+    const server: Server = { head: [row('a')], tail: [], failHead: false };
+    const fetchPage = serverFetcher(server);
+    const options: PagedListOptions<Row> = {
+      fetchPage,
+      queryKey: ['rows-remount', 'invalidated'],
+      refetchInterval: 30_000,
+      getKey,
+    };
+    const first = renderHook(() => usePagedList(options));
+    await settle();
+    expect(first.result.current.items).toEqual([row('a')]);
+    first.unmount();
+
+    server.head = [row('b'), row('a')];
+    invalidateQueries([['rows-remount', 'invalidated']]);
+    const second = renderHook(() => usePagedList(options));
+    expect(second.result.current.items).toEqual([row('a')]);
+    await settle();
+    expect(headReads(fetchPage)).toBe(2);
+    expect(second.result.current.items).toEqual([row('b'), row('a')]);
+  });
+
+  it('leaves a remount on a fresh key to its tick', async () => {
+    const server: Server = { head: [row('a')], tail: [], failHead: false };
+    const fetchPage = serverFetcher(server);
+    const options: PagedListOptions<Row> = {
+      fetchPage,
+      queryKey: 'rows-remount-fresh',
+      refetchInterval: 30_000,
+      getKey,
+    };
+    const first = renderHook(() => usePagedList(options));
+    await settle();
+    first.unmount();
+
+    server.head = [row('b'), row('a')];
+    const second = renderHook(() => usePagedList(options));
+    await settle();
+    expect(headReads(fetchPage)).toBe(1);
+    expect(second.result.current.items).toEqual([row('a')]);
+
+    await advance(30_000);
+    expect(headReads(fetchPage)).toBe(2);
+    expect(second.result.current.items).toEqual([row('b'), row('a')]);
+  });
+
+  it('reads page one once when its key is invalidated while mounted', async () => {
+    const server: Server = { head: [row('a')], tail: [], failHead: false };
+    const fetchPage = serverFetcher(server);
+    const { result } = renderHook(() =>
+      usePagedList({
+        fetchPage,
+        queryKey: 'rows-invalidated-mounted',
+        refetchInterval: 30_000,
+        getKey,
+      })
+    );
+    await settle();
+
+    server.head = [row('b'), row('a')];
+    act(() => {
+      invalidateQueries('rows-invalidated-mounted');
+    });
+    await settle();
+    expect(headReads(fetchPage)).toBe(2);
+    expect(result.current.items).toEqual([row('b'), row('a')]);
+  });
+
   it('requires getKey with refetchInterval at type level', () => {
     const fetchPage = serverFetcher({ head: [], tail: [], failHead: false });
     // @ts-expect-error getKey is required with refetchInterval
@@ -798,6 +867,34 @@ describe('useAllPages refetchInterval', () => {
     expect(result.current.pageCount).toBe(2);
     expect(headReads(fetchPage)).toBe(2);
     expect(fetchPage).toHaveBeenCalledTimes(3);
+  });
+
+  it('reads page one at once when remounted on a key invalidated while unmounted', async () => {
+    const server: Server = {
+      head: [row('a')],
+      tail: [[row('c')]],
+      failHead: false,
+    };
+    const fetchPage = serverFetcher(server);
+    const options: AllPagesOptions<Row> = {
+      reason: 'completeness-critical',
+      fetchPage,
+      queryKey: 'all-remount-invalidated',
+      refetchInterval: 30_000,
+      getKey,
+    };
+    const first = renderHook(() => useAllPages(options));
+    await settle();
+    expect(first.result.current.items).toEqual([row('a'), row('c')]);
+    first.unmount();
+
+    server.head = [row('b'), row('a')];
+    invalidateQueries('all-remount-invalidated');
+    const second = renderHook(() => useAllPages(options));
+    expect(second.result.current.items).toEqual([row('a'), row('c')]);
+    await settle();
+    expect(headReads(fetchPage)).toBe(2);
+    expect(second.result.current.items).toEqual([row('b'), row('a'), row('c')]);
   });
 
   it('pauses while the document is hidden and resumes when it is visible', async () => {
