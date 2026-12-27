@@ -41,7 +41,7 @@
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.0",
-    "@types/react": "^19.2.2",
+    "@types/react": "^19.3.4",
     "@webbpulse/auth": "0.45.1",
     "@webbpulse/tsconfig": "0.13.0",
     "react": "^19.3.1",
