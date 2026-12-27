@@ -1,5 +1,11 @@
 # @webbpulse/eslint-config
 
+## 0.18.1
+
+### Patch Changes
+
+- ea8a130: Bump `@sentry/browser` to 11.27.0 in `@webbpulse/error-reporting` and `eslint-plugin-jsdoc` to 65.8.2 in `@webbpulse/eslint-config`.
+
 ## 0.18.0
 
 ### Minor Changes
