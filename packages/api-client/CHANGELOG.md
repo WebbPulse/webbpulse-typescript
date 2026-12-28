@@ -1,5 +1,15 @@
 # @webbpulse/api-client
 
+## 0.37.0
+
+### Minor Changes
+
+- 0e31b8d: `useInfiniteList` keeps reading while its sentinel stays in view when `fetchPage` resolves at once, such as with empty pages that still carry a cursor, instead of stopping after a page or two. `useListEndTrigger` takes an optional `pageCount` for the same case. `InfiniteListOptions` now declares `staleTimeMs`, `cacheTimeMs` and `auth`, with the meaning they have for `usePagedList`.
+
+### Patch Changes
+
+- cc53382: Pick up the December 27 minor and patch dependency bumps: `@types/react` 19.3.4, `react-router-dom` 7.18.8, `vite` 8.4.4, `@sentry/browser` 11.28.0, `eslint-plugin-jsdoc` 65.8.8, `typescript-eslint` 8.76.0 and the Radix UI primitives.
+
 ## 0.36.2
 
 ### Patch Changes
