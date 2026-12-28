@@ -167,6 +167,31 @@ describe('useListEndTrigger', () => {
     expect(onLoadMore).toHaveBeenCalledTimes(2);
   });
 
+  it('calls onLoadMore again when pageCount changes while still in range', () => {
+    const { result, onLoadMore, rerender } = renderTrigger({
+      hasMore: true,
+      loading: false,
+      pageCount: 1,
+    });
+    act(() => {
+      result.current.ref(document.createElement('div'));
+    });
+    act(() => {
+      liveObserver().fire(true);
+    });
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+    rerender({ hasMore: true, loading: false, pageCount: 2 });
+    expect(onLoadMore).toHaveBeenCalledTimes(2);
+    rerender({ hasMore: true, loading: true, pageCount: 3 });
+    rerender({ hasMore: false, loading: false, pageCount: 4 });
+    expect(onLoadMore).toHaveBeenCalledTimes(2);
+    act(() => {
+      liveObserver().fire(false);
+    });
+    rerender({ hasMore: true, loading: false, pageCount: 5 });
+    expect(onLoadMore).toHaveBeenCalledTimes(2);
+  });
+
   it('does not call onLoadMore again once the sentinel has left range', () => {
     const { result, onLoadMore, rerender } = renderTrigger({
       hasMore: true,

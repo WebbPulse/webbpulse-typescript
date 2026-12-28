@@ -14,6 +14,7 @@ import {
   clearPolledQueryCache,
   useInfiniteList,
   type InfiniteListOptions,
+  type PagedListOptions,
   type PageFetchContext,
 } from './react.js';
 
@@ -201,6 +202,33 @@ describe('useInfiniteList', () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
     expect(fetchPage).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps reading while the sentinel stays in view when empty pages resolve at once', async () => {
+    const fetchPage = pagesOf([[], [], [], [], ['last']]);
+    const { result } = renderHook(() =>
+      useInfiniteList({ fetchPage, queryKey: 'infinite-empty-pages' })
+    );
+    await waitFor(() => {
+      expect(result.current.items).toEqual([]);
+    });
+    act(() => {
+      result.current.sentinelRef(document.createElement('div'));
+    });
+    act(() => {
+      liveObserver().fire(true);
+    });
+    await waitFor(() => {
+      expect(result.current.items).toEqual(['last']);
+    });
+    expect(fetchPage.mock.calls.map((call) => call[0])).toEqual([
+      undefined,
+      'c1',
+      'c2',
+      'c3',
+      'c4',
+    ]);
+    expect(result.current.hasMore).toBe(false);
   });
 
   it('stops reading when the sentinel leaves view', async () => {
@@ -497,6 +525,39 @@ describe('useInfiniteList', () => {
     });
     expect(result.current.hasMore).toBe(false);
     expect(fetchPage).toHaveBeenCalledTimes(3);
+  });
+
+  it('drops the rows on unmount when cacheTimeMs is 0', async () => {
+    const fetchPage = vi
+      .fn<() => Promise<PagedResponse<string>>>()
+      .mockResolvedValueOnce(page(['a'], null))
+      .mockResolvedValueOnce(page(['b', 'a'], null));
+    const options: InfiniteListOptions<string> = {
+      fetchPage,
+      queryKey: 'infinite-cache-time',
+      cacheTimeMs: 0,
+    };
+    const first = renderHook(() => useInfiniteList(options));
+    await waitFor(() => {
+      expect(first.result.current.items).toEqual(['a']);
+    });
+    first.unmount();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+
+    const second = renderHook(() => useInfiniteList(options));
+    expect(second.result.current.items).toBeNull();
+    await waitFor(() => {
+      expect(second.result.current.items).toEqual(['b', 'a']);
+    });
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes the cache and auth options usePagedList takes', () => {
+    expectTypeOf<
+      Pick<InfiniteListOptions<string>, 'staleTimeMs' | 'cacheTimeMs' | 'auth'>
+    >().toEqualTypeOf<
+      Pick<PagedListOptions<string>, 'staleTimeMs' | 'cacheTimeMs' | 'auth'>
+    >();
   });
 
   it('requires getKey whenever refetchInterval is set', () => {

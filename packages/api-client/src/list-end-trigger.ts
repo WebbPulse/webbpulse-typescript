@@ -18,6 +18,14 @@ export interface ListEndTriggerOptions {
   /** True while a page is in flight. Nothing is asked for while it is true. */
   loading: boolean;
   /**
+   * How many pages have been read, such as `pageCount` from `usePagedList`.
+   * When it changes while the element is still in range, `onLoadMore` is
+   * called again, under the same `loading` and `hasMore` rules. Pass it when a
+   * page can resolve at once: React may then batch `loading` turning on and
+   * off into one render, where the trigger never sees it clear.
+   */
+  pageCount?: number;
+  /**
    * Asks for the next page. Read through a ref, so an inline closure is fine
    * and a new identity never fires it again on its own.
    */
@@ -52,7 +60,8 @@ export interface ListEndTriggerResult {
  * comes within `rootMargin` of the root. It never calls it while `loading` is
  * true or `hasMore` is false. When `loading` clears, or `hasMore` turns true,
  * while the element is still in range, it calls `onLoadMore` again, so a page
- * too short to push the end out of range is followed by the next one.
+ * too short to push the end out of range is followed by the next one. A change
+ * of `pageCount` does the same, for a page that lands before `loading` renders.
  *
  * Without IntersectionObserver the element counts as in range as soon as the
  * ref is set: `attached` turns true and `onLoadMore` is called straight away,
@@ -80,6 +89,7 @@ export function useListEndTrigger(
   const {
     hasMore,
     loading,
+    pageCount,
     onLoadMore,
     rootMargin = DEFAULT_LIST_END_ROOT_MARGIN,
     root = null,
@@ -136,7 +146,7 @@ export function useListEndTrigger(
     if (inRange && ready) {
       onLoadMoreRef.current();
     }
-  }, [inRange, ready]);
+  }, [inRange, ready, pageCount]);
 
   return { ref, attached };
 }
