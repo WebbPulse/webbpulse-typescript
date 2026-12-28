@@ -888,10 +888,13 @@ return (
 - At most one request is in flight. A trigger that arrives meanwhile is
   ignored, and unmounting or changing `queryKey` aborts the read in flight.
 - A failure sets `error` and stops automatic loading. Nothing retries on its
-  own: `retry()` re-reads whatever failed, page one or the next page, and
-  resumes. `fetchNext()` reads the next page on demand, error or not.
+  own: `retry()` re-reads whatever failed, whether page one, the next page or
+  the background re-read of a cached list, and resumes. `fetchNext()` reads the next page on demand, error or not.
 - `total` and `totalIsLowerBound` come from page one and stay while later
-  pages report null. `loadedCount` is the rows read so far.
+  pages report null. They are cached with the rows, so a list mounted again on
+  its key has them at once. A `prefetchPagedList` fetcher that warms one returns
+  `total` and `totalIsLowerBound` beside `items` and `nextCursor`.
+  `loadedCount` is the rows read so far.
 - `refetchInterval` and `getKey` work exactly as for `usePagedList`, with
   `getKey` required whenever the interval is set. So do `staleTimeMs`,
   `cacheTimeMs` and `auth`; `cacheTimeMs: 0` makes a list in a dialog start

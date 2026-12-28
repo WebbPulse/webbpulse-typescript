@@ -12,6 +12,7 @@ import {
 import type { PagedResponse } from './paged-response.js';
 import {
   clearPolledQueryCache,
+  prefetchPagedList,
   useInfiniteList,
   type InfiniteListOptions,
   type PagedListOptions,
@@ -551,6 +552,117 @@ describe('useInfiniteList', () => {
     });
     expect(fetchPage).toHaveBeenCalledTimes(2);
   });
+
+  it('keeps the total when it mounts from the cache', async () => {
+    const fetchPage = vi.fn((): Promise<PagedResponse<string>> =>
+      Promise.resolve({ ...page(['a'], 'c1', 40), total_is_lower_bound: true })
+    );
+    const options = {
+      fetchPage,
+      queryKey: 'infinite-cached-total',
+      staleTimeMs: 60_000,
+    };
+    const first = renderHook(() => useInfiniteList(options));
+    await waitFor(() => {
+      expect(first.result.current.total).toBe(40);
+    });
+    first.unmount();
+
+    const second = renderHook(() => useInfiniteList(options));
+    expect(second.result.current.items).toEqual(['a']);
+    expect(second.result.current.total).toBe(40);
+    expect(second.result.current.totalIsLowerBound).toBe(true);
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes the total from a prefetched page one', async () => {
+    await prefetchPagedList({
+      queryKey: 'infinite-prefetched-total',
+      fetchPage: () =>
+        Promise.resolve({ items: ['a'], nextCursor: 'c1', total: 12 }),
+    });
+    const fetchPage = pagesOf([['a'], ['b']], 12);
+    const { result } = renderHook(() =>
+      useInfiniteList({
+        fetchPage,
+        queryKey: 'infinite-prefetched-total',
+        staleTimeMs: 60_000,
+      })
+    );
+    expect(result.current.items).toEqual(['a']);
+    expect(result.current.total).toBe(12);
+    expect(fetchPage).not.toHaveBeenCalled();
+  });
+
+  it('caches a total a tick changed while the rows stayed the same', async () => {
+    let total = 5;
+    const fetchPage = vi.fn((): Promise<PagedResponse<string>> =>
+      Promise.resolve(page(['a'], 'c1', total))
+    );
+    const queryKey = 'infinite-ticked-total';
+    const first = renderHook(() =>
+      useInfiniteList({
+        fetchPage,
+        queryKey,
+        refetchInterval: 20,
+        getKey: (item: string) => item,
+      })
+    );
+    await waitFor(() => {
+      expect(first.result.current.total).toBe(5);
+    });
+    total = 6;
+    await waitFor(() => {
+      expect(first.result.current.total).toBe(6);
+    });
+    first.unmount();
+
+    const second = renderHook(() =>
+      useInfiniteList({ fetchPage, queryKey, staleTimeMs: 60_000 })
+    );
+    expect(second.result.current.total).toBe(6);
+  });
+
+  it.each([
+    { name: 'a complete list', nextCursor: null },
+    { name: 'a list with more pages', nextCursor: 'c1' },
+  ])(
+    'retries a failed revalidation of $name and keeps its rows meanwhile',
+    async ({ nextCursor }) => {
+      const queryKey = ['infinite-revalidate', nextCursor];
+      const failure = new Error('offline');
+      const fetchPage = vi
+        .fn<(cursor: string | undefined) => Promise<PagedResponse<string>>>()
+        .mockResolvedValueOnce(page(['old'], nextCursor, 1))
+        .mockRejectedValueOnce(failure)
+        .mockResolvedValueOnce(page(['new'], nextCursor, 2));
+      const options = { fetchPage, queryKey, staleTimeMs: 0 };
+      const first = renderHook(() => useInfiniteList(options));
+      await waitFor(() => {
+        expect(first.result.current.items).toEqual(['old']);
+      });
+      first.unmount();
+
+      const { result } = renderHook(() => useInfiniteList(options));
+      await waitFor(() => {
+        expect(result.current.error).toBe(failure);
+      });
+      act(() => {
+        result.current.retry();
+      });
+      expect(result.current.items).toEqual(['old']);
+      await waitFor(() => {
+        expect(result.current.items).toEqual(['new']);
+      });
+      expect(result.current.error).toBeNull();
+      expect(result.current.total).toBe(2);
+      expect(fetchPage.mock.calls.map((call) => call[0])).toEqual([
+        undefined,
+        undefined,
+        undefined,
+      ]);
+    }
+  );
 
   it('takes the cache and auth options usePagedList takes', () => {
     expectTypeOf<

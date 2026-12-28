@@ -22,6 +22,37 @@ export interface CursorPage<T> {
   items: readonly T[];
   /** The cursor that reads the page after this one, or nothing at the end. */
   nextCursor: string | null | undefined;
+  /**
+   * How many rows match the query, read from page one only. A paged list keeps
+   * it in its cached snapshot, so `useInfiniteList` still has a total when it
+   * mounts from a cached or prefetched page one.
+   */
+  total?: number | null;
+  /** True when `total` is a floor rather than the exact count. */
+  totalIsLowerBound?: boolean;
+}
+
+/** The server's row count for a list, as page one reported it. */
+export interface PageCount {
+  /** How many rows match the query, or null when the server did not count. */
+  total: number | null;
+  /** True when `total` is a floor rather than the exact count. */
+  totalIsLowerBound: boolean;
+}
+
+/**
+ * The row count a page carries, with an absent field read as not counted.
+ *
+ * @param page - The page, or a snapshot built from page one.
+ * @returns The count.
+ */
+export function pageCountOf(
+  page: Pick<CursorPage<unknown>, 'total' | 'totalIsLowerBound'>
+): PageCount {
+  return {
+    total: page.total ?? null,
+    totalIsLowerBound: page.totalIsLowerBound ?? false,
+  };
 }
 
 /**
@@ -117,6 +148,8 @@ export interface CollectedPages<T> {
   pageCount: number;
   /** The cursor the last page was read with, or undefined for page one. */
   lastCursor: string | undefined;
+  /** The row count page one reported. */
+  count: PageCount;
 }
 
 /**
@@ -142,17 +175,21 @@ export async function collectPages<T>(
   let next: string | undefined;
   let lastCursor: string | undefined;
   let pageCount = 0;
+  let count: PageCount = { total: null, totalIsLowerBound: false };
   do {
     signal.throwIfAborted();
     readWith.add(next);
     lastCursor = next;
     const page = await fetchPage(next, { signal });
     signal.throwIfAborted();
+    if (next === undefined) {
+      count = pageCountOf(page);
+    }
     items = appendPage(items, page.items, getKey);
     pageCount += 1;
     next = nextCursorOf(page, readWith);
   } while (next !== undefined && pageCount < maxPages);
-  return { items, nextCursor: next, pageCount, lastCursor };
+  return { items, nextCursor: next, pageCount, lastCursor, count };
 }
 
 /** Options for {@link readAllPages}. */

@@ -4,7 +4,7 @@
  * renders any DOM of its own beyond a text node.
  */
 
-import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, type ReactNode } from 'react';
 
 import { formatCount, type CountState } from './count.js';
 import {
@@ -13,14 +13,14 @@ import {
 } from './list-end-trigger.js';
 import type { PagedResponse } from './paged-response.js';
 import {
-  usePagedList,
+  usePagedListState,
   type CursorPage,
   type PagedListBaseOptions,
   type PagedListPollingOptions,
   type PagedListStaticOptions,
   type PageFetchContext,
 } from './paged-list.js';
-import { serializeQueryKey, type QueryKey } from './refetch-registry.js';
+import { type QueryKey } from './refetch-registry.js';
 
 /**
  * Reads one page as the API sends it. `cursor` is undefined for page one and
@@ -138,21 +138,19 @@ export const DEFAULT_INFINITE_ROOT_MARGIN = DEFAULT_LIST_END_ROOT_MARGIN;
 /** The default number of rows from the end that `onRangeChange` reads at. */
 export const DEFAULT_INFINITE_RANGE_THRESHOLD = 10;
 
-/** Page one's count, tagged with the key it was read for. */
-interface TotalSnapshot {
-  key: string;
-  total: number | null;
-  totalIsLowerBound: boolean;
-}
-
 /**
  * Converts a wire page into the {@link CursorPage} {@link usePagedList} reads.
  *
  * @param page - The page as the API sent it.
- * @returns The rows and the next cursor.
+ * @returns The rows, the next cursor and the count.
  */
 function toCursorPage<T>(page: PagedResponse<T>): CursorPage<T> {
-  return { items: page.items, nextCursor: page.next_cursor };
+  return {
+    items: page.items,
+    nextCursor: page.next_cursor,
+    total: page.total,
+    totalIsLowerBound: page.total_is_lower_bound,
+  };
 }
 
 /**
@@ -163,7 +161,8 @@ function toCursorPage<T>(page: PagedResponse<T>): CursorPage<T> {
  * until `retry` is called; nothing retries on its own.
  *
  * The total comes from page one, the only page the server counts on, and
- * later pages' null totals never replace it. Pass the result to
+ * later pages' null totals never replace it. It is cached with the rows, so a
+ * list drawn from the cache has it too. Pass the result to
  * {@link formatCount} or {@link Count} for the "N+" display.
  *
  * @param options - The page fetcher, the list's key, the sentinel's observer
@@ -196,33 +195,22 @@ export function useInfiniteList<T>(
 ): InfiniteListResult<T> {
   const {
     fetchPage,
-    queryKey,
     enabled = true,
     rootMargin = DEFAULT_INFINITE_ROOT_MARGIN,
     root = null,
     rangeThreshold = DEFAULT_INFINITE_RANGE_THRESHOLD,
   } = options;
-  const serializedKey = serializeQueryKey(queryKey);
-  const [totalSnapshot, setTotalSnapshot] = useState<TotalSnapshot | null>(
-    null
-  );
 
-  const list = usePagedList<T>({
-    ...options,
-    fetchPage: async (cursor, context) => {
-      const page = await fetchPage(cursor, context);
-      if (cursor === undefined && !context.signal.aborted) {
-        setTotalSnapshot({
-          key: serializedKey,
-          total: page.total,
-          totalIsLowerBound: page.total_is_lower_bound,
-        });
-      }
-      return toCursorPage(page);
+  const list = usePagedListState<T>(
+    {
+      ...options,
+      fetchPage: async (cursor, context) =>
+        toCursorPage(await fetchPage(cursor, context)),
     },
-  });
+    false
+  );
   const { items, hasMore, isLoading, isFetchingNext, error, pageCount } = list;
-  const { fetchNext, refetch } = list;
+  const { count, fetchNext, refetch, retry } = list;
 
   const canAutoLoad =
     enabled &&
@@ -262,20 +250,8 @@ export function useInfiniteList<T>(
     [fetchNext]
   );
 
-  const retry = useCallback((): void => {
-    if (items === null) {
-      refetch();
-      return;
-    }
-    fetchNext();
-  }, [items, refetch, fetchNext]);
-
-  const current =
-    enabled && totalSnapshot !== null && totalSnapshot.key === serializedKey
-      ? totalSnapshot
-      : null;
-  const total = current === null ? null : current.total;
-  const totalIsLowerBound = current !== null && current.totalIsLowerBound;
+  const total = enabled ? (count?.total ?? null) : null;
+  const totalIsLowerBound = enabled && (count?.totalIsLowerBound ?? false);
 
   return useMemo(
     () => ({
