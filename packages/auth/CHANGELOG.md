@@ -1,5 +1,11 @@
 # @webbpulse/auth
 
+## 0.45.2
+
+### Patch Changes
+
+- cc53382: Pick up the December 27 minor and patch dependency bumps: `@types/react` 19.3.4, `react-router-dom` 7.18.8, `vite` 8.4.4, `@sentry/browser` 11.28.0, `eslint-plugin-jsdoc` 65.8.8, `typescript-eslint` 8.76.0 and the Radix UI primitives.
+
 ## 0.45.1
 
 ### Patch Changes

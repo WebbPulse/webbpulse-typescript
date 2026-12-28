@@ -1,6 +1,6 @@
 {
   "name": "@webbpulse/auth",
-  "version": "0.45.1",
+  "version": "0.45.2",
   "description": "Framework free session helpers for WebbPulse applications, with an optional React entry point.",
   "license": "UNLICENSED",
   "type": "module",
@@ -75,7 +75,7 @@
   "devDependencies": {
     "@testing-library/react": "^16.3.0",
     "@types/react": "^19.3.4",
-    "@webbpulse/api-client": "0.36.2",
+    "@webbpulse/api-client": "0.37.0",
     "@webbpulse/tsconfig": "0.13.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
