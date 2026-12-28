@@ -1,5 +1,11 @@
 # @webbpulse/api-client
 
+## 0.38.0
+
+### Minor Changes
+
+- 8d3b03f: `useInfiniteList` keeps its `total` and `totalIsLowerBound` when it mounts from the shared cache: page one's count is now stored in the `PagedListSnapshot` beside the rows. `CursorPage` takes the same two optional fields, so `prefetchPagedList` can warm them. `retry` now repeats a failed background re-read of a cached list, with its rows kept on screen, instead of doing nothing on a complete list.
+
 ## 0.37.0
 
 ### Minor Changes
