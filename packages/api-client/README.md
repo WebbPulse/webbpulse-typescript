@@ -893,7 +893,9 @@ return (
 - `total` and `totalIsLowerBound` come from page one and stay while later
   pages report null. `loadedCount` is the rows read so far.
 - `refetchInterval` and `getKey` work exactly as for `usePagedList`, with
-  `getKey` required whenever the interval is set.
+  `getKey` required whenever the interval is set. So do `staleTimeMs`,
+  `cacheTimeMs` and `auth`; `cacheTimeMs: 0` makes a list in a dialog start
+  from page one each time it opens.
 - The hook renders nothing and carries no styles.
 
 `formatCount({ total, totalIsLowerBound, loadedCount, hasMore }, locale?)`,
@@ -933,7 +935,9 @@ return <div ref={trigger.ref} />;
   `onLoadMore` when it comes into range.
 - It never calls `onLoadMore` while `loading` is true or `hasMore` is false.
   When `loading` clears while the element is still in range, it calls it
-  again, so a short page is followed by the next one.
+  again, so a short page is followed by the next one. Pass `pageCount` when a
+  page can resolve at once, before `loading` ever renders as true; a change of
+  it does the same.
 - `onLoadMore` is read through a ref; a new identity does not call it again.
 - `attached` is true while the trigger is live on an element.
 - Without IntersectionObserver the element counts as in range as soon as the

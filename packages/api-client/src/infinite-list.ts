@@ -15,6 +15,7 @@ import type { PagedResponse } from './paged-response.js';
 import {
   usePagedList,
   type CursorPage,
+  type PagedListBaseOptions,
   type PagedListPollingOptions,
   type PagedListStaticOptions,
   type PageFetchContext,
@@ -30,8 +31,14 @@ export type InfinitePageFetcher<T> = (
   context: PageFetchContext
 ) => Promise<PagedResponse<T>>;
 
-/** The options every {@link useInfiniteList} takes. */
-export interface InfiniteListBaseOptions<T> {
+/**
+ * The options every {@link useInfiniteList} takes. `staleTimeMs`,
+ * `cacheTimeMs` and `auth` mean what they do for {@link usePagedList}.
+ */
+export interface InfiniteListBaseOptions<T> extends Pick<
+  PagedListBaseOptions<T>,
+  'staleTimeMs' | 'cacheTimeMs' | 'auth'
+> {
   /**
    * Reads one page, typically through `client.get` with
    * `parse: pagedResponseParser(...)`. Read through a ref, so an inline
@@ -214,7 +221,7 @@ export function useInfiniteList<T>(
       return toCursorPage(page);
     },
   });
-  const { items, hasMore, isLoading, isFetchingNext, error } = list;
+  const { items, hasMore, isLoading, isFetchingNext, error, pageCount } = list;
   const { fetchNext, refetch } = list;
 
   const canAutoLoad =
@@ -230,6 +237,7 @@ export function useInfiniteList<T>(
   const { ref: sentinelRef } = useListEndTrigger({
     hasMore: enabled && items !== null && hasMore && error === null,
     loading: isLoading || isFetchingNext,
+    pageCount,
     onLoadMore: fetchNext,
     rootMargin,
     root,
