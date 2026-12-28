@@ -2,6 +2,7 @@
   "name": "@webbpulse/billing",
   "version": "0.3.1",
   "description": "Plan picker, billing status, usage meters and Stripe session buttons for multi-tenant WebbPulse frontends.",
+  "author": "WebbPulse <support@webbpulse.com>",
   "license": "UNLICENSED",
   "type": "module",
   "repository": {

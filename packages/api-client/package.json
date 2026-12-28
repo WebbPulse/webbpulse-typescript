@@ -2,6 +2,7 @@
   "name": "@webbpulse/api-client",
   "version": "0.38.0",
   "description": "Framework free typed fetch client for the WebbPulse HTTP APIs, with per-domain sub clients.",
+  "author": "WebbPulse <support@webbpulse.com>",
   "license": "UNLICENSED",
   "type": "module",
   "repository": {

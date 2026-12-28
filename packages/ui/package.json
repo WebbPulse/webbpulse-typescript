@@ -2,6 +2,7 @@
   "name": "@webbpulse/ui",
   "version": "0.8.1",
   "description": "Accessible React primitives for WebbPulse applications, themed by CSS variables so they work with or without Tailwind.",
+  "author": "WebbPulse <support@webbpulse.com>",
   "license": "UNLICENSED",
   "type": "module",
   "repository": {

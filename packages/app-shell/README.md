@@ -239,7 +239,7 @@ export function Privacy() {
       title="Privacy Policy"
       effectiveDate="October 14, 2026"
       effectiveDateTime="2026-10-14"
-      contactEmail="tyler@webbpulse.com"
+      contactEmail="support@webbpulse.com"
       summary="What we collect, why, and how to get it deleted."
       classNames={{ title: 'text-3xl font-semibold', body: 'space-y-8' }}
       shell={(article) => <PublicShell>{article}</PublicShell>}
@@ -317,11 +317,11 @@ function usePathname(): string {
 
 export const { useDocumentMeta, DocumentMetaSink, canonicalUrl } =
   createDocumentMeta({
-    name: 'Tyler Webb',
-    origin: 'https://portfolio.webbpulse.com',
-    defaultDescription: 'Tyler Webb, software engineer.',
+    name: 'WebbPulse',
+    origin: 'https://webbpulse.com',
+    defaultDescription: 'Software products from WebbPulse.',
     titleTemplate: (title) =>
-      title ? `${title} | Tyler Webb` : 'Tyler Webb | Software Engineer',
+      title ? `${title} | WebbPulse` : 'WebbPulse | Software Products',
     usePathname,
   });
 

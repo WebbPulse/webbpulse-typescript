@@ -2,6 +2,7 @@
   "name": "@webbpulse/qrcode",
   "version": "0.13.1",
   "description": "A dependency free QR encoder for the short URIs WebbPulse applications render inline.",
+  "author": "WebbPulse <support@webbpulse.com>",
   "license": "UNLICENSED",
   "type": "module",
   "repository": {

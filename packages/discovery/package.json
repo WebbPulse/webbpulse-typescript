@@ -2,6 +2,7 @@
   "name": "@webbpulse/discovery",
   "version": "0.14.1",
   "description": "Pre-auth capability discovery for the WebbPulse identity service: what a deployment does with passkeys, and which OAuth providers it has configured.",
+  "author": "WebbPulse <support@webbpulse.com>",
   "license": "UNLICENSED",
   "type": "module",
   "repository": {

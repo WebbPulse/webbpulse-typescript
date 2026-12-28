@@ -2,6 +2,7 @@
   "name": "@webbpulse/eslint-config",
   "version": "0.18.2",
   "description": "Shared ESLint flat configurations for WebbPulse TypeScript and React projects.",
+  "author": "WebbPulse <support@webbpulse.com>",
   "license": "UNLICENSED",
   "type": "module",
   "repository": {

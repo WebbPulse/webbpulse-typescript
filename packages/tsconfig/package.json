@@ -2,6 +2,7 @@
   "name": "@webbpulse/tsconfig",
   "version": "0.13.0",
   "description": "Shared TypeScript compiler configurations for WebbPulse applications and packages.",
+  "author": "WebbPulse <support@webbpulse.com>",
   "license": "UNLICENSED",
   "repository": {
     "type": "git",
