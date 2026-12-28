@@ -11,7 +11,9 @@ import {
   appendPage,
   collectPages,
   nextCursorOf,
+  pageCountOf,
   type FullFetchReason,
+  type PageCount,
   type PageFetcher,
 } from './pages.js';
 import {
@@ -104,6 +106,13 @@ export interface PagedListSnapshot<T> {
    * `oldest-first` list re-reads on each tick. Absent means page one.
    */
   tailCursor?: string | null;
+  /**
+   * How many rows match the query, as page one reported it, or null when the
+   * server did not count. Absent means not counted.
+   */
+  total?: number | null;
+  /** True when `total` is a floor. Absent means exact. */
+  totalIsLowerBound?: boolean;
 }
 
 /**
@@ -240,6 +249,20 @@ export interface AllPagesResult<T> {
 
 type PagedStatus = 'disabled' | 'loading' | 'idle' | 'fetching-next';
 
+/** Which read an error came from: a single page, or a background re-read. */
+type FailedRead = 'page' | 'revalidation';
+
+/** What {@link usePagedListState} returns: the public result and the extras. */
+export interface PagedListStateResult<T> extends PagedListResult<T> {
+  /** The row count page one reported, or null before page one has been read. */
+  count: PageCount | null;
+  /**
+   * Repeats the read that failed: page one, the next page, or the background
+   * re-read of the rows held, which stay on screen meanwhile.
+   */
+  retry: () => void;
+}
+
 interface PagedState<T> {
   key: string;
   status: PagedStatus;
@@ -247,7 +270,23 @@ interface PagedState<T> {
   cursor: string | undefined;
   tailCursor: string | undefined;
   error: unknown;
+  failedRead: FailedRead | null;
   pageCount: number;
+  count: PageCount | null;
+}
+
+/**
+ * Whether two counts say the same thing.
+ *
+ * @param left - One count.
+ * @param right - The other.
+ * @returns True when they are equal.
+ */
+function sameCount(left: PageCount | null, right: PageCount | null): boolean {
+  return (
+    left?.total === right?.total &&
+    left?.totalIsLowerBound === right?.totalIsLowerBound
+  );
 }
 
 /**
@@ -272,7 +311,14 @@ function isSnapshot<T>(value: unknown): value is PagedListSnapshot<T> {
     (!('tailCursor' in value) ||
       value.tailCursor === undefined ||
       value.tailCursor === null ||
-      typeof value.tailCursor === 'string')
+      typeof value.tailCursor === 'string') &&
+    (!('total' in value) ||
+      value.total === undefined ||
+      value.total === null ||
+      typeof value.total === 'number') &&
+    (!('totalIsLowerBound' in value) ||
+      value.totalIsLowerBound === undefined ||
+      typeof value.totalIsLowerBound === 'boolean')
   );
 }
 
@@ -323,7 +369,9 @@ function initialState<T>(
           : (snapshot.nextCursor ?? undefined),
       tailCursor: snapshot.tailCursor ?? undefined,
       error: null,
+      failedRead: null,
       pageCount: snapshot.pageCount,
+      count: pageCountOf(snapshot),
     };
   }
   return {
@@ -333,7 +381,9 @@ function initialState<T>(
     cursor: undefined,
     tailCursor: undefined,
     error: null,
+    failedRead: null,
     pageCount: 0,
+    count: null,
   };
 }
 
@@ -346,6 +396,7 @@ interface TickSnapshot<T> {
   cursor: string | null;
   items: readonly T[];
   nextCursor: string | null;
+  count: PageCount;
 }
 
 /** The first segment of the shared cache key a list's page one ticks use. */
@@ -510,17 +561,18 @@ function mergeTail<T>(
 }
 
 /**
- * The shared body of {@link usePagedList} and {@link useAllPages}.
+ * The shared body of {@link usePagedList}, {@link useAllPages} and
+ * `useInfiniteList`. Internal to the package.
  *
  * @param options - The list's options.
  * @param drainAll - Whether the caller reads every page, which decides how
  *   much a background revalidation reads and which snapshots it can draw.
  * @returns The list's state and controls.
  */
-function usePagedListState<T>(
+export function usePagedListState<T>(
   options: PagedListOptions<T>,
   drainAll: boolean
-): PagedListResult<T> {
+): PagedListStateResult<T> {
   const { fetchPage, queryKey, enabled = true, getKey, auth } = options;
   const order = options.order ?? 'newest-first';
   const refetchInterval =
@@ -547,6 +599,7 @@ function usePagedListState<T>(
   const appliedHead = useRef<TickSnapshot<T> | null>(null);
   const waited = useRef(false);
   const written = useRef<readonly T[] | null>(null);
+  const writtenCount = useRef<PageCount | null>(null);
 
   const [stored, setStored] = useState<PagedState<T>>(() =>
     initialState(
@@ -610,6 +663,7 @@ function usePagedListState<T>(
             cursor: cursor ?? null,
             items: page.items,
             nextCursor: nextCursorOf(page, new Set([cursor])) ?? null,
+            count: pageCountOf(page),
           };
           appliedHead.current = snapshot;
           setPolledQueryData(headKeyOf(key), snapshot);
@@ -624,7 +678,9 @@ function usePagedListState<T>(
             cursor: nextCursorOf(page, new Set([cursor])),
             tailCursor: cursor,
             error: null,
+            failedRead: null,
             pageCount: base.pageCount + 1,
+            count: cursor === undefined ? pageCountOf(page) : base.count,
           };
         });
       } catch (thrown) {
@@ -634,7 +690,13 @@ function usePagedListState<T>(
         setStored((previous) => {
           const base =
             previous.key === key ? previous : initialState<T>(key, true);
-          return { ...base, key, status: 'idle', error: thrown };
+          return {
+            ...base,
+            key,
+            status: 'idle',
+            error: thrown,
+            failedRead: 'page',
+          };
         });
       } finally {
         if (controller.current === own) {
@@ -670,7 +732,9 @@ function usePagedListState<T>(
                 cursor: run.nextCursor,
                 tailCursor: run.lastCursor,
                 error: null,
+                failedRead: null,
                 pageCount: run.pageCount,
+                count: run.count,
               }
             : previous
         );
@@ -679,7 +743,9 @@ function usePagedListState<T>(
           return;
         }
         setStored((previous) =>
-          previous.key === key ? { ...previous, error: thrown } : previous
+          previous.key === key
+            ? { ...previous, error: thrown, failedRead: 'revalidation' }
+            : previous
         );
       } finally {
         if (controller.current === own) {
@@ -700,11 +766,17 @@ function usePagedListState<T>(
     const snapshot = reloaded
       ? undefined
       : readSnapshot<T>(serializedKey, drainAll);
-    setStored(initialState<T>(serializedKey, true, snapshot));
+    setStored((previous) => {
+      const next = initialState<T>(serializedKey, true, snapshot);
+      return reloaded && previous.key === serializedKey
+        ? { ...next, count: previous.count }
+        : next;
+    });
     if (snapshot === undefined) {
       void read(serializedKey, undefined);
     } else {
       written.current = snapshot.items;
+      writtenCount.current = pageCountOf(snapshot);
       if (isPolledQueryStale(serializedKey, staleTimeRef.current)) {
         if (pollingRef.current) {
           invalidateQueries(headKeyOf(serializedKey));
@@ -728,16 +800,19 @@ function usePagedListState<T>(
       state.status !== 'idle' ||
       state.key !== serializedKey ||
       state.items === null ||
-      state.items === written.current
+      (state.items === written.current &&
+        sameCount(state.count, writtenCount.current))
     ) {
       return;
     }
     written.current = state.items;
+    writtenCount.current = state.count;
     const snapshot: PagedListSnapshot<T> = {
       items: state.items,
       nextCursor: state.cursor ?? null,
       pageCount: state.pageCount,
       tailCursor: state.tailCursor ?? null,
+      ...(state.count?.total == null ? {} : state.count),
     };
     setPolledQueryData(serializedKey, snapshot, { cacheTimeMs });
   }, [
@@ -749,6 +824,7 @@ function usePagedListState<T>(
     state.cursor,
     state.tailCursor,
     state.pageCount,
+    state.count,
     cacheTimeMs,
   ]);
 
@@ -779,6 +855,22 @@ function usePagedListState<T>(
     void read(current.key, cursor);
   }, [read]);
 
+  const retry = useCallback((): void => {
+    const current = stateRef.current;
+    if (current.items === null) {
+      refetch();
+      return;
+    }
+    if (current.failedRead === 'revalidation' && current.status === 'idle') {
+      void revalidate(
+        current.key,
+        drainAll ? Number.POSITIVE_INFINITY : current.pageCount
+      );
+      return;
+    }
+    fetchNext();
+  }, [refetch, revalidate, fetchNext, drainAll]);
+
   const fetchHead = useCallback(
     async ({ signal }: PolledQueryContext): Promise<TickSnapshot<T>> => {
       const cursor =
@@ -791,6 +883,7 @@ function usePagedListState<T>(
         cursor: cursor ?? null,
         items: page.items,
         nextCursor: nextCursorOf(page, new Set([cursor])) ?? null,
+        count: pageCountOf(page),
       };
     },
     [serializedKey]
@@ -826,9 +919,10 @@ function usePagedListState<T>(
           previous.cursor === undefined,
           keyOf
         );
-        return merged === previous.items
+        return merged === previous.items &&
+          sameCount(previous.count, head.count)
           ? previous
-          : { ...previous, items: merged };
+          : { ...previous, items: merged, count: head.count };
       }
       if (
         head.cursor !== (previous.tailCursor ?? null) ||
@@ -838,13 +932,16 @@ function usePagedListState<T>(
       }
       const merged = mergeTail(previous.items, head, keyOf);
       const cursor = head.nextCursor ?? undefined;
-      return merged === previous.items && cursor === previous.cursor
+      const count = head.cursor === null ? head.count : previous.count;
+      return merged === previous.items &&
+        cursor === previous.cursor &&
+        sameCount(previous.count, count)
         ? previous
-        : { ...previous, items: merged, cursor };
+        : { ...previous, items: merged, cursor, count };
     });
   }, [head]);
 
-  const { items, status, cursor, error, pageCount } = state;
+  const { items, status, cursor, error, pageCount, count } = state;
   return useMemo(
     () => ({
       items,
@@ -853,10 +950,12 @@ function usePagedListState<T>(
       isFetchingNext: status === 'fetching-next',
       error,
       pageCount,
+      count,
       fetchNext,
       refetch,
+      retry,
     }),
-    [items, cursor, status, error, pageCount, fetchNext, refetch]
+    [items, cursor, status, error, pageCount, count, fetchNext, refetch, retry]
   );
 }
 
@@ -995,6 +1094,7 @@ export function prefetchPagedList<T>(
         items: page.items,
         nextCursor: nextCursorOf(page, new Set([undefined])) ?? null,
         pageCount: 1,
+        ...(page.total == null ? {} : pageCountOf(page)),
       };
     },
     prefetchOptions
