@@ -62,6 +62,7 @@ export {
   type DialogProps,
   type DialogSize,
 } from './dialog';
+export { DateInput, type DateInputProps } from './date-input';
 export {
   EmptyState,
   emptyStateVariants,

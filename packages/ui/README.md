@@ -2,7 +2,7 @@
 
 Accessible React primitives for WebbPulse applications: `Button`, `Spinner`,
 `Badge`, `Dialog`, `ConfirmDialog`, `Table`, `Switch`, `Checkbox`, `Field`, `InlineField`,
-`Input`, `Select`, `Combobox` with `ComboboxList`, `Tabs`, `ToastProvider` with `useToast`, `Tooltip`,
+`Input`, `DateInput`, `Select`, `Combobox` with `ComboboxList`, `Tabs`, `ToastProvider` with `useToast`, `Tooltip`,
 `Menu`, `ThemeToggle`, `CopyButton` with `useCopy`, `Skeleton` with `SkeletonRegion`, `EmptyState`,
 `LoadError` and `OfflineBanner`, a `cn` class name helper, and a theme of CSS variables. The components
 emit plain `wp-*` class names that `styles.css` styles from the variables alone
@@ -232,6 +232,15 @@ drops the minimum height and resize handle and gives it `Input`'s height.
 <Input size="sm" aria-label="Filter" />
 <Select size="lg" options={priorities} aria-label="Priority" />
 <Switch size="sm" aria-label="Notify me" />
+```
+
+`DateInput` is a native date box for a `value` that follows late, such as one
+held in the address or read from a server. It keeps what is typed until focus
+leaves, and calls `onValueChange` with a `YYYY-MM-DD` day once its year has four
+digits, or with `''` when it is cleared:
+
+```tsx
+<DateInput aria-label="Digest date" value={day} onValueChange={setDay} />
 ```
 
 ## Combobox and ComboboxList
