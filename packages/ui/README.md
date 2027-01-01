@@ -237,7 +237,8 @@ drops the minimum height and resize handle and gives it `Input`'s height.
 `DateInput` is a native date box for a `value` that follows late, such as one
 held in the address or read from a server. It keeps what is typed until focus
 leaves, and calls `onValueChange` with a `YYYY-MM-DD` day once its year has four
-digits, or with `''` when it is cleared:
+digits, or with `''` when it is cleared. A half typed date is never reported, and
+Enter does not submit it. `max` defaults to `9999-12-31`:
 
 ```tsx
 <DateInput aria-label="Digest date" value={day} onValueChange={setDay} />
