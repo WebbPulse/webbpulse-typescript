@@ -1,5 +1,12 @@
 # @webbpulse/ui
 
+## 0.9.0
+
+### Minor Changes
+
+- b4ca3fd: Add `DateInput`, a native date box that keeps a date while it is typed, for a
+  value that follows late from the address or a server read.
+
 ## 0.8.1
 
 ### Patch Changes
