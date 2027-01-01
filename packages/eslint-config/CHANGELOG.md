@@ -1,5 +1,11 @@
 # @webbpulse/eslint-config
 
+## 0.18.3
+
+### Patch Changes
+
+- 0a8afb2: Update eslint-plugin-jsdoc to 65.9.0.
+
 ## 0.18.2
 
 ### Patch Changes
