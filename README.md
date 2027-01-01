@@ -1,18 +1,25 @@
 # webbpulse-typescript
 
-Shared TypeScript packages for the WebbPulse applications, published to
-CodeArtifact under the `@webbpulse` scope. CarModPicker and WebbPulse Portfolio
-both consume them, and the point of this repository is one answer to each shared
-problem rather than two.
+Shared TypeScript packages for the web frontends of WebbPulse's products: the
+API client, sign-in, org and billing clients, UI primitives, and the lint,
+compiler, test and bundle size configuration those frontends build with. They
+are for WebbPulse applications, which are React apps built with Vite, and are
+published privately to AWS CodeArtifact under the `@webbpulse` scope.
+
+Each package solves a problem several products share, so a fix lands once and
+every product picks it up with a version bump. The API, sign-in, org and billing
+packages expect a WebbPulse backend's routes and error envelope; the rest do not
+depend on one.
 
 ## Contents
 
 | Package                                                  | What it is                                                   |
 | -------------------------------------------------------- | ------------------------------------------------------------ |
-| [`@webbpulse/api-client`](packages/api-client)           | Typed fetch client, with polling hooks in its own entry.     |
-| [`@webbpulse/app-shell`](packages/app-shell)             | Stale chunk recovery, lazy routes and an error boundary.     |
+| [`@webbpulse/api-client`](packages/api-client)           | Typed fetch client, with polling and paged list hooks.       |
+| [`@webbpulse/app-shell`](packages/app-shell)             | Chunk recovery, error boundary, theme, page meta and times.  |
 | [`@webbpulse/billing`](packages/billing)                 | Plan picker, billing status, usage meters, Stripe buttons.   |
 | [`@webbpulse/auth`](packages/auth)                       | Identity client, with React and panel hooks in own entries.  |
+| [`@webbpulse/bundle-budget`](packages/bundle-budget)     | Vite plugin and CLI that check bundle size budgets.          |
 | [`@webbpulse/config`](packages/config)                   | Validated accessors over `import.meta.env`.                  |
 | [`@webbpulse/discovery`](packages/discovery)             | What a deployment of the identity service can do.            |
 | [`@webbpulse/error-reporting`](packages/error-reporting) | Opt-in browser error reporting to a Spanwake DSN.            |
@@ -29,12 +36,11 @@ Tailwind majors, or on no Tailwind at all, share the same primitives.
 
 ## What lives where
 
-The frontend primitives both applications had written twice now live here, and
-the applications import them rather than keeping local copies:
+Where to look for a primitive that applications would otherwise write
+themselves:
 
-- **QR and TOTP provisioning encoding** is `@webbpulse/qrcode`. Both
-  applications had a near-identical byte mode encoder next to their MFA
-  enrolment panel.
+- **QR and TOTP provisioning encoding** is `@webbpulse/qrcode`, for the
+  MFA enrolment panel.
 - **Capability discovery**, the pre-auth probes that decide whether a sign-in
   page offers passkeys or a given OAuth provider, is `@webbpulse/discovery`,
   along with the `identityOriginFrom` and `identityUrl` pair every consumer of
@@ -48,7 +54,7 @@ the applications import them rather than keeping local copies:
   `useEmailVerificationLink` spends a mailed token exactly once.
 - **The identity client singleton** is `createIdentityClientSingleton` in
   `@webbpulse/auth/browser`. The lazy build, the origin derivation, the
-  current-user load and the two test seams each application had copied, so an
+  current-user load and the two test seams, so an application's
   `identityClient` module is a configuration call plus its own re-exports.
 - **The sign-in controls' behaviour** is `usePasskeySignInButton` and
   `useOAuthProviderLinks` in `@webbpulse/auth/react`: the conditional-mediation
@@ -67,13 +73,15 @@ the applications import them rather than keeping local copies:
 - **The theme preference** is `@webbpulse/app-shell/theme`: the stored light,
   dark or system choice, the `data-theme` attribute, cross-tab sync and the
   pre-paint boot script. Each application keeps its own colours and toggle.
+- **The UI primitives and the toast host** are `@webbpulse/ui`. It ships a
+  neutral default for every theme variable, and each application sets its own
+  values.
 
-Deliberately not shared: theme tokens, colours and the UI kits; the toast host; each
-application's domain API surface; and each application's route table and
-sign-in pages around the shared guards. Whether call sites
-throw and catch `ApiError` or read `{ data, error }` through
-`createEnvelopeClient` is a per-application choice, and `@webbpulse/api-client`
-supports both.
+Deliberately not shared: each application's brand colours and theme values, its
+domain API surface, and its route table and sign-in pages around the shared
+guards. Whether call sites throw and catch `ApiError` or read `{ data, error }`
+through `createEnvelopeClient` is a per-application choice, and
+`@webbpulse/api-client` supports both.
 
 ## Installing from CodeArtifact
 
@@ -122,18 +130,22 @@ Do not list individual versions there, and do not lower `minimumReleaseAge`.
 ## Toolchain
 
 Node 22, npm workspaces, TypeScript 6.0 strict, tsup emitting ESM with `tsc`
-emitting the type declarations, Vitest, ESLint 9 flat config, Prettier,
+emitting the type declarations, Vitest, ESLint 10 flat config, Prettier,
 changesets.
 
-ESM only: both applications are Vite bundled and neither needs CommonJS. The
-core packages depend on nothing beyond the standard library, and React is a peer
-dependency of `@webbpulse/auth` that only the `/react` entry point touches.
+ESM only: the consuming applications are bundled by Vite and none needs
+CommonJS. `@webbpulse/app-shell` and `@webbpulse/ui` require React as a peer. In
+`api-client`, `auth`, `billing`, `discovery` and `tenancy` React is an optional
+peer that only their React entry points touch. Packages that build on another
+`@webbpulse` package take it as a peer, so an application holds one copy. Only
+`ui` (Radix), `error-reporting` (the Sentry browser SDK) and `eslint-config`
+(ESLint plugins) have runtime dependencies.
 
 ## Local development
 
 ```bash
 npm install
-npm run build        # tsup across every workspace
+npm run build        # every workspace that has a build
 npm run type-check
 npm run lint
 npm run format:check
@@ -141,27 +153,43 @@ npm run test:run
 npm run test:run -- --coverage
 ```
 
-`@webbpulse/auth` resolves `@webbpulse/api-client` through its built `dist`, so
-run `npm run build` once after a fresh clone before type checking.
+Packages resolve each other's types through the built `dist` (`auth` and
+`tenancy` need `api-client`, `billing` needs `api-client` and `tenancy`,
+`discovery` needs `auth`), so run `npm run build` once after a fresh clone before
+type checking. The tests resolve workspace imports to source and need no build.
 
-## Versioning
+CI runs the same commands plus the property tests, coverage thresholds and
+workflow checks in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). A
+separate workflow runs the mutation tests weekly.
 
-Changesets, with each package versioned independently, though in practice the
-set moves in lockstep.
+## Versioning and release
+
+Changesets, with each package versioned independently.
 
 ```bash
 npm run changeset          # record what changed and how much it moves
 npm run version-packages   # apply pending changesets, update changelogs
 ```
 
-Publishing happens on a `v*` tag through
-[`.github/workflows/publish.yml`](.github/workflows/publish.yml). CI requires a
-changeset on any pull request touching `packages/`. See
-[`.changeset/README.md`](.changeset/README.md) for the versioning rationale.
+CI requires a changeset on any pull request touching `packages/`, README files
+included. See [`.changeset/README.md`](.changeset/README.md) for the versioning
+rationale.
+
+To release:
+
+1. Run `npm run version-packages` on a branch and open a pull request into `main`
+   whose title ends in `, release X.Y.Z`. That number names the repository's
+   release tag and is separate from the package versions.
+2. On merge, [`release.yml`](.github/workflows/release.yml) reads the commit
+   subject and pushes the tag `vX.Y.Z`. A commit without that suffix tags
+   nothing.
+3. The tag starts [`publish.yml`](.github/workflows/publish.yml), which checks
+   that the tagged commit is on `main` and publishes the packages in dependency
+   order. A package whose version is already in CodeArtifact is skipped.
 
 ### Required repository configuration
 
-Both workflows call the organisation's reusable workflows in `WebbPulse/.github`.
+The workflows call the organisation's reusable workflows in `WebbPulse/.github`.
 
 | Secret                          | Used by       | What it is                                                                                                                               |
 | ------------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
@@ -169,5 +197,8 @@ Both workflows call the organisation's reusable workflows in `WebbPulse/.github`
 | `CODEARTIFACT_DOMAIN_OWNER`     | `publish.yml` | AWS account id owning the CodeArtifact domain: `432410731887`.                                                                           |
 
 A GitHub Environment named `publish` gates the publish job; add required
-reviewers there if a release should need approval. `ci.yml` needs no secrets:
-this repository publishes the `@webbpulse` scope rather than consuming it.
+reviewers there if a release should need approval. `release.yml` tags through
+the WebbPulse Release GitHub App, whose `RELEASE_TAG_APP_PRIVATE_KEY` secret and
+`RELEASE_TAG_APP_CLIENT_ID` variable live in an Environment named `release-tag`.
+`ci.yml` needs no secrets: this repository publishes the `@webbpulse` scope
+rather than consuming it.
