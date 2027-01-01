@@ -61,6 +61,29 @@ the type argument and narrow the `unknown`.
 - **Trailing slashes are preserved**, which the backend's
   `TrailingSlashMiddleware` depends on.
 
+### Client options
+
+`createApiClient` needs only `baseUrl`. The rest:
+
+| Option                             | Default             | Meaning                                                                    |
+| ---------------------------------- | ------------------- | -------------------------------------------------------------------------- |
+| `headers`                          | none                | Headers merged into every request.                                         |
+| `credentials`                      | `'include'`         | The `fetch` credentials mode.                                              |
+| `timeoutMs`                        | `30000`             | Timeout in milliseconds. `0` disables it.                                  |
+| `retries`                          | `2`                 | Attempts after the first, for idempotent methods.                          |
+| `retryBaseDelayMs`                 | `250`               | Base backoff delay.                                                        |
+| `auth`                             | none                | Token provider; turns on the 401 refresh and replay below.                 |
+| `getAuthToken`                     | none                | Older synchronous token source. `auth` takes precedence.                   |
+| `onTokenRefresh`                   | none                | Called with a token the API rotated in through a response header.          |
+| `onUnauthorized`                   | none                | Called at most once per request, with the unauthorized error it throws.    |
+| `shareReads`, `rateLimit`          | off                 | See [Read sharing](#read-sharing-rate-limits-and-gateway-denials).         |
+| `treatGatewayDenialAsUnauthorized` | `false`             | See the same section.                                                      |
+| `probePath`                        | `'/'`               | What the [online signal](#online-status) probes. `null` supplies no probe. |
+| `generateRequestId`                | `crypto.randomUUID` | Makes the `x-request-id` value.                                            |
+| `fetch`                            | `globalThis.fetch`  | The fetch to use, for tests.                                               |
+
+`retryAfterMaxMs` (default `5000`) is deprecated in favour of `rateLimit`.
+
 ## Access tokens and the 401 retry
 
 Section 7.2 of the identity standard puts the token attachment and the retry in
@@ -626,7 +649,8 @@ const { items, hasMore, isLoading, isFetchingNext, error, fetchNext } =
   usePagedList({
     queryKey: ['issues', teamId],
     fetchPage: async (cursor, { signal }) => {
-      const { data } = await client.get<IssuePage>('/issues/', {
+      const { data } = await client.get('/issues/', {
+        parse: IssuePageSchema,
         query: { team_id: teamId, cursor },
         signal,
       });
@@ -1172,7 +1196,10 @@ Register the file under `test.setupFiles` in the vitest config.
 
 ## Exports
 
-`ApiClient`, `createApiClient`, `REQUEST_ID_HEADER`, the auth contract type
+`ApiClient`, `createApiClient` with the type `ApiClientOptions`,
+`REQUEST_ID_HEADER`, the response parsing helpers `parseResponse` and
+`nullableParser` with `ApiResponseValidationError` and
+`isResponseValidationError`, the auth contract type
 `AuthTokenProvider`, the error types `ApiError`,
 `ApiNetworkError`, `ApiTimeoutError` and `StepUpRequiredError` with
 `isStepUpRequired`, `apiErrorFromResponse` and `STEP_UP_REQUIRED_ERROR_CODE`, the message formatters
@@ -1221,7 +1248,8 @@ types `InfiniteListOptions`, `InfiniteListBaseOptions`, `InfiniteListResult`,
 `DEFAULT_MAX_BACKOFF_MS`, `DEFAULT_ATTEMPT_TIMEOUT_MS`, `DEFAULT_IDLE_AFTER_MS`,
 `DEFAULT_MAX_IDLE_INTERVAL_MS`, `DEFAULT_IDLE_BACKOFF_MULTIPLIER`,
 `DEFAULT_CACHE_TIME_MS` and `IF_NONE_MATCH_HEADER`, the cache controls
-`clearPolledQueryCache`, `prefetchPolledQuery`, `isPolledQueryStale` and
+`clearPolledQueryCache`, `prefetchPolledQuery`, `getPolledQueryData`,
+`setPolledQueryData`, `isPolledQueryStale` and
 `retainPolledQuery`, the persister
 `persistPolledQueryCache`, `clearPersistedPolledQueries`,
 `clearAllPersistedPolledQueries` and `listPersistedNamespaces` with the

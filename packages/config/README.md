@@ -31,6 +31,15 @@ of guess that fails in one environment only.
 There is deliberately no built in default for the API base URL. An application
 that wants a local default states it at the call site, where it is visible.
 
+`loadAppConfig` also reads:
+
+- **`VITE_ENVIRONMENT`**: `local`, `staging` or `production`. When unset, it
+  follows Vite's `MODE`, where `development` and any unrecognised mode mean
+  `local`.
+- **`VITE_APP_NAME`**: the application's name. Defaults to `defaultAppName`, then
+  `WebbPulse`.
+- **`VITE_RELEASE`**: returned as `release`, undefined when unset or blank.
+
 ## The dev backend switch and the path prefix
 
 Two options cover the URL shaping an application would otherwise have to do
@@ -65,7 +74,8 @@ a local dev server talks to a deployed backend instead of localhost.
 - **An unset switch, an unmapped value, and a mapped `undefined` all fall
   through** to the normal resolution. That last one is what lets a caller pass
   `import.meta.env.VITE_STAGING_API_URL` straight in without guarding it first.
-- **Matching is case insensitive**, and the selected URL is validated through
+- **The `VITE_BACKEND` value is lowercased before matching**, so write the map's
+  keys in lower case: a key with a capital never matches. The selected URL is validated through
   the same reader as `VITE_API_BASE_URL`. A malformed entry throws at startup
   naming the key that supplied it (`VITE_BACKEND=staging`) rather than the
   variable that merely selected it.
@@ -85,12 +95,10 @@ was in the environment.
 
 Appending is **idempotent**: a base URL whose path already ends with the prefix
 is left alone, so `https://api.example.com/api` does not become
-`https://api.example.com/api/api`. That matters because the two applications
-disagree today about whether the variable holds the origin or the full base, and
-both spellings are in deploy configuration right now.
+`https://api.example.com/api/api`. That matters because deploys
+differ on whether the variable holds the origin or the full base.
 
-Both options default to absent, and a call that passes neither behaves exactly
-as it did in 0.2.0.
+Both options default to absent.
 
 ### `apiBaseUrlAliases` and `assumeHttps`
 
@@ -117,4 +125,5 @@ loadAppConfig(import.meta.env, {
 `loadAppConfig`, `ConfigReader`, `ConfigError`, `ENVIRONMENT_NAMES` and the
 `AppConfig`, `EnvironmentName`, `LoadAppConfigOptions` and `ViteEnv` types. `ConfigReader` is exposed
 for keys beyond the common set, with `string`, `optionalString`, `url`,
-`boolean` and `oneOf` readers that accumulate issues until `assertValid()`.
+`boolean` and `oneOf` readers that accumulate issues until `assertValid()`, and
+`addIssue` for a check of your own.

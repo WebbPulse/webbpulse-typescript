@@ -1,8 +1,8 @@
 # @webbpulse/discovery
 
 What a deployment of the identity service can actually do, read before a sign-in
-page decides what to render. Both applications wrote this separately and
-disagreed on the two decisions that matter, which is what this package settles.
+page decides what to render, so every application makes the same decisions from
+the same answer.
 
 ```ts
 import {
@@ -106,6 +106,8 @@ return providers.map((p) => <ProviderButton key={p.id} provider={p} />);
 
 The list starts empty and fills in after one round trip shared with every other
 caller on the page, so a button is never drawn for a provider that cannot work.
+`enabled: false` answers an empty list without a request, and `fetchImpl`
+replaces the global `fetch`.
 
 ## Exports
 

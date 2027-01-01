@@ -46,6 +46,10 @@ api-client minor release outside auth's caret range made npm nest a second
 copy under auth, with its own error classes and React context, so `instanceof`
 checks and `AuthProvider` stopped seeing the app's client.
 
+React (18 or 19) is an optional peer, needed by every entry point except the
+core and `/browser`. `react-router-dom` 7 is an optional peer that only
+`@webbpulse/auth/react-router` needs.
+
 ## Typed users are parsed, not asserted
 
 The user is typed only where it is validated: at the client, never in a hook.
@@ -147,6 +151,48 @@ true while a call is in flight and the token is still held, and `useSession`
 does the same from `hadUser`, so a guard cannot eject a signed in user
 mid-refresh. A guest guard that bounces a signed in user off the login page
 waits on `!isBusy` as well, so it does not fire mid-login.
+
+### The route guards, from `@webbpulse/auth/react-router`
+
+`RequireAuth` and `RequireGuest` render their children, or the nested route
+through an `Outlet`, and redirect otherwise. `fallback` shows while the session
+settles.
+
+```tsx
+import { RequireAuth, RequireGuest } from '@webbpulse/auth/react-router';
+
+<Routes>
+  <Route
+    element={
+      <RequireGuest
+        home="/"
+        signInPath="/login"
+        identityOrigin={identityOrigin()}
+        fallback={<Spinner />}
+      />
+    }
+  >
+    <Route path="/login" element={<SignIn />} />
+  </Route>
+  <Route element={<RequireAuth signInPath="/login" fallback={<Spinner />} />}>
+    <Route path="/" element={<Home />} />
+  </Route>
+</Routes>;
+```
+
+- **`RequireAuth`** sends a signed-out visitor to `signInPath` with the location
+  they wanted in router state as `state.from`. `returnVia: 'query'`, or a
+  function that returns it, also writes `?returnTo=`, which survives a provider
+  round trip that drops router state. With `requireVerifiedEmail`, a user whose
+  `email_verified` is `false` sees `unverified` instead of the route.
+- **`RequireGuest`** sends a signed-in visitor to a safe `?returnTo=` path, then
+  a safe `state.from`, then `home`, and never back to `signInPath`. It keeps the
+  form mounted while `isBusy`. `handOffPaths` lists the identity routes it may
+  leave the app for; `onHandOff` replaces the default `location.assign`.
+- **`useRequireAuth` and `useRequireGuest`** return the decision without acting
+  on it: a `kind` of `loading`, `render`, `redirect`, `handoff` or `unverified`.
+- **`resolveReturnPath(returnTo, state, home, signInPath)`** is the destination
+  rule `RequireGuest` uses.
 
 ## Reading and writing the user
 
@@ -405,6 +451,30 @@ and the body's `retry_after` second. A second-factor lockout (`code`
 
 `paths`: `totpEnrol`, `totpActivate`, `totpDisable`, `recoveryCodes`, `stepUp`,
 `stepUpPasskeyOptions`, `loginMfaPasskeyOptions`, `loginMfaPasskeyVerify`.
+
+### The sign-in flow
+
+`useSignInFlow` from `@webbpulse/auth/react` runs the password step and the
+second factor as one state machine. It is headless: the product draws the form.
+
+```tsx
+const flow = useSignInFlow({ onDone: () => navigate('/') });
+
+flow.stage.kind; // 'credentials' | 'second-factor' | 'done'
+await flow.submitPassword(email, password);
+await flow.submitCode(code); // a TOTP or recovery code
+await flow.submitPasskey();
+```
+
+- **The `second-factor` stage carries `factors`**, `totp` and `passkey` as the
+  account allows, and never an empty list.
+- **`message` is set whenever a submit failed.** `error` is the
+  `AuthErrorCode`, or null for a failure the contract does not model. An expired
+  MFA ticket returns to `credentials`.
+- **`beginSecondFactor({ ticket, factors })`** continues from a challenge
+  another path issued, such as an OAuth callback.
+- **`restart()`** returns to `credentials`. `busy` is true while a submit is in
+  flight, and further submits are ignored until it settles.
 
 ## Step-up prompts
 
@@ -1271,8 +1341,7 @@ store is its own.
 ## `SessionManager`
 
 Deprecated, and removed in the next major. Not the identity standard's
-mechanism: it survives for the plain session cookie Portfolio's admin panel uses
-today, and it is cookie only. Constructing one warns. New code should use
+mechanism: it models a plain session cookie, and it is cookie only. Constructing one warns. New code should use
 `AuthClient`, which models the same session plus passkeys, OAuth, TOTP and the
 email flows, and reports refusals as outcomes rather than throwing.
 
@@ -1329,7 +1398,7 @@ Types accompany each group, including `AuthClientOptions`, `AuthState`,
 `useOAuthCallback`, `usePasskeySignInSupport`, `usePasskeySignInButton`,
 `useOAuthProviderLinks`, `useEmailVerificationLink`,
 `useEmailVerificationWatch`, `useEmailVerificationResend`, `useQueryAuth`,
-`useDismissedUntilSignIn`, `useStepUp`, `useStepUpDialog`,
+`useDismissedUntilSignIn`, `useSignInFlow`, `useStepUp`, `useStepUpDialog`,
 `DISMISSAL_STORAGE_PREFIX`,
 `EMAIL_VERIFICATION_WATCH_INTERVAL_MS`,
 `EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS`, and the
@@ -1344,9 +1413,18 @@ deprecated `SessionProvider`, `createSessionContext`, `useSession`,
 `DismissedUntilSignIn`, `StepUpGate`, `StepUpMethod`, `StepUpFailure`,
 `ProactiveStepUp`, `ProactiveStepUpOptions`, `ProactiveStepUpStage`,
 `ReactiveStepUpOptions`, `StepUpDialogState`, `StepUpDialogOptions`,
-`StepUpFactor`,
+`StepUpFactor`, `SignInFlow`, `SignInFlowOptions`, `SignInStage`,
+`SecondFactor`, `SecondFactorChallenge`,
 `SessionProviderProps`, `UseSessionResult`, `AnySessionManager` and
 `OAuthCallbackHandler`.
+
+`@webbpulse/auth/react-router`
+
+`RequireAuth`, `RequireGuest`, `useRequireAuth`, `useRequireGuest`,
+`resolveReturnPath`, `identityHandOff`, `useIdentityHandOff`, `RETURN_TO_PARAM`
+and `FRESH_LOGIN_PROMPT`, with `GuardDecision`, `IdentityHandOff`,
+`IdentityHandOffOptions`, `ReturnCarrier`, `ReturnLocation`, `ReturnState` and
+the options and props types for each guard.
 
 `@webbpulse/auth/browser`
 

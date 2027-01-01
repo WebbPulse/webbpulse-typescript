@@ -403,7 +403,7 @@ focus to the trigger.
 `ThemeToggle` is an icon button showing the chosen theme (a sun, a moon or a
 monitor) that calls the store's `toggle` when pressed. It takes a `store` with
 `subscribe`, `getSnapshot`, `getServerSnapshot` and `toggle`, which the
-`ThemeStore` from `@webbpulse/app-shell` satisfies, so the cycle is the store's
+`ThemeStore` from `@webbpulse/app-shell/theme` satisfies, so the cycle is the store's
 `modes`. Its name defaults to `Light theme`, `Dark theme` or
 `System theme (dark)`; pass `getLabel` to change it. The package does not
 depend on app-shell.

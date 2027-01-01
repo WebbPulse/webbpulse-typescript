@@ -13,17 +13,17 @@ Shared TypeScript compiler configurations.
 | `vite-app.json` | Vite applications. DOM libs and the JSX transform.                                                                                            |
 | `node.json`     | Node tooling and scripts.                                                                                                                     |
 
-`moduleResolution` is `bundler` throughout, which both applications already
-use.
+`moduleResolution` is `bundler` throughout, for code a bundler
+resolves.
 
 ## TypeScript 6
 
 TypeScript 6 changes the defaults for options a config leaves unset, so
 `base.json` states the ones adopters rely on rather than inheriting them.
-`isolatedModules` is the one that moved: it is on by default from 6.0, and
-stating it keeps the setting the same under both compilers. `target`, `lib`,
-`module`, `moduleResolution`, `strict`, `esModuleInterop` and `skipLibCheck`
-were already explicit and keep their values.
+`target`, `lib`, `module`, `moduleResolution`, `strict`, `esModuleInterop` and
+`skipLibCheck` are all explicit, so they mean the same under both compilers. So
+is `isolatedModules`, which is off unless a config sets it or
+`verbatimModuleSyntax`.
 
 The `types` default also changed. TypeScript 5.8 pulled in every `@types`
 package in scope; 6.0 includes none unless a config asks. Nothing here sets
@@ -35,14 +35,12 @@ directive, which still works.
 
 `node.json` sets no `types` array. It used to pin `["node"]`, which forced every
 consumer without `@types/node` installed to override it: a Vite config file is
-compiled by `node.json` in both applications and needs no Node types at all, and
-a `types` entry that cannot be resolved is a compile error rather than a
-warning.
+often compiled by `node.json` and may need no Node types at all, and a `types`
+entry that cannot be resolved is a compile error rather than a warning.
 
-With the array absent, TypeScript includes whatever `@types` packages are in
-scope, which is the right default for a config that spans Vite configs, scripts
-and tooling alike. A project that does want the narrow set states it, and
-narrowing is the safe direction because it only ever removes globals:
+With the array absent, TypeScript 6 includes no ambient `@types` package, even
+with `@types/node` installed. Tooling that uses globals such as `process` installs
+`@types/node` and asks for it:
 
 ```json
 {

@@ -79,9 +79,10 @@ catches a drain through a product wrapper that no callee pattern names.
   `nextPageToken` or `hasMore` value (directly or as a property, such as
   `page.next_cursor`) that the loop reassigns, or a function that calls itself
   with the next cursor. It reports whether or not the request sets a `limit`.
-  Show one page at a time with `usePagedList` from `@webbpulse/api-client`.
+  Show one page at a time with `usePagedList` from
+  `@webbpulse/api-client/react`.
   When a feature truly needs every page, such as an export, drain through
-  `useAllPages({ reason })` from the same package, which is the only sanctioned
+  `useAllPages({ reason })` from the same entry point, which is the only sanctioned
   drain and is never reported. A loop that drains without a `limit` is also
   reported by `no-serial-pagination`; see below.
 - **`webbpulse-perf/no-interval-polling`.** A `setInterval`, or a `setTimeout`
@@ -123,8 +124,8 @@ in a preset in a later release, once sweeps come back clean.
   follows the result whole (`list.items.length`) or destructured
   (`const { items } = usePagedList(...)`). Those rows hold only the pages
   loaded so far, so the number undercounts the collection. Render the server
-  total with `formatCount` or `<Count>` from `@webbpulse/api-client`
-  (PLAT-744), and pass `.length` only as their `loadedCount`, which is never
+  total with `formatCount` from `@webbpulse/api-client` or `<Count>` from
+  `@webbpulse/api-client/react` (PLAT-744), and pass `.length` only as their `loadedCount`, which is never
   reported. Local arrays and comparisons or conditionals such as
   `items.length > 0` are never reported either.
 
@@ -287,24 +288,24 @@ and a change here reaches every consumer on its next version bump.
 is Prettier's own default, so it is the setting a new consumer lands on when it
 has no config at all.
 
-To override one option for a single consumer, use the object form and spread the
-shared config through `extends` instead:
+To override one option for a single consumer, spread the shared options in a
+`prettier.config.mjs`. Prettier has no `extends` option: it warns about the key
+and ignores the shared config.
 
-```json
-{ "extends": "@webbpulse/eslint-config/prettier", "printWidth": 100 }
+```js
+import shared from '@webbpulse/eslint-config/prettier' with { type: 'json' };
+
+export default { ...shared, printWidth: 100 };
 ```
 
 ## ESLint 9 and ESLint 10
 
-The peer range is `^9.0.0 || ^10.0.0`. Both major versions are supported, so a
-consumer on either installs without an `overrides` entry.
+The peer range is `^9.0.0 || ^10.0.0`, and this repository lints itself with
+ESLint 10.
 
-`@eslint/js` stays pinned to `^9.39.1` as a direct dependency rather than
-widening with the peer. That is deliberate: `@eslint/js@10` peer depends on
-`eslint@^10`, so widening the range would let npm resolve it under an ESLint 9
-consumer and reintroduce the conflict from the other direction. The version 9
-package declares no peer dependencies at all, and the recommended rule set it
-exports is consumed the same way by both linters, so one pin serves both.
+`@eslint/js` is a direct dependency at `^10.0.1`, so the recommended rule set is
+ESLint 10's under either linter. `@eslint/js@10` declares `eslint@^10.0.0` as an
+optional peer, which an ESLint 9 consumer does not meet, so prefer ESLint 10.
 
-`typescript-eslint` (`^8.46.0`) and `eslint-config-prettier` (`^10.1.8`) already
-declare ranges that admit ESLint 10.
+`typescript-eslint` and `eslint-config-prettier` declare ranges that admit
+ESLint 10.
