@@ -43,7 +43,8 @@ webbpulse-bundle-budget --summary
 ## CLI contract
 
 The shared CI step in the org `.github` repository calls this exactly, so it is
-fixed.
+fixed. That step reports an exceeded budget (exit `1`) as a warning and fails the
+job only on exit `2` or a missing CLI.
 
 ```
 webbpulse-bundle-budget [--config <path>] [--dist <dir>] [--summary]
@@ -134,4 +135,5 @@ default brotli quality.
 The core is pure and exported for tests and custom tooling: `measure`,
 `collectManifest`, `parseManifest`, `initialClosure`, `parseSize`,
 `parseConfig`, `checkBudgets` and `renderMarkdown`, plus `run`, the CLI with its
-effects injected.
+effects injected, and its `EXIT` codes. Invalid input throws
+`BudgetConfigError`, `ManifestError` or `SizeError`.

@@ -49,7 +49,8 @@ deleted allows nothing.
 `fetchMyOrgs(client)` reads `GET /me/orgs` and validates every entry with
 `parseOrgSummary`, which maps the snake case wire shape to `OrgSummary` and
 throws `TenancyResponseError` for anything outside the contract. `parseOrgId`
-and `isOrgId` brand a ULID as an `OrgId`.
+and `isOrgId` brand a ULID as an `OrgId`. Pass `{ path }` when the product serves
+the list elsewhere; `OrgProvider` takes the same `path`.
 
 ## React
 
@@ -85,7 +86,9 @@ one becomes current.
 `usePermission(permission, orgId?)` checks the current org, or another of the
 user's orgs by id. `useOrgClient()` returns the provider's API client, which
 `@webbpulse/billing` uses for its org-scoped calls. `OrgSwitcher` is an
-unstyled select, marked `data-org-switcher`.
+unstyled select, marked `data-org-switcher`, whose text is set by `label` and
+`createOrgLabel`. `useRole()` returns the user's role in the current org, for
+display; gate on `usePermission`.
 
 ## Org deletion
 

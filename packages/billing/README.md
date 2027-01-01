@@ -16,6 +16,8 @@ this package:
 npm install @webbpulse/billing @webbpulse/tenancy @webbpulse/api-client
 ```
 
+React (18 or 19) is an optional peer that only `/react` needs.
+
 Peers keep one copy of each in the app. The components read the org from
 tenancy's `OrgProvider` context, which a nested second copy of tenancy would
 not share.
@@ -31,6 +33,9 @@ validates the body with `parseBillingSummary`, which throws
 A Free plan has no subscription: the plan carries `isFree: true` (wire
 `is_free`), `status` is `null`, and the display state is `free`, never
 `lapsed`. Its limits come from the plan like any other.
+
+`parsePlanView` validates one plan, for a product that serves its own plan list.
+`usageLimitState(usage)` answers `unlimited`, `within`, `reached` or `over`.
 
 ## Path prefix
 
@@ -79,7 +84,8 @@ function Billing({ orgId, plans }) {
   offer an upgrade through Checkout when `upgradeLookupKey` is set. An active
   subscription renders nothing.
 - `PlanPicker` marks the current plan and offers a `CheckoutButton` for every
-  other paid plan when given `orgId`, or calls `onSelect` without one.
+  other paid plan when given `orgId`. A free plan, or any plan without `orgId`,
+  calls `onSelect` instead.
 - `UsageMeters` renders a `role="meter"` per metered line; a hard limit
   reached or passed is an alert.
 - `CheckoutButton` and `ManageBillingButton` render only for a user holding
