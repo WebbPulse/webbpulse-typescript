@@ -56,6 +56,8 @@ function stubClient(initial: Partial<AuthState<unknown>>): {
     error: null,
     sessionEnded: null,
     pendingMfa: null,
+    retryAt: null,
+    signOutUnconfirmed: false,
     settled: false,
     ...initial,
   };

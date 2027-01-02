@@ -28,6 +28,8 @@ const STATE: AuthState<{ id: string }> = {
   error: null,
   sessionEnded: null,
   pendingMfa: null,
+  retryAt: null,
+  signOutUnconfirmed: false,
   settled: true,
 };
 

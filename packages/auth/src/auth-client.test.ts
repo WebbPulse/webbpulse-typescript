@@ -182,6 +182,8 @@ describe('AuthClient construction', () => {
       error: null,
       sessionEnded: null,
       pendingMfa: null,
+      retryAt: null,
+      signOutUnconfirmed: false,
       settled: false,
     });
   });
@@ -206,7 +208,7 @@ describe('AuthClient storage', () => {
    * reload. Asserted on the storage APIs rather than on one key, which a rename
    * would slip past.
    */
-  it('never touches localStorage, sessionStorage, or document.cookie', async () => {
+  it('never writes localStorage, sessionStorage, or document.cookie', async () => {
     const localSet = vi.fn();
     const localGet = vi.fn(() => null);
     const sessionSet = vi.fn();
@@ -248,7 +250,6 @@ describe('AuthClient storage', () => {
       await auth.logout();
 
       expect(localSet).not.toHaveBeenCalled();
-      expect(localGet).not.toHaveBeenCalled();
       expect(sessionSet).not.toHaveBeenCalled();
       expect(sessionGet).not.toHaveBeenCalled();
       expect(cookieSet).not.toHaveBeenCalled();
@@ -413,6 +414,8 @@ describe('AuthClient refresh failure', () => {
       hasAccessToken: false,
       error: null,
       pendingMfa: null,
+      retryAt: null,
+      signOutUnconfirmed: false,
       settled: true,
     });
     expect(seen.at(-1)?.status).toBe('anonymous');
@@ -674,7 +677,7 @@ describe('AuthClient.logout', () => {
     const auth = authWith(fetchMock);
 
     await auth.login({ email: 'a@b.test', password: 'pw' });
-    await expect(auth.logout()).resolves.toBeUndefined();
+    await expect(auth.logout()).resolves.toBe('unconfirmed');
 
     expect(auth.getAccessToken()).toBeNull();
     expect(auth.getState().status).toBe('anonymous');
@@ -1066,14 +1069,18 @@ describe('AuthClient sessionEnded', () => {
   });
 
   it('is cleared by a later successful initialize', async () => {
+    const answers = [
+      jsonResponse({ access_token: A2, expires_in: 600 }),
+      new Response(null, { status: 401 }),
+    ];
     const fetchMock = routedFetch({
-      '/api/auth/logout': () => new Response(null, { status: 204 }),
       '/api/auth/refresh': () =>
-        jsonResponse({ access_token: A2, expires_in: 600 }),
+        answers.shift() ?? jsonResponse({ access_token: A2, expires_in: 600 }),
     });
     const auth = authWith(fetchMock);
 
-    await auth.logout();
+    await auth.initialize();
+    await auth.refresh();
     expect(auth.getState().sessionEnded).not.toBeNull();
 
     await auth.initialize();

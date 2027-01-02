@@ -152,9 +152,7 @@ describe('sessionEnded on AuthState', () => {
 
   it('is cleared by a later successful initialize', async () => {
     const { client } = clientWith((call) =>
-      call === 0
-        ? tokenResponse()
-        : tokenResponse(stubAccessToken('stub-user', 'a2'))
+      call === 1 ? new Response(null, { status: 401 }) : tokenResponse()
     );
 
     render(
@@ -164,9 +162,10 @@ describe('sessionEnded on AuthState', () => {
     );
 
     await act(async () => {
-      await client.logout();
+      await client.initialize();
+      await client.refresh();
     });
-    expect(screen.getByTestId('ended').textContent).toBe('logged-out');
+    expect(screen.getByTestId('ended').textContent).toBe('refresh-failed');
 
     await act(async () => {
       await client.initialize();

@@ -30,6 +30,8 @@ function minimalStub(overrides: Record<string, unknown> = {}): {
     error: null,
     sessionEnded: null,
     pendingMfa: null,
+    retryAt: null,
+    signOutUnconfirmed: false,
     settled: true,
   };
   const listeners = new Set<() => void>();
