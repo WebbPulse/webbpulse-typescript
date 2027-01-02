@@ -1,5 +1,12 @@
 # @webbpulse/api-client
 
+## 0.38.1
+
+### Patch Changes
+
+- ce47a41: Start a polled list again from page one when a tick shares no row with the rows
+  held, so rows that arrived in between are read instead of skipped.
+
 ## 0.38.0
 
 ### Minor Changes
