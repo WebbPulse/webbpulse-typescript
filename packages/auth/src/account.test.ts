@@ -2,6 +2,9 @@ import { describe, expect, it, vi, type Mock } from 'vitest';
 
 import { VERIFY_EMAIL_CHANGE_PATH, parseAccountSessions } from './account.js';
 import { createAuthClient, type AuthClient } from './auth-client.js';
+import { stubAccessToken } from './testing-fetch.js';
+
+const A1 = stubAccessToken('user-1', 'a1');
 
 interface User {
   id: string;
@@ -83,7 +86,7 @@ async function signedIn(routes: {
 }): Promise<{ auth: AuthClient<User>; fetchMock: Mock }> {
   const fetchMock = routedFetch({
     '/api/auth/login': () =>
-      jsonResponse({ access_token: 'a1', expires_in: 600, user: ALICE }),
+      jsonResponse({ access_token: A1, expires_in: 600, user: ALICE }),
     ...routes,
   });
   const auth = createAuthClient<User>({
@@ -209,7 +212,7 @@ describe('AuthClient.listSessions', () => {
     const headers = new Headers(
       lastCall(fetchMock, '/api/auth/sessions').headers
     );
-    expect(headers.get('authorization')).toBe('Bearer a1');
+    expect(headers.get('authorization')).toBe(`Bearer ${A1}`);
   });
 
   it('throws when the session ended', async () => {
@@ -268,7 +271,7 @@ describe('AuthClient.revokeOtherSessions', () => {
     expect(await auth.revokeOtherSessions()).toEqual({ ok: true, revoked: 3 });
     const init = lastCall(fetchMock, '/api/auth/sessions/revoke-others');
     expect(init.method).toBe('POST');
-    expect(new Headers(init.headers).get('authorization')).toBe('Bearer a1');
+    expect(new Headers(init.headers).get('authorization')).toBe(`Bearer ${A1}`);
   });
 
   it('reads an unexpected body as none revoked', async () => {
@@ -281,7 +284,7 @@ describe('AuthClient.revokeOtherSessions', () => {
   it('honours a configured path', async () => {
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600, user: ALICE }),
+        jsonResponse({ access_token: A1, expires_in: 600, user: ALICE }),
       '/identity/sessions/others': () => jsonResponse({ revoked: 1 }),
     });
     const auth = createAuthClient<User>({
@@ -318,7 +321,7 @@ describe('AuthClient.requestEmailChange', () => {
     expect(JSON.parse(init.body as string)).toEqual({
       email: 'new@example.test',
     });
-    expect(new Headers(init.headers).get('authorization')).toBe('Bearer a1');
+    expect(new Headers(init.headers).get('authorization')).toBe(`Bearer ${A1}`);
   });
 
   it.each([

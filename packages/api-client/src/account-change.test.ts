@@ -98,7 +98,10 @@ describe('a request made under one account', () => {
       auth.accountId = 'ben';
       return json({}, 401);
     });
-    await expect(api.post('/notes', {})).rejects.toBeInstanceOf(ApiError);
+    await expect(api.post('/notes', {})).rejects.toMatchObject({
+      name: 'AccountChangedError',
+      cause: expect.any(ApiError) as ApiError,
+    });
     expect(auth.refresh).not.toHaveBeenCalled();
     expect(sent).toEqual(['Bearer token-ann']);
   });
@@ -125,6 +128,30 @@ describe('a request made under one account', () => {
     };
     const { api, sent } = clientOver(booting, () => json({}));
     await api.get('/notes');
+    expect(sent).toEqual(['Bearer token-ann']);
+  });
+
+  it('is tied to the account known when it is first sent', async () => {
+    const auth = new FakeAuth();
+    auth.accountId = null;
+    const booting: AuthTokenProvider = {
+      getAccessToken: () => auth.getAccessToken(),
+      getAccountId: () => auth.getAccountId(),
+      refresh: auth.refresh,
+      waitForToken: () => {
+        auth.accountId ??= 'ann';
+        return Promise.resolve(auth.getAccessToken());
+      },
+    };
+    const { api, sent } = clientOver(
+      booting,
+      () => {
+        auth.accountId = 'ben';
+        return json({}, 503);
+      },
+      { retryBaseDelayMs: 1 }
+    );
+    await expect(api.get('/notes')).rejects.toBeInstanceOf(AccountChangedError);
     expect(sent).toEqual(['Bearer token-ann']);
   });
 });

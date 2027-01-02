@@ -130,7 +130,11 @@ export function describeAuthError(
 
 /** Why a session ended. */
 export type AuthSessionEndedReason =
-  'refresh-failed' | 'logged-out' | 'no-session' | 'account-changed';
+  | 'refresh-failed'
+  | 'logged-out'
+  | 'no-session'
+  | 'account-changed'
+  | 'account-unknown';
 
 /**
  * Raised when the session ends with no HTTP error to point at: a silent
@@ -142,7 +146,8 @@ export class AuthSessionEndedError extends Error {
   /**
    * Why the session ended. On `'account-changed'` the browser's session now
    * belongs to a different account, so the application should clear what it
-   * shows and reload.
+   * shows and reload. On `'account-unknown'` the server answered with an access
+   * token that names no account, which reloading does not repair.
    */
   readonly reason: AuthSessionEndedReason;
 

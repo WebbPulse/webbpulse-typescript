@@ -20,6 +20,7 @@ export {
   jsonResponse,
   mockFetch,
   signedInAuthClient,
+  stubAccessToken,
   stubAuthClient,
   stubAuthenticator,
   tokenResponse,

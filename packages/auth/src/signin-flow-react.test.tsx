@@ -4,6 +4,9 @@ import { describe, expect, it, vi, type Mock } from 'vitest';
 
 import { createAuthClient } from './auth-client.js';
 import { type SignInFlowOptions, createAuthContext } from './react.js';
+import { stubAccessToken } from './testing-fetch.js';
+
+const A1 = stubAccessToken('user-1', 'a1');
 
 interface User {
   id: string;
@@ -65,7 +68,7 @@ function challenge(factors: string[], ticket = 'tkt'): Response {
 
 /** A login leg that issued a session for Alice. */
 function signedIn(): Response {
-  return jsonResponse({ access_token: 'a1', expires_in: 600, user: ALICE });
+  return jsonResponse({ access_token: A1, expires_in: 600, user: ALICE });
 }
 
 /** A fetch stub routed by URL suffix, longest match first. */
@@ -183,7 +186,7 @@ describe('useSignInFlow', () => {
     expect(result.current.busy).toBe(false);
     expect(result.current.error).toBeNull();
     expect(onDone).toHaveBeenCalledExactlyOnceWith(ALICE);
-    expect(client.getAccessToken()).toBe('a1');
+    expect(client.getAccessToken()).toBe(A1);
     expect(bodyOf(fetchMock, '/api/auth/login')).toEqual({
       email: 'alice@example.test',
       password: 'pw',

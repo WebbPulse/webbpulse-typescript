@@ -17,6 +17,10 @@ import {
   type StepUpOutcome,
   type TotpDisableOutcome,
 } from './mfa.js';
+import { stubAccessToken } from './testing-fetch.js';
+
+const ACCESS_1 = stubAccessToken('user-1', 'access-1');
+const ACCESS_2 = stubAccessToken('user-1', 'access-2');
 
 /** What any of the three code-verifying MFA calls resolves to. */
 type MfaOutcome = StepUpOutcome | TotpDisableOutcome | RecoveryCodesOutcome;
@@ -132,7 +136,7 @@ function headerOf(
 
 /** The token bodies the identity service writes, transcribed from its own tests. */
 const LOGIN_TOKENS = {
-  access_token: 'access-1',
+  access_token: ACCESS_1,
   token_type: 'Bearer',
   expires_in: 600,
 };
@@ -223,7 +227,7 @@ describe('the login challenge', () => {
       mfa_ticket: 'ticket-1',
       code: '123456',
     });
-    expect(auth.getAccessToken()).toBe('access-1');
+    expect(auth.getAccessToken()).toBe(ACCESS_1);
   });
 });
 
@@ -243,7 +247,7 @@ describe('enrolTotp', () => {
     expect(outcome.provisioningUri).toBe(ENROLMENT.provisioning_uri);
     expect(outcome.provisioningUri.startsWith('otpauth://totp/')).toBe(true);
     expect(headerOf(fetchMock, '/api/auth/totp/enrol', 'authorization')).toBe(
-      'Bearer access-1'
+      `Bearer ${ACCESS_1}`
     );
   });
 
@@ -304,7 +308,7 @@ describe('enrolTotp', () => {
 
     expect(auth.getState().status).toBe('authenticated');
     expect(auth.getState().error).toBeNull();
-    expect(auth.getAccessToken()).toBe('access-1');
+    expect(auth.getAccessToken()).toBe(ACCESS_1);
   });
 
   it('resolves a 500 to request-failed carrying the error, rather than throwing', async () => {
@@ -458,7 +462,7 @@ describe('disableTotp', () => {
     });
     expect(outcome).toEqual({ ok: true });
     expect(headerOf(fetchMock, '/api/auth/totp/disable', 'authorization')).toBe(
-      'Bearer access-1'
+      `Bearer ${ACCESS_1}`
     );
   });
 
@@ -542,7 +546,7 @@ describe('stepUp', () => {
     const { auth, fetchMock } = await signedIn({
       '/api/auth/step-up': () =>
         jsonResponse({
-          access_token: 'access-2',
+          access_token: ACCESS_2,
           token_type: 'Bearer',
           expires_in: 600,
         }),
@@ -551,7 +555,7 @@ describe('stepUp', () => {
     const outcome = await auth.stepUp({ code: '123456' });
 
     expect(outcome).toEqual({ ok: true, expiresIn: 600 });
-    expect(auth.getAccessToken()).toBe('access-2');
+    expect(auth.getAccessToken()).toBe(ACCESS_2);
     expect(bodyOf(fetchMock, '/api/auth/step-up')).toEqual({ code: '123456' });
     expect(auth.getState().status).toBe('authenticated');
   });
@@ -559,20 +563,20 @@ describe('stepUp', () => {
   it('carries the current bearer token, since it acts inside a session', async () => {
     const { auth, fetchMock } = await signedIn({
       '/api/auth/step-up': () =>
-        jsonResponse({ access_token: 'access-2', expires_in: 600 }),
+        jsonResponse({ access_token: ACCESS_2, expires_in: 600 }),
     });
 
     await auth.stepUp({ code: '123456' });
 
     expect(headerOf(fetchMock, '/api/auth/step-up', 'authorization')).toBe(
-      'Bearer access-1'
+      `Bearer ${ACCESS_1}`
     );
   });
 
   it('accepts a recovery code, because the server tells them apart by shape', async () => {
     const { auth, fetchMock } = await signedIn({
       '/api/auth/step-up': () =>
-        jsonResponse({ access_token: 'access-2', expires_in: 600 }),
+        jsonResponse({ access_token: ACCESS_2, expires_in: 600 }),
     });
 
     await auth.stepUp({ code: 'ABCDE-FGHIJ-KLMNO-PQRST' });
@@ -596,7 +600,7 @@ describe('stepUp', () => {
       code: 'INVALID_MFA_CODE',
       message: 'That code is not valid.',
     });
-    expect(auth.getAccessToken()).toBe('access-1');
+    expect(auth.getAccessToken()).toBe(ACCESS_1);
     expect(auth.getState().status).toBe('authenticated');
   });
 
@@ -672,18 +676,18 @@ describe('stepUp with a password', () => {
   it('sends the password and adopts the fresher token', async () => {
     const { auth, fetchMock } = await signedIn({
       '/api/auth/step-up': () =>
-        jsonResponse({ access_token: 'access-2', expires_in: 600 }),
+        jsonResponse({ access_token: ACCESS_2, expires_in: 600 }),
     });
 
     const outcome = await auth.stepUp({ password: 'hunter2' });
 
     expect(outcome).toEqual({ ok: true, expiresIn: 600 });
-    expect(auth.getAccessToken()).toBe('access-2');
+    expect(auth.getAccessToken()).toBe(ACCESS_2);
     expect(bodyOf(fetchMock, '/api/auth/step-up')).toEqual({
       password: 'hunter2',
     });
     expect(headerOf(fetchMock, '/api/auth/step-up', 'authorization')).toBe(
-      'Bearer access-1'
+      `Bearer ${ACCESS_1}`
     );
   });
 
@@ -701,7 +705,7 @@ describe('stepUp with a password', () => {
       code: 'INVALID_CREDENTIALS',
       message: 'Incorrect password.',
     });
-    expect(auth.getAccessToken()).toBe('access-1');
+    expect(auth.getAccessToken()).toBe(ACCESS_1);
     expect(auth.getState().status).toBe('authenticated');
   });
 
@@ -750,7 +754,7 @@ describe('a 401 from the step-up route', () => {
       '/api/auth/step-up': stepUpResponse,
     });
     const onUnauthorized = vi.fn();
-    const refresh = vi.fn(() => Promise.resolve('access-1'));
+    const refresh = vi.fn(() => Promise.resolve(ACCESS_1));
     let token: string | null = null;
     const client = createApiClient({
       baseUrl: 'https://api.example.test',
@@ -789,7 +793,7 @@ describe('a 401 from the step-up route', () => {
       )
     ).toBe(false);
     expect(auth.getState().status).toBe('authenticated');
-    expect(auth.getAccessToken()).toBe('access-1');
+    expect(auth.getAccessToken()).toBe(ACCESS_1);
   });
 
   it('is a refusal for a wrong code as well', async () => {
@@ -860,10 +864,10 @@ describe('authTime and isRecentlyAuthenticated', () => {
     expect(auth.isRecentlyAuthenticated(300, 5_100_000)).toBe(true);
   });
 
-  it('ignore a malformed token rather than throwing', async () => {
+  it('ignore a token without an auth_time', async () => {
     const { auth } = await signedIn({
       '/api/auth/login': () =>
-        jsonResponse({ ...LOGIN_TOKENS, access_token: 'a.%%%.c' }),
+        jsonResponse({ ...LOGIN_TOKENS, access_token: ACCESS_2 }),
     });
 
     expect(auth.authTime()).toBeNull();
@@ -880,7 +884,7 @@ describe('paths', () => {
       '/api/auth/recovery-codes': () =>
         jsonResponse({ recovery_codes: RECOVERY_CODES }),
       '/api/auth/step-up': () =>
-        jsonResponse({ access_token: 'access-2', expires_in: 600 }),
+        jsonResponse({ access_token: ACCESS_2, expires_in: 600 }),
     });
 
     await auth.enrolTotp();

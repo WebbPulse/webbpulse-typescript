@@ -5,6 +5,9 @@ import {
 } from '@webbpulse/api-client';
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import { SessionManager, type SessionState } from './session.js';
+import { stubAccessToken } from './testing-fetch.js';
+
+const TOKEN = stubAccessToken('user-1', 'tok');
 
 interface User {
   id: number;
@@ -220,7 +223,7 @@ describe('SessionManager.refresh', () => {
 describe('SessionManager.login', () => {
   it('uses a user embedded in the login response without a second call', async () => {
     const { client, fetchMock } = clientWith([
-      jsonResponse({ access_token: 'tok', user: ALICE }),
+      jsonResponse({ access_token: TOKEN, user: ALICE }),
     ]);
     const manager = new SessionManager<User, { username: string }>({
       parseUser,
@@ -234,7 +237,7 @@ describe('SessionManager.login', () => {
 
   it('encodes credentials as form data when asked', async () => {
     const { client, fetchMock } = clientWith([
-      jsonResponse({ access_token: 'tok', user: ALICE }),
+      jsonResponse({ access_token: TOKEN, user: ALICE }),
     ]);
     const manager = new SessionManager<User, { username: string }>({
       parseUser,
@@ -251,7 +254,7 @@ describe('SessionManager.login', () => {
 
   it('honours a custom login path', async () => {
     const { client, fetchMock } = clientWith([
-      jsonResponse({ access_token: 'tok', user: ALICE }),
+      jsonResponse({ access_token: TOKEN, user: ALICE }),
     ]);
     const manager = new SessionManager<User, { username: string }>({
       parseUser,

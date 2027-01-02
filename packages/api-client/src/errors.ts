@@ -618,9 +618,10 @@ export class ApiNetworkError extends Error {
 }
 
 /**
- * Thrown in place of sending a request when the session moved to a different
- * account, or was signed out, after the request was made. Nothing was sent, and
- * the request is never retried.
+ * Thrown when the session moved to a different account, or was signed out,
+ * before a request finished. The request is not sent, retried or replayed from
+ * then on. When the server had already refused it with a 401, `cause` holds that
+ * answer, which says nothing about the current session.
  */
 export class AccountChangedError extends Error {
   /** Absolute URL the request was for. */
@@ -629,12 +630,14 @@ export class AccountChangedError extends Error {
   readonly method: string;
 
   /**
-   * Builds the error for one unsent request.
+   * Builds the error for one request.
    *
-   * @param init - The request that was not sent.
+   * @param init - The request, and the 401 it was answered with, if any.
    */
-  constructor(init: { url: string; method: string }) {
-    super('The account changed before this request was sent.');
+  constructor(init: { url: string; method: string; cause?: unknown }) {
+    super('The account changed before this request finished.', {
+      cause: init.cause,
+    });
     this.name = 'AccountChangedError';
     this.url = init.url;
     this.method = init.method;

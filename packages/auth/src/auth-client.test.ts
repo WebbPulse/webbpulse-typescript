@@ -26,6 +26,10 @@ import {
   type TimerHandle,
 } from './auth-client.js';
 import { AuthSessionEndedError } from './errors.js';
+import { stubAccessToken } from './testing-fetch.js';
+
+const A1 = stubAccessToken('user-1', 'a1');
+const A2 = stubAccessToken('user-1', 'a2');
 
 interface User {
   id: string;
@@ -185,7 +189,7 @@ describe('AuthClient construction', () => {
   it('sends credentials on every request, so the cookie is attached', async () => {
     const fetchMock = routedFetch({
       '/api/auth/refresh': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
     });
     const auth = authWith(fetchMock);
 
@@ -230,17 +234,17 @@ describe('AuthClient storage', () => {
     try {
       const fetchMock = routedFetch({
         '/api/auth/login': () =>
-          jsonResponse({ access_token: 'a1', expires_in: 600 }),
+          jsonResponse({ access_token: A1, expires_in: 600 }),
         '/api/auth/refresh': () =>
-          jsonResponse({ access_token: 'a2', expires_in: 600 }),
+          jsonResponse({ access_token: A2, expires_in: 600 }),
         '/api/auth/logout': () => new Response(null, { status: 204 }),
       });
       const auth = authWith(fetchMock);
 
       await auth.login({ email: 'a@b.test', password: 'pw' });
-      expect(auth.getAccessToken()).toBe('a1');
+      expect(auth.getAccessToken()).toBe(A1);
       await auth.refresh();
-      expect(auth.getAccessToken()).toBe('a2');
+      expect(auth.getAccessToken()).toBe(A2);
       await auth.logout();
 
       expect(localSet).not.toHaveBeenCalled();
@@ -256,11 +260,11 @@ describe('AuthClient storage', () => {
   it('loses the token on a new instance, which a reload simulates', async () => {
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
     });
     const auth = authWith(fetchMock);
     await auth.login({ email: 'a@b.test', password: 'pw' });
-    expect(auth.getAccessToken()).toBe('a1');
+    expect(auth.getAccessToken()).toBe(A1);
 
     const reloaded = authWith(fetchMock);
     expect(reloaded.getAccessToken()).toBeNull();
@@ -271,7 +275,7 @@ describe('AuthClient.initialize', () => {
   it('signs the user in from a valid cookie with no login screen', async () => {
     const fetchMock = routedFetch({
       '/api/auth/refresh': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
     });
     const auth = authWith(fetchMock, {
       loadUser: () => Promise.resolve(ALICE),
@@ -280,7 +284,7 @@ describe('AuthClient.initialize', () => {
     await expect(auth.initialize()).resolves.toEqual(ALICE);
     expect(auth.getState().status).toBe('authenticated');
     expect(auth.getState().hasAccessToken).toBe(true);
-    expect(auth.getAccessToken()).toBe('a1');
+    expect(auth.getAccessToken()).toBe(A1);
   });
 
   it('renders anonymous when there is no cookie', async () => {
@@ -315,7 +319,7 @@ describe('AuthClient.initialize', () => {
       auth.initialize(),
       auth.initialize(),
     ]);
-    gate.resolve(jsonResponse({ access_token: 'a1', expires_in: 600 }));
+    gate.resolve(jsonResponse({ access_token: A1, expires_in: 600 }));
     await all;
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -341,11 +345,11 @@ describe('AuthClient.refresh single flight', () => {
     const auth = authWith(fetchMock);
 
     const calls = Array.from({ length: 10 }, () => auth.refresh());
-    gate.resolve(jsonResponse({ access_token: 'a1', expires_in: 600 }));
+    gate.resolve(jsonResponse({ access_token: A1, expires_in: 600 }));
     const tokens = await Promise.all(calls);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(tokens).toEqual(Array.from({ length: 10 }, () => 'a1'));
+    expect(tokens).toEqual(Array.from({ length: 10 }, () => A1));
   });
 
   it('starts a fresh request once the first has settled', async () => {
@@ -353,13 +357,16 @@ describe('AuthClient.refresh single flight', () => {
     const fetchMock = routedFetch({
       '/api/auth/refresh': () => {
         n += 1;
-        return jsonResponse({ access_token: `a${String(n)}`, expires_in: 600 });
+        return jsonResponse({
+          access_token: stubAccessToken('user-1', `a${String(n)}`),
+          expires_in: 600,
+        });
       },
     });
     const auth = authWith(fetchMock);
 
-    await expect(auth.refresh()).resolves.toBe('a1');
-    await expect(auth.refresh()).resolves.toBe('a2');
+    await expect(auth.refresh()).resolves.toBe(A1);
+    await expect(auth.refresh()).resolves.toBe(A2);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
@@ -382,7 +389,7 @@ describe('AuthClient refresh failure', () => {
     const onSessionEnded = vi.fn();
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
       '/api/auth/refresh': () => envelope(401, 'SESSION_REVOKED'),
     });
     const auth = authWith(fetchMock, {
@@ -458,7 +465,7 @@ describe('AuthClient.login', () => {
   it('holds the token in memory and reports the lifetime', async () => {
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
     });
     const auth = authWith(fetchMock, {
       loadUser: () => Promise.resolve(ALICE),
@@ -471,13 +478,13 @@ describe('AuthClient.login', () => {
       user: ALICE,
       expiresIn: 600,
     });
-    expect(auth.getAccessToken()).toBe('a1');
+    expect(auth.getAccessToken()).toBe(A1);
   });
 
   it('gives loadUser a client that sends the session token', async () => {
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
       '/api/users/me': () => jsonResponse(ALICE),
     });
     const auth = authWith(fetchMock, {
@@ -487,13 +494,13 @@ describe('AuthClient.login', () => {
 
     await auth.login({ email: 'a@b.test', password: 'pw' });
 
-    expect(bearerFor(fetchMock, '/api/users/me')).toBe('Bearer a1');
+    expect(bearerFor(fetchMock, '/api/users/me')).toBe(`Bearer ${A1}`);
   });
 
   it('gives loadUser the token the latest refresh minted', async () => {
     const fetchMock = routedFetch({
       '/api/auth/refresh': () =>
-        jsonResponse({ access_token: 'a2', expires_in: 600 }),
+        jsonResponse({ access_token: A2, expires_in: 600 }),
       '/api/users/me': () => jsonResponse(ALICE),
     });
     const auth = authWith(fetchMock, {
@@ -503,7 +510,7 @@ describe('AuthClient.login', () => {
 
     await auth.initialize();
 
-    expect(bearerFor(fetchMock, '/api/users/me')).toBe('Bearer a2');
+    expect(bearerFor(fetchMock, '/api/users/me')).toBe(`Bearer ${A2}`);
   });
 
   it('does not replay its own refresh through a refresh on 401', async () => {
@@ -521,7 +528,7 @@ describe('AuthClient.login', () => {
   it('uses a user embedded in the response without a second call', async () => {
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600, user: ALICE }),
+        jsonResponse({ access_token: A1, expires_in: 600, user: ALICE }),
     });
     const loadUser = vi.fn(() => Promise.resolve(ALICE));
     const auth = authWith(fetchMock, { loadUser });
@@ -559,7 +566,7 @@ describe('AuthClient.login', () => {
   it('completes the second leg with a TOTP code', async () => {
     const fetchMock = routedFetch({
       '/api/auth/login/totp': () =>
-        jsonResponse({ access_token: 'a2', expires_in: 600, user: ALICE }),
+        jsonResponse({ access_token: A2, expires_in: 600, user: ALICE }),
     });
     const auth = authWith(fetchMock);
 
@@ -570,7 +577,7 @@ describe('AuthClient.login', () => {
       user: ALICE,
       expiresIn: 600,
     });
-    expect(auth.getAccessToken()).toBe('a2');
+    expect(auth.getAccessToken()).toBe(A2);
     expect(auth.getState().pendingMfa).toBeNull();
     const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
     expect(JSON.parse(init.body as string)).toEqual({
@@ -610,7 +617,7 @@ describe('AuthClient.login', () => {
   it('keeps the session when loadUser fails', async () => {
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
     });
     const auth = authWith(fetchMock, {
       loadUser: () => Promise.reject(new Error('profile down')),
@@ -619,7 +626,7 @@ describe('AuthClient.login', () => {
     const outcome = await auth.login({ email: 'a@b.test', password: 'pw' });
 
     expect(outcome.mfaRequired).toBe(false);
-    expect(auth.getAccessToken()).toBe('a1');
+    expect(auth.getAccessToken()).toBe(A1);
     expect(auth.getState().status).toBe('authenticated');
     expect(auth.getState().user).toBeNull();
     expect(auth.getState().error?.message).toBe('profile down');
@@ -631,7 +638,7 @@ describe('AuthClient.logout', () => {
     const onSessionEnded = vi.fn();
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
       '/api/auth/logout': () => new Response(null, { status: 204 }),
     });
     const auth = authWith(fetchMock, {
@@ -647,7 +654,7 @@ describe('AuthClient.logout', () => {
     );
     expect(logoutCall).toBeDefined();
     const headers = new Headers((logoutCall?.[1] as RequestInit).headers);
-    expect(headers.get('authorization')).toBe('Bearer a1');
+    expect(headers.get('authorization')).toBe(`Bearer ${A1}`);
 
     expect(auth.getAccessToken()).toBeNull();
     expect(auth.getState().status).toBe('anonymous');
@@ -661,7 +668,7 @@ describe('AuthClient.logout', () => {
   it('ends the local session even when the server call fails', async () => {
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
       '/api/auth/logout': () => new Error('network down'),
     });
     const auth = authWith(fetchMock);
@@ -691,7 +698,7 @@ describe('AuthClient.setUser', () => {
   it('writes the user with no request and no token change', async () => {
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
     });
     const auth = authWith(fetchMock, {
       loadUser: () => Promise.resolve(ALICE),
@@ -704,14 +711,14 @@ describe('AuthClient.setUser', () => {
     auth.setUser(renamed);
 
     expect(auth.getState().user).toBe(renamed);
-    expect(auth.getAccessToken()).toBe('a1');
+    expect(auth.getAccessToken()).toBe(A1);
     expect(fetchMock.mock.calls.length).toBe(callsBefore);
   });
 
   it('notifies subscribers', async () => {
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
     });
     const auth = authWith(fetchMock);
     await auth.login({ email: 'a@b.test', password: 'pw' });
@@ -738,7 +745,7 @@ describe('AuthClient.signUp', () => {
   it('adopts an issued session without spending a refresh', async () => {
     const fetchMock = routedFetch({
       '/api/auth/register': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600, user: ALICE }),
+        jsonResponse({ access_token: A1, expires_in: 600, user: ALICE }),
     });
     const auth = authWith(fetchMock);
 
@@ -746,7 +753,7 @@ describe('AuthClient.signUp', () => {
       auth.signUp({ email: 'a@b.test', password: 'pw' })
     ).resolves.toEqual({ signedIn: true, user: ALICE, expiresIn: 600 });
 
-    expect(auth.getAccessToken()).toBe('a1');
+    expect(auth.getAccessToken()).toBe(A1);
     expect(auth.getState().status).toBe('authenticated');
     expect(callsTo(fetchMock, '/api/auth/refresh')).toHaveLength(0);
   });
@@ -754,7 +761,7 @@ describe('AuthClient.signUp', () => {
   it('loads the user when the answer embeds none', async () => {
     const fetchMock = routedFetch({
       '/api/auth/register': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
     });
     const auth = authWith(fetchMock, {
       loadUser: () => Promise.resolve(ALICE),
@@ -799,9 +806,9 @@ describe('AuthClient.refreshSession', () => {
     const tokensSeenByLoad: (string | null)[] = [];
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
       '/api/auth/refresh': () =>
-        jsonResponse({ access_token: 'a2', expires_in: 600 }),
+        jsonResponse({ access_token: A2, expires_in: 600 }),
     });
     const auth: AuthClient<User> = authWith(fetchMock, {
       loadUser: () => {
@@ -813,7 +820,7 @@ describe('AuthClient.refreshSession', () => {
 
     await expect(auth.refreshSession()).resolves.toBe(BOB);
 
-    expect(tokensSeenByLoad).toEqual(['a1', 'a2']);
+    expect(tokensSeenByLoad).toEqual([A1, A2]);
     expect(auth.getState().user).toBe(BOB);
   });
 
@@ -834,7 +841,7 @@ describe('AuthClient.refreshSession', () => {
     let loads = 0;
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
       '/api/auth/refresh': () => envelope(401, 'REFRESH_INVALID'),
     });
     const auth = authWith(fetchMock, {
@@ -857,7 +864,7 @@ describe('AuthClient.reloadUser', () => {
     let loads = 0;
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
     });
     const auth = authWith(fetchMock, {
       loadUser: () => {
@@ -872,7 +879,7 @@ describe('AuthClient.reloadUser', () => {
     await expect(auth.reloadUser()).resolves.toBe(BOB);
 
     expect(auth.getState().user).toBe(BOB);
-    expect(auth.getAccessToken()).toBe('a1');
+    expect(auth.getAccessToken()).toBe(A1);
     expect(
       fetchMock.mock.calls.filter((call) =>
         String(call[0]).includes('/api/auth/refresh')
@@ -891,7 +898,7 @@ describe('AuthClient.reloadUser', () => {
     let loads = 0;
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
     });
     const auth = authWith(fetchMock, {
       loadUser: () => {
@@ -916,7 +923,7 @@ describe('AuthClient.reloadUser', () => {
     let loads = 0;
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
       '/users/me': () => envelope(401, 'INVALID_TOKEN', 'Token is dead.'),
     });
     const auth = authWith(fetchMock, {
@@ -953,7 +960,7 @@ describe('AuthClient.reloadUser', () => {
     let loads = 0;
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
     });
     const auth = authWith(fetchMock, {
       onSessionEnded,
@@ -972,7 +979,7 @@ describe('AuthClient.reloadUser', () => {
     const state = auth.getState();
     expect(state.status).toBe('authenticated');
     expect(state.user).toBe(ALICE);
-    expect(auth.getAccessToken()).toBe('a1');
+    expect(auth.getAccessToken()).toBe(A1);
     expect(state.error?.message).toBe('profile route down');
     expect(state.sessionEnded).toBeNull();
     expect(onSessionEnded).not.toHaveBeenCalled();
@@ -983,7 +990,7 @@ describe('AuthClient sessionEnded', () => {
   it('records an ordinary 401 expiry while leaving error null', async () => {
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
       '/api/auth/refresh': () => envelope(401, 'TOKEN_EXPIRED', 'Expired.'),
     });
     const auth = authWith(fetchMock);
@@ -1003,7 +1010,7 @@ describe('AuthClient sessionEnded', () => {
   it('records a non 401 failure in both error and sessionEnded', async () => {
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
       '/api/auth/refresh': () => envelope(500, 'INVALID_TOKEN', 'Exploded.'),
     });
     const auth = authWith(fetchMock);
@@ -1043,7 +1050,7 @@ describe('AuthClient sessionEnded', () => {
     const fetchMock = routedFetch({
       '/api/auth/logout': () => new Response(null, { status: 204 }),
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a2', expires_in: 600 }),
+        jsonResponse({ access_token: A2, expires_in: 600 }),
     });
     const auth = authWith(fetchMock, {
       loadUser: () => Promise.resolve(ALICE),
@@ -1062,7 +1069,7 @@ describe('AuthClient sessionEnded', () => {
     const fetchMock = routedFetch({
       '/api/auth/logout': () => new Response(null, { status: 204 }),
       '/api/auth/refresh': () =>
-        jsonResponse({ access_token: 'a2', expires_in: 600 }),
+        jsonResponse({ access_token: A2, expires_in: 600 }),
     });
     const auth = authWith(fetchMock);
 
@@ -1079,7 +1086,7 @@ describe('AuthClient sessionEnded', () => {
     const fetchMock = routedFetch({
       '/api/auth/login': (call) =>
         call === 0
-          ? jsonResponse({ access_token: 'a1', expires_in: 600 })
+          ? jsonResponse({ access_token: A1, expires_in: 600 })
           : envelope(401, 'INVALID_CREDENTIALS', 'Wrong.'),
       '/api/auth/refresh': () => envelope(401, 'TOKEN_EXPIRED', 'Expired.'),
     });
@@ -1103,9 +1110,9 @@ describe('AuthClient proactive refresh', () => {
     const scheduled: { handler: () => void; ms: number }[] = [];
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
       '/api/auth/refresh': () =>
-        jsonResponse({ access_token: 'a2', expires_in: 600 }),
+        jsonResponse({ access_token: A2, expires_in: 600 }),
     });
     const auth = authWith(fetchMock, {
       disableProactiveRefresh: false,
@@ -1122,7 +1129,7 @@ describe('AuthClient proactive refresh', () => {
 
     scheduled.at(-1)?.handler();
     await vi.waitFor(() => {
-      expect(auth.getAccessToken()).toBe('a2');
+      expect(auth.getAccessToken()).toBe(A2);
     });
   });
 
@@ -1130,7 +1137,7 @@ describe('AuthClient proactive refresh', () => {
     const scheduled: number[] = [];
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 1000 }),
+        jsonResponse({ access_token: A1, expires_in: 1000 }),
     });
     const auth = authWith(fetchMock, {
       disableProactiveRefresh: false,
@@ -1149,7 +1156,7 @@ describe('AuthClient proactive refresh', () => {
   it('schedules nothing when the server sent no lifetime', async () => {
     const scheduled: number[] = [];
     const fetchMock = routedFetch({
-      '/api/auth/login': () => jsonResponse({ access_token: 'a1' }),
+      '/api/auth/login': () => jsonResponse({ access_token: A1 }),
     });
     const auth = authWith(fetchMock, {
       disableProactiveRefresh: false,
@@ -1169,7 +1176,7 @@ describe('AuthClient proactive refresh', () => {
     const cleared: TimerHandle[] = [];
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
       '/api/auth/logout': () => new Response(null, { status: 204 }),
     });
     const auth = authWith(fetchMock, {
@@ -1196,7 +1203,7 @@ describe('AuthClient proactive refresh', () => {
     try {
       const fetchMock = routedFetch({
         '/api/auth/login': () =>
-          jsonResponse({ access_token: 'a1', expires_in: 600 }),
+          jsonResponse({ access_token: A1, expires_in: 600 }),
         '/api/auth/logout': () => new Response(null, { status: 204 }),
       });
       const auth = authWith(fetchMock, { disableProactiveRefresh: false });
@@ -1216,7 +1223,7 @@ describe('AuthClient parseUser', () => {
   it('takes the embedded user the parser accepts', async () => {
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600, user: ALICE }),
+        jsonResponse({ access_token: A1, expires_in: 600, user: ALICE }),
     });
     const auth = authWith(fetchMock);
 
@@ -1230,7 +1237,7 @@ describe('AuthClient parseUser', () => {
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
         jsonResponse({
-          access_token: 'a1',
+          access_token: A1,
           expires_in: 600,
           user: { id: 7, secret: 'embedded-secret' },
         }),
@@ -1249,7 +1256,7 @@ describe('AuthClient parseUser', () => {
   it('falls back to loadUser when the embedded user is rejected', async () => {
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600, user: 'bogus' }),
+        jsonResponse({ access_token: A1, expires_in: 600, user: 'bogus' }),
     });
     const auth = authWith(fetchMock, {
       loadUser: () => Promise.resolve(ALICE),
@@ -1264,7 +1271,7 @@ describe('AuthClient parseUser', () => {
   it('keeps the embedded user as sent on an untyped client', async () => {
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600, user: ALICE }),
+        jsonResponse({ access_token: A1, expires_in: 600, user: ALICE }),
     });
     const auth = createAuthClient({
       baseUrl: 'https://api.example.test',
@@ -1312,7 +1319,7 @@ describe('AuthClient startup embedded user', () => {
     const loadUser = vi.fn(() => Promise.resolve(ALICE));
     const fetchMock = routedFetch({
       '/api/auth/refresh': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600, user: ALICE }),
+        jsonResponse({ access_token: A1, expires_in: 600, user: ALICE }),
     });
     const auth = authWith(fetchMock, { loadUser });
 
@@ -1325,7 +1332,7 @@ describe('AuthClient startup embedded user', () => {
     const loadUser = vi.fn(() => Promise.resolve(ALICE));
     const fetchMock = routedFetch({
       '/api/auth/refresh': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
     });
     const auth = authWith(fetchMock, { loadUser });
 
@@ -1341,7 +1348,7 @@ describe('AuthClient boot data', () => {
     const fetchMock = routedFetch({
       '/api/auth/refresh': () =>
         jsonResponse({
-          access_token: 'a1',
+          access_token: A1,
           expires_in: 600,
           user: ALICE,
           boot: BOOT,
@@ -1367,7 +1374,7 @@ describe('AuthClient boot data', () => {
     const onBoot = vi.fn();
     const fetchMock = routedFetch({
       '/api/auth/refresh': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600, boot: BOOT }),
+        jsonResponse({ access_token: A1, expires_in: 600, boot: BOOT }),
     });
     const auth = authWith(fetchMock, {
       bootData: receiveBootData({ parse: (value) => value, onBoot }),
@@ -1377,7 +1384,7 @@ describe('AuthClient boot data', () => {
 
     expect(onBoot).toHaveBeenCalledTimes(1);
     expect(onBoot).toHaveBeenCalledWith(BOOT);
-    expect(JSON.stringify(onBoot.mock.calls)).not.toContain('a1');
+    expect(JSON.stringify(onBoot.mock.calls)).not.toContain(A1);
   });
 
   it('delivers boot data a login response embeds', async () => {
@@ -1385,7 +1392,7 @@ describe('AuthClient boot data', () => {
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
         jsonResponse({
-          access_token: 'a1',
+          access_token: A1,
           expires_in: 600,
           user: ALICE,
           boot: BOOT,
@@ -1405,7 +1412,7 @@ describe('AuthClient boot data', () => {
     const onError = vi.fn();
     const fetchMock = routedFetch({
       '/api/auth/refresh': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600, boot: null }),
+        jsonResponse({ access_token: A1, expires_in: 600, boot: null }),
     });
     const auth = authWith(fetchMock, {
       bootData: receiveBootData({ parse: parseBoot, onBoot, onError }),
@@ -1423,7 +1430,7 @@ describe('AuthClient boot data', () => {
     const fetchMock = routedFetch({
       '/api/auth/refresh': () =>
         jsonResponse({
-          access_token: 'a1',
+          access_token: A1,
           expires_in: 600,
           user: ALICE,
           boot: { workspaces: 'boot-secret' },
@@ -1450,7 +1457,7 @@ describe('AuthClient boot data', () => {
     const onError = vi.fn();
     const fetchMock = routedFetch({
       '/api/auth/refresh': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600, boot: BOOT }),
+        jsonResponse({ access_token: A1, expires_in: 600, boot: BOOT }),
     });
     const auth = authWith(fetchMock, {
       bootData: receiveBootData({
@@ -1472,16 +1479,16 @@ describe('AuthClient boot data', () => {
     const onBoot = vi.fn();
     const fetchMock = routedFetch({
       '/api/auth/refresh': () =>
-        jsonResponse({ access_token: 'a2', expires_in: 600, boot: BOOT }),
+        jsonResponse({ access_token: A2, expires_in: 600, boot: BOOT }),
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600, user: ALICE }),
+        jsonResponse({ access_token: A1, expires_in: 600, user: ALICE }),
     });
     const auth = authWith(fetchMock, {
       bootData: receiveBootData({ parse: parseBoot, onBoot }),
     });
     await auth.login({ email: 'a@b.test', password: 'pw' });
 
-    await expect(auth.refresh()).resolves.toBe('a2');
+    await expect(auth.refresh()).resolves.toBe(A2);
 
     expect(onBoot).not.toHaveBeenCalled();
   });
@@ -1489,7 +1496,7 @@ describe('AuthClient boot data', () => {
   it('ignores boot data when no receiver was given', async () => {
     const fetchMock = routedFetch({
       '/api/auth/refresh': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600, boot: BOOT }),
+        jsonResponse({ access_token: A1, expires_in: 600, boot: BOOT }),
     });
     const auth = authWith(fetchMock, {
       loadUser: () => Promise.resolve(ALICE),
@@ -1537,7 +1544,7 @@ describe('AuthClient passkeys', () => {
           publicKey: { challenge: 'Y2hhbA', allowCredentials: [] },
         }),
       '/api/auth/login/passkey/verify': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600, user: ALICE }),
+        jsonResponse({ access_token: A1, expires_in: 600, user: ALICE }),
     });
     const auth = authWith(fetchMock, { webAuthn });
 
@@ -1549,7 +1556,7 @@ describe('AuthClient passkeys', () => {
       user: ALICE,
       expiresIn: 600,
     });
-    expect(auth.getAccessToken()).toBe('a1');
+    expect(auth.getAccessToken()).toBe(A1);
   });
 
   it('registers a passkey against the current session', async () => {
@@ -1561,7 +1568,7 @@ describe('AuthClient passkeys', () => {
     };
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
       '/api/auth/passkeys/register/options': () =>
         jsonResponse({
           challenge_id: 'ch_1',
@@ -1583,7 +1590,7 @@ describe('AuthClient passkeys', () => {
       String(call[0]).includes('/passkeys/register/options')
     );
     const headers = new Headers((optionsCall?.[1] as RequestInit).headers);
-    expect(headers.get('authorization')).toBe('Bearer a1');
+    expect(headers.get('authorization')).toBe(`Bearer ${A1}`);
   });
 
   it('refuses to register a passkey with no session', async () => {
@@ -1660,14 +1667,14 @@ describe('AuthClient passkeys', () => {
     };
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
       '/api/auth/step-up/passkey/options': () =>
         jsonResponse({
           challenge_id: 'ch_1',
           publicKey: { challenge: 'Y2hhbA', userVerification: 'required' },
         }),
       '/api/auth/step-up': () =>
-        jsonResponse({ access_token: 'a2', expires_in: 900 }),
+        jsonResponse({ access_token: A2, expires_in: 900 }),
     });
     const auth = authWith(fetchMock, { webAuthn });
 
@@ -1675,7 +1682,7 @@ describe('AuthClient passkeys', () => {
     const outcome = await auth.stepUpWithPasskey();
 
     expect(outcome).toEqual({ ok: true, expiresIn: 900 });
-    expect(auth.getAccessToken()).toBe('a2');
+    expect(auth.getAccessToken()).toBe(A2);
     expect(auth.getState().status).toBe('authenticated');
   });
 
@@ -1715,7 +1722,7 @@ describe('AuthClient subscriptions', () => {
   it('hands out a new state object per transition', async () => {
     const fetchMock = routedFetch({
       '/api/auth/refresh': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
     });
     const auth = authWith(fetchMock);
     const before = auth.getState();
@@ -1728,7 +1735,7 @@ describe('AuthClient subscriptions', () => {
   it('stops notifying after unsubscribe', async () => {
     const fetchMock = routedFetch({
       '/api/auth/refresh': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
     });
     const auth = authWith(fetchMock);
     const listener = vi.fn();
@@ -1741,7 +1748,7 @@ describe('AuthClient subscriptions', () => {
   it('drops every subscriber on dispose', async () => {
     const fetchMock = routedFetch({
       '/api/auth/refresh': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
     });
     const auth = authWith(fetchMock);
     const listener = vi.fn();
@@ -1817,11 +1824,11 @@ describe('AuthClient boot race', () => {
 
     expect(callsTo(fetchMock, '/api/cars')).toHaveLength(0);
 
-    releaseRefresh(jsonResponse({ access_token: 'a1', expires_in: 600 }));
+    releaseRefresh(jsonResponse({ access_token: A1, expires_in: 600 }));
     await booting;
     await domainCall;
 
-    expect(bearerFor(fetchMock, '/api/cars')).toBe('Bearer a1');
+    expect(bearerFor(fetchMock, '/api/cars')).toBe(`Bearer ${A1}`);
     expect(callsTo(fetchMock, '/api/cars')).toHaveLength(1);
   });
 
@@ -1867,14 +1874,14 @@ describe('AuthClient boot race', () => {
     ];
     await Promise.resolve();
 
-    releaseRefresh(jsonResponse({ access_token: 'a1', expires_in: 600 }));
+    releaseRefresh(jsonResponse({ access_token: A1, expires_in: 600 }));
     await booting;
     await Promise.all(calls);
 
     expect(refreshCallCount()).toBe(1);
-    expect(bearerFor(fetchMock, '/api/cars')).toBe('Bearer a1');
-    expect(bearerFor(fetchMock, '/api/parts')).toBe('Bearer a1');
-    expect(bearerFor(fetchMock, '/api/builds')).toBe('Bearer a1');
+    expect(bearerFor(fetchMock, '/api/cars')).toBe(`Bearer ${A1}`);
+    expect(bearerFor(fetchMock, '/api/parts')).toBe(`Bearer ${A1}`);
+    expect(bearerFor(fetchMock, '/api/builds')).toBe(`Bearer ${A1}`);
   });
 
   it('does not hang a caller when the boot refresh fails outright', async () => {
@@ -1902,11 +1909,11 @@ describe('AuthClient boot race', () => {
     const domainCall = domain.get('/api/cars');
     await Promise.resolve();
 
-    releaseRefresh(jsonResponse({ access_token: 'a2', expires_in: 600 }));
+    releaseRefresh(jsonResponse({ access_token: A2, expires_in: 600 }));
     await refreshing;
     await domainCall;
 
-    expect(bearerFor(fetchMock, '/api/cars')).toBe('Bearer a2');
+    expect(bearerFor(fetchMock, '/api/cars')).toBe(`Bearer ${A2}`);
   });
 });
 
@@ -1922,7 +1929,7 @@ describe('AuthClient offline refresh', () => {
   ): Promise<{ auth: AuthClient<User>; fetchMock: Mock }> {
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
       '/api/auth/refresh': (call) =>
         call === 0 ? new TypeError('Failed to fetch') : afterOutage(call),
     });
@@ -1937,7 +1944,7 @@ describe('AuthClient offline refresh', () => {
   it('keeps the session through a refresh that failed offline', async () => {
     const onSessionEnded = vi.fn();
     const { auth } = await signedInWithOfflineRefresh(
-      () => jsonResponse({ access_token: 'a2', expires_in: 600 }),
+      () => jsonResponse({ access_token: A2, expires_in: 600 }),
       { onSessionEnded }
     );
 
@@ -1951,12 +1958,12 @@ describe('AuthClient offline refresh', () => {
       sessionEnded: null,
     });
     expect(auth.getState().error).toBeInstanceOf(ApiNetworkError);
-    expect(auth.getAccessToken()).toBe('a1');
+    expect(auth.getAccessToken()).toBe(A1);
   });
 
   it('refreshes once the connection returns', async () => {
     const { auth, fetchMock } = await signedInWithOfflineRefresh(() =>
-      jsonResponse({ access_token: 'a2', expires_in: 600 })
+      jsonResponse({ access_token: A2, expires_in: 600 })
     );
 
     await auth.refresh();
@@ -1965,7 +1972,7 @@ describe('AuthClient offline refresh', () => {
     reportNetworkSuccess();
 
     await vi.waitFor(() => {
-      expect(auth.getAccessToken()).toBe('a2');
+      expect(auth.getAccessToken()).toBe(A2);
     });
     expect(callsTo(fetchMock, '/api/auth/refresh')).toHaveLength(2);
     expect(auth.getState()).toMatchObject({
@@ -1995,7 +2002,7 @@ describe('AuthClient offline refresh', () => {
   it('drops the held token at its expiry while offline', async () => {
     const scheduled: { handler: () => void; ms: number }[] = [];
     const { auth } = await signedInWithOfflineRefresh(
-      () => jsonResponse({ access_token: 'a2', expires_in: 600 }),
+      () => jsonResponse({ access_token: A2, expires_in: 600 }),
       {
         setTimeoutImpl: (handler, ms) => {
           scheduled.push({ handler, ms });
@@ -2022,7 +2029,7 @@ describe('AuthClient offline refresh', () => {
 
   it('stops waiting once disposed', async () => {
     const { auth, fetchMock } = await signedInWithOfflineRefresh(() =>
-      jsonResponse({ access_token: 'a2', expires_in: 600 })
+      jsonResponse({ access_token: A2, expires_in: 600 })
     );
 
     await auth.refresh();
@@ -2038,7 +2045,7 @@ describe('AuthClient offline refresh', () => {
       '/api/auth/refresh': (call) =>
         call === 0
           ? new TypeError('Failed to fetch')
-          : jsonResponse({ access_token: 'a1', expires_in: 600 }),
+          : jsonResponse({ access_token: A1, expires_in: 600 }),
     });
     const auth = authWith(fetchMock, {
       loadUser: () => Promise.resolve(ALICE),
@@ -2052,13 +2059,13 @@ describe('AuthClient offline refresh', () => {
     await vi.waitFor(() => {
       expect(auth.getState().status).toBe('authenticated');
     });
-    expect(auth.getAccessToken()).toBe('a1');
+    expect(auth.getAccessToken()).toBe(A1);
   });
 
   it('does not rerun the startup refresh after a sign in', async () => {
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
       '/api/auth/refresh': () => new TypeError('Failed to fetch'),
     });
     const auth = authWith(fetchMock, {
@@ -2110,7 +2117,7 @@ describe('AuthClient offline refresh', () => {
       const { auth, fetchMock } = await signedInWithOfflineRefresh((call) =>
         call < 3
           ? new TypeError('Failed to fetch')
-          : jsonResponse({ access_token: 'a2', expires_in: 600 })
+          : jsonResponse({ access_token: A2, expires_in: 600 })
       );
 
       await auth.refresh();
@@ -2128,7 +2135,7 @@ describe('AuthClient offline refresh', () => {
       expect(callsTo(fetchMock, '/api/auth/refresh')).toHaveLength(4);
 
       await vi.waitFor(() => {
-        expect(auth.getAccessToken()).toBe('a2');
+        expect(auth.getAccessToken()).toBe(A2);
       });
       expect(auth.getState()).toMatchObject({
         status: 'authenticated',
@@ -2177,7 +2184,7 @@ describe('AuthClient offline refresh', () => {
     it('stops retrying on sign-out', async () => {
       const fetchMock = routedFetch({
         '/api/auth/login': () =>
-          jsonResponse({ access_token: 'a1', expires_in: 600 }),
+          jsonResponse({ access_token: A1, expires_in: 600 }),
         '/api/auth/logout': () => new Response(null, { status: 204 }),
         '/api/auth/refresh': () => new TypeError('Failed to fetch'),
       });
@@ -2195,7 +2202,7 @@ describe('AuthClient offline refresh', () => {
 
     it('retries at once when the network answers again', async () => {
       const { auth, fetchMock } = await signedInWithOfflineRefresh(() =>
-        jsonResponse({ access_token: 'a2', expires_in: 600 })
+        jsonResponse({ access_token: A2, expires_in: 600 })
       );
 
       await auth.refresh();
@@ -2203,7 +2210,7 @@ describe('AuthClient offline refresh', () => {
       await vi.advanceTimersByTimeAsync(0);
 
       await vi.waitFor(() => {
-        expect(auth.getAccessToken()).toBe('a2');
+        expect(auth.getAccessToken()).toBe(A2);
       });
       expect(callsTo(fetchMock, '/api/auth/refresh')).toHaveLength(2);
     });
@@ -2213,7 +2220,7 @@ describe('AuthClient offline refresh', () => {
         '/api/auth/refresh': (call) =>
           call < 2
             ? new TypeError('Failed to fetch')
-            : jsonResponse({ access_token: 'a1', expires_in: 600 }),
+            : jsonResponse({ access_token: A1, expires_in: 600 }),
       });
       const auth = authWith(fetchMock, {
         loadUser: () => Promise.resolve(ALICE),

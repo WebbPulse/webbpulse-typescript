@@ -9,6 +9,10 @@ import {
   useAuth,
   useAuthClient,
 } from './react.js';
+import { stubAccessToken } from './testing-fetch.js';
+
+const A1 = stubAccessToken('user-1', 'a1');
+const A2 = stubAccessToken('user-1', 'a2');
 
 interface User {
   id: string;
@@ -70,7 +74,7 @@ function AuthProbe(): React.ReactNode {
 describe('AuthProvider', () => {
   it('runs the silent refresh on mount and renders the session', async () => {
     const { client } = clientWith(() =>
-      jsonResponse({ access_token: 'a1', expires_in: 600 })
+      jsonResponse({ access_token: A1, expires_in: 600 })
     );
 
     render(
@@ -114,7 +118,7 @@ describe('AuthProvider', () => {
 
   it('makes one refresh call under StrictMode double mounting', async () => {
     const { client, fetchMock } = clientWith(() =>
-      jsonResponse({ access_token: 'a1', expires_in: 600 })
+      jsonResponse({ access_token: A1, expires_in: 600 })
     );
 
     render(
@@ -133,7 +137,7 @@ describe('AuthProvider', () => {
 
   it('skips the silent refresh when asked', () => {
     const { client, fetchMock } = clientWith(() =>
-      jsonResponse({ access_token: 'a1', expires_in: 600 })
+      jsonResponse({ access_token: A1, expires_in: 600 })
     );
 
     render(
@@ -165,7 +169,7 @@ describe('useAuth', () => {
   it('re-renders on a logout and reports the anonymous state', async () => {
     const { client } = clientWith((call) =>
       call === 0
-        ? jsonResponse({ access_token: 'a1', expires_in: 600 })
+        ? jsonResponse({ access_token: A1, expires_in: 600 })
         : new Response(null, { status: 204 })
     );
 
@@ -205,7 +209,7 @@ describe('useAuth', () => {
       );
     }
     const { client, fetchMock } = clientWith(() =>
-      jsonResponse({ access_token: 'a1', expires_in: 600 })
+      jsonResponse({ access_token: A1, expires_in: 600 })
     );
 
     render(
@@ -230,7 +234,7 @@ describe('useAuth', () => {
     const BOB: User = { id: 'u_1', email: 'bob@example.test' };
     let loads = 0;
     const { client, fetchMock } = clientWith(
-      () => jsonResponse({ access_token: 'a1', expires_in: 600 }),
+      () => jsonResponse({ access_token: A1, expires_in: 600 }),
       () => {
         loads += 1;
         return Promise.resolve(loads === 1 ? ALICE : BOB);
@@ -272,14 +276,18 @@ describe('useAuth', () => {
       expect(screen.getByTestId('email').textContent).toBe(BOB.email);
     });
     expect(fetchMock.mock.calls.length).toBe(callsBefore);
-    expect(client.getAccessToken()).toBe('a1');
+    expect(client.getAccessToken()).toBe(A1);
   });
 
   it('exposes refreshSession, which rotates the token and re-renders', async () => {
     const BOB: User = { id: 'u_1', email: 'bob@example.test' };
     let loads = 0;
     const { client, fetchMock } = clientWith(
-      (call) => jsonResponse({ access_token: `a${call + 1}`, expires_in: 600 }),
+      (call) =>
+        jsonResponse({
+          access_token: stubAccessToken('user-1', `a${String(call + 1)}`),
+          expires_in: 600,
+        }),
       () => {
         loads += 1;
         return Promise.resolve(loads === 1 ? ALICE : BOB);
@@ -333,7 +341,7 @@ describe('useAuth', () => {
       return null;
     }
     const { client } = clientWith(() =>
-      jsonResponse({ access_token: 'a1', expires_in: 600 })
+      jsonResponse({ access_token: A1, expires_in: 600 })
     );
 
     render(
@@ -385,7 +393,7 @@ describe('useAuth isLoading and isBusy', () => {
 
   it('is loading before the session has ever settled', () => {
     const { client } = clientWith(() =>
-      jsonResponse({ access_token: 'a1', expires_in: 600 })
+      jsonResponse({ access_token: A1, expires_in: 600 })
     );
 
     render(
@@ -400,7 +408,7 @@ describe('useAuth isLoading and isBusy', () => {
 
   it('is loading before the mount refresh has been started', () => {
     const { client } = clientWith(() =>
-      jsonResponse({ access_token: 'a1', expires_in: 600 })
+      jsonResponse({ access_token: A1, expires_in: 600 })
     );
 
     render(
@@ -477,7 +485,7 @@ describe('useAuth isLoading and isBusy', () => {
             },
             401
           )
-        : jsonResponse({ access_token: 'a1', expires_in: 600, user: ALICE })
+        : jsonResponse({ access_token: A1, expires_in: 600, user: ALICE })
     );
 
     render(
@@ -508,7 +516,7 @@ describe('useAuth isLoading and isBusy', () => {
     );
 
     await act(async () => {
-      resolveNext(jsonResponse({ access_token: 'a1', expires_in: 600 }));
+      resolveNext(jsonResponse({ access_token: A1, expires_in: 600 }));
       await client.initialize();
     });
     expect(screen.getByTestId('authenticated').textContent).toBe('true');
@@ -523,7 +531,7 @@ describe('useAuth isLoading and isBusy', () => {
     expect(screen.getByTestId('authenticated').textContent).toBe('true');
 
     await act(async () => {
-      resolveNext(jsonResponse({ access_token: 'a2', expires_in: 600 }));
+      resolveNext(jsonResponse({ access_token: A2, expires_in: 600 }));
       await stepUp;
     });
 
@@ -564,7 +572,7 @@ describe('useAuth isLoading and isBusy', () => {
     expect(screen.getByTestId('authenticated').textContent).toBe('false');
 
     await act(async () => {
-      resolveNext(jsonResponse({ access_token: 'a1', expires_in: 600 }));
+      resolveNext(jsonResponse({ access_token: A1, expires_in: 600 }));
       await login;
     });
 
@@ -574,7 +582,7 @@ describe('useAuth isLoading and isBusy', () => {
   it('stays settled through a logout', async () => {
     const { client } = clientWith((call) =>
       call === 0
-        ? jsonResponse({ access_token: 'a1', expires_in: 600 })
+        ? jsonResponse({ access_token: A1, expires_in: 600 })
         : new Response(null, { status: 204 })
     );
 
@@ -600,7 +608,7 @@ describe('useAuth isLoading and isBusy', () => {
 describe('createAuthContext', () => {
   it('serves the typed user and the untyped hooks from one provider', async () => {
     const { client } = clientWith(() =>
-      jsonResponse({ access_token: 'a1', expires_in: 600 })
+      jsonResponse({ access_token: A1, expires_in: 600 })
     );
     let typedUser: User | null = null;
     let untypedUser: unknown = null;
@@ -627,7 +635,7 @@ describe('createAuthContext', () => {
 
   it('throws from a typed hook under only the untyped provider', () => {
     const { client } = clientWith(() =>
-      jsonResponse({ access_token: 'a1', expires_in: 600 })
+      jsonResponse({ access_token: A1, expires_in: 600 })
     );
     function Probe(): React.ReactNode {
       typed.useAuthClient();
@@ -652,7 +660,7 @@ describe('createAuthContext', () => {
 
   it('binds every re-exposed method to the client', async () => {
     const { client } = clientWith(() =>
-      jsonResponse({ access_token: 'a1', expires_in: 600 })
+      jsonResponse({ access_token: A1, expires_in: 600 })
     );
     const names = [
       'login',

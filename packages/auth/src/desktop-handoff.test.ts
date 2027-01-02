@@ -16,6 +16,10 @@ import {
   readDesktopHandoffCallback,
   readDesktopHandoffRequest,
 } from './desktop-handoff.js';
+import { stubAccessToken } from './testing-fetch.js';
+
+const BROWSER_TOKEN = stubAccessToken('user-1', 'browser-token');
+const DESKTOP_TOKEN = stubAccessToken('user-1', 'desktop-token');
 
 /**
  * Narrows a test user.
@@ -257,7 +261,7 @@ describe('callback URL', () => {
 describe('AuthClient.mintDesktopHandoff', () => {
   const loginRoute = {
     '/api/auth/login': () =>
-      jsonResponse({ access_token: 'browser-token', expires_in: 900 }),
+      jsonResponse({ access_token: BROWSER_TOKEN, expires_in: 900 }),
   };
 
   it('posts the challenge with S256 and the bearer, and builds the callback URL', async () => {
@@ -287,7 +291,7 @@ describe('AuthClient.mintDesktopHandoff', () => {
     const headers = new Headers(
       callTo(fetchMock, '/api/auth/desktop-handoff').headers
     );
-    expect(headers.get('authorization')).toBe('Bearer browser-token');
+    expect(headers.get('authorization')).toBe(`Bearer ${BROWSER_TOKEN}`);
   });
 
   it('refuses a scheme off the allowlist without a request', async () => {
@@ -371,7 +375,7 @@ describe('AuthClient.handOffToDesktop', () => {
   it('reads the launch URL and mints', async () => {
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'browser-token', expires_in: 900 }),
+        jsonResponse({ access_token: BROWSER_TOKEN, expires_in: 900 }),
       '/api/auth/desktop-handoff': () =>
         jsonResponse({ code: 'minted-code', expires_in: 60 }),
     });
@@ -390,7 +394,7 @@ describe('AuthClient.handOffToDesktop', () => {
   it('refuses a launch URL naming an unknown scheme', async () => {
     const fetchMock = routedFetch({
       '/api/auth/login': () =>
-        jsonResponse({ access_token: 'browser-token', expires_in: 900 }),
+        jsonResponse({ access_token: BROWSER_TOKEN, expires_in: 900 }),
     });
     const auth = await signedIn(fetchMock);
 
@@ -408,7 +412,7 @@ describe('AuthClient.exchangeDesktopHandoff', () => {
     const fetchMock = routedFetch({
       '/api/auth/desktop-handoff/exchange': () =>
         jsonResponse({
-          access_token: 'desktop-token',
+          access_token: DESKTOP_TOKEN,
           token_type: 'bearer',
           expires_in: 900,
           user: { id: 'u1' },
@@ -423,7 +427,7 @@ describe('AuthClient.exchangeDesktopHandoff', () => {
     });
 
     expect(outcome).toEqual({ ok: true, user: { id: 'u1' }, expiresIn: 900 });
-    expect(auth.getAccessToken()).toBe('desktop-token');
+    expect(auth.getAccessToken()).toBe(DESKTOP_TOKEN);
     expect(auth.getState().status).toBe('authenticated');
     expect(bodyOf(fetchMock, '/api/auth/desktop-handoff/exchange')).toEqual({
       code: 'minted-code',
@@ -505,7 +509,7 @@ describe('AuthClient.completeDesktopHandoff', () => {
   it('reads the callback URL and exchanges', async () => {
     const fetchMock = routedFetch({
       '/api/auth/desktop-handoff/exchange': () =>
-        jsonResponse({ access_token: 'desktop-token', expires_in: 900 }),
+        jsonResponse({ access_token: DESKTOP_TOKEN, expires_in: 900 }),
     });
     const auth = authWith(fetchMock);
 

@@ -1,4 +1,9 @@
-import { AccountChangedError, createApiClient } from '@webbpulse/api-client';
+import {
+  AccountChangedError,
+  ApiError,
+  createApiClient,
+  type ApiClientOptions,
+} from '@webbpulse/api-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -6,7 +11,8 @@ import {
   type AuthClient,
   type AuthClientOptions,
 } from './auth-client.js';
-import type { AuthSessionEndedError } from './errors.js';
+import { AuthSessionEndedError } from './errors.js';
+import { stubAuthenticator } from './testing-fetch.js';
 
 const BASE_URL = 'https://api.example.test';
 
@@ -58,11 +64,16 @@ function deferred<T>(): Deferred<T> {
   return { promise, resolve };
 }
 
-/** An unsigned JWT for an account, distinct for each `serial`. */
-function tokenFor(accountId: string, serial = 0): string {
+/** An unsigned JWT carrying `claims`. */
+function unsigned(claims: Record<string, unknown>): string {
   const encode = (value: unknown): string =>
     btoa(JSON.stringify(value)).replace(/=+$/, '');
-  return `${encode({ alg: 'none' })}.${encode({ sub: accountId, serial })}.x`;
+  return `${encode({ alg: 'none' })}.${encode(claims)}.x`;
+}
+
+/** An unsigned JWT for an account, distinct for each `serial`. */
+function tokenFor(accountId: string, serial = 0): string {
+  return unsigned({ sub: accountId, serial });
 }
 
 function json(body: unknown, status = 200): Response {
@@ -128,6 +139,9 @@ const REFRESH = '/api/auth/refresh';
 const LOGIN = '/api/auth/login';
 const LOGOUT = '/api/auth/logout';
 const NOTES = '/notes';
+const STEP_UP = '/api/auth/step-up';
+const STEP_UP_PASSKEY = '/api/auth/step-up/passkey/options';
+const CREDENTIALS = { email: 'ben@example.test', password: 'pw' };
 
 beforeEach(() => {
   FakeChannel.open = [];
@@ -349,13 +363,294 @@ describe('AuthClient account', () => {
     expect(auth.getState()).toMatchObject({ status: 'anonymous', user: null });
   });
 
-  it('does not check tokens that never named an account', async () => {
-    const { fetch } = server({
-      [REFRESH]: (call) => json({ access_token: `opaque-${String(call)}` }),
+  describe.each([
+    ['is opaque', 'opaque'],
+    ['has no sub', unsigned({ aud: 'api' })],
+    ['has an empty sub', unsigned({ sub: '' })],
+    ['has a numeric sub', unsigned({ sub: 7 })],
+    ['has claims that do not parse', 'e30.!!!.x'],
+  ])('once the account is known, refuses a token that %s', (_, token) => {
+    /** A client that knows its account, whose later refreshes `next` answers. */
+    async function known(
+      next: Route,
+      options: Partial<AuthClientOptions<unknown>> = {}
+    ): Promise<AuthClient> {
+      const { fetch } = server({
+        [REFRESH]: (call) => (call === 0 ? session('ann') : next(call)),
+      });
+      const auth = authOver(fetch, options);
+      await auth.initialize();
+      return auth;
+    }
+
+    /** Asserts that the next refresh ends the session without the token. */
+    async function expectRefused(auth: AuthClient): Promise<void> {
+      await expect(auth.refresh()).resolves.toBeNull();
+      expect(auth.getAccessToken()).toBeNull();
+      expect(auth.getState().sessionEnded?.reason).toBe('account-changed');
+    }
+
+    it('after a renewal', async () => {
+      const auth = await known((call) =>
+        call === 1 ? session('ann', 1) : json({ access_token: token })
+      );
+      await auth.refresh();
+      await expectRefused(auth);
     });
-    const auth = authOver(fetch);
+
+    it('after the held token was dropped at its expiry', async () => {
+      const timers: { handler: () => void; ms: number }[] = [];
+      const auth = await known(
+        (call) => {
+          if (call === 1) {
+            throw new TypeError('Failed to fetch');
+          }
+          return json({ access_token: token });
+        },
+        {
+          setTimeoutImpl: (handler, ms) => {
+            timers.push({ handler, ms });
+            const handle = setTimeout(() => undefined, 0);
+            clearTimeout(handle);
+            return handle;
+          },
+          clearTimeoutImpl: () => undefined,
+        }
+      );
+      await auth.refresh();
+      timers.find(({ ms }) => ms > 30_000)?.handler();
+      expect(auth.getAccessToken()).toBeNull();
+      expect(auth.getAccountId()).toBe('ann');
+      await expectRefused(auth);
+    });
+
+    it.each([
+      ['refresh', (auth: AuthClient) => auth.refresh()],
+      ['a second startup', (auth: AuthClient) => auth.initialize()],
+    ])('after the session expired, on %s', async (_name, again) => {
+      const auth = await known((call) =>
+        call === 1 ? json({}, 401) : json({ access_token: token })
+      );
+      await auth.refresh();
+      expect(auth.getState().sessionEnded?.reason).toBe('refresh-failed');
+      await expect(again(auth)).resolves.toBeNull();
+      expect(auth.getAccessToken()).toBeNull();
+      expect(auth.getState().sessionEnded?.reason).toBe('account-changed');
+    });
+  });
+});
+
+/** Tokens that name no account. */
+const UNNAMED: [string, string][] = [
+  ['an opaque token', 'opaque'],
+  ['no sub', unsigned({ jti: 'x' })],
+  ['an empty sub', unsigned({ sub: '' })],
+  ['a numeric sub', unsigned({ sub: 7 })],
+  ['unparsable claims', 'a.%%%.c'],
+];
+
+describe('a token that names no account, with none known', () => {
+  it.each(UNNAMED)('is refused on a page load: %s', async (_name, token) => {
+    const onSessionEnded = vi.fn();
+    const { fetch, sent } = server({
+      [REFRESH]: () => json({ access_token: token, expires_in: 900 }),
+    });
+    const auth = authOver(fetch, { onSessionEnded });
+
+    await expect(auth.initialize()).resolves.toBeNull();
+
+    const state = auth.getState();
+    expect(state).toMatchObject({
+      status: 'anonymous',
+      hasAccessToken: false,
+      error: { reason: 'account-unknown' },
+      sessionEnded: null,
+    });
+    expect(state.error?.message).not.toContain(token);
+    expect(auth.getAccessToken()).toBeNull();
+    expect(onSessionEnded).not.toHaveBeenCalled();
+    expect(sent.map((request) => request.path)).toEqual([REFRESH]);
+  });
+
+  it('is not asked for again on a timer', async () => {
+    vi.useFakeTimers();
+    const { fetch, sent } = server({
+      [REFRESH]: () => json({ access_token: 'opaque', expires_in: 900 }),
+    });
+    const auth = authOver(fetch, { disableProactiveRefresh: false });
     await auth.initialize();
-    await expect(auth.refresh()).resolves.toBe('opaque-1');
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(sent).toHaveLength(1);
+  });
+
+  it.each<[string, string, (auth: AuthClient) => Promise<unknown>]>([
+    ['a password', LOGIN, (auth) => auth.login(CREDENTIALS)],
+    [
+      'a second factor',
+      '/api/auth/login/totp',
+      (auth) => auth.completeTotp({ ticket: 't', code: '123456' }),
+    ],
+    ['a sign-up', '/api/auth/register', (auth) => auth.signUp(CREDENTIALS)],
+    [
+      'a handoff',
+      '/api/auth/desktop-handoff/exchange',
+      (auth) =>
+        auth.exchangeDesktopHandoff({
+          code: 'c',
+          codeVerifier: 'v'.repeat(43),
+          scheme: 'app',
+        }),
+    ],
+  ])('is refused on a sign-in with %s', async (_name, path, signIn) => {
+    const onSessionEnded = vi.fn();
+    const { fetch, sent } = server({
+      [path]: () => json({ access_token: 'opaque', expires_in: 900 }),
+    });
+    const auth = authOver(fetch, {
+      onSessionEnded,
+      desktopHandoffSchemes: ['app'],
+    });
+
+    await expect(signIn(auth)).rejects.toMatchObject({
+      reason: 'account-unknown',
+    });
+
+    expect(auth.getAccessToken()).toBeNull();
+    expect(auth.getState()).toMatchObject({
+      status: 'anonymous',
+      error: { reason: 'account-unknown' },
+    });
+    expect(onSessionEnded).not.toHaveBeenCalled();
+    expect(sent.map((request) => request.path)).toEqual([path]);
+  });
+
+  it('is refused on a passkey sign-in', async () => {
+    const { fetch } = server({
+      '/api/auth/login/passkey/options': () =>
+        json({ challenge_id: 'ch', publicKey: { challenge: 'AA' } }),
+      '/api/auth/login/passkey/verify': () => json({ access_token: 'opaque' }),
+    });
+    const auth = authOver(fetch, { webAuthn: stubAuthenticator() });
+    await expect(auth.signInWithPasskey()).rejects.toMatchObject({
+      reason: 'account-unknown',
+    });
+    expect(auth.getState().status).toBe('anonymous');
+  });
+
+  it('ends the earlier session when a sign-in is refused', async () => {
+    const onSessionEnded = vi.fn();
+    const { fetch, to } = server({
+      [REFRESH]: () => session('ann'),
+      [LOGIN]: () => json({ access_token: 'opaque' }),
+    });
+    const auth = authOver(fetch, { onSessionEnded });
+    await auth.initialize();
+
+    await expect(auth.login(CREDENTIALS)).rejects.toMatchObject({
+      reason: 'account-unknown',
+    });
+
+    expect(auth.getAccessToken()).toBeNull();
+    expect(auth.getAccountId()).toBeNull();
+    expect(auth.getState()).toMatchObject({
+      status: 'anonymous',
+      user: null,
+      sessionEnded: { reason: 'account-unknown' },
+    });
+    expect(onSessionEnded).toHaveBeenCalledTimes(1);
+    expect(to(LOGOUT)).toHaveLength(0);
+  });
+});
+
+describe('a step-up answered after its session was replaced', () => {
+  /** A step-up as the first account, held open until `answer` resolves. */
+  async function held(passkey: boolean): Promise<{
+    auth: AuthClient;
+    answer: Deferred<Response>;
+    outcome: Promise<unknown>;
+    onSessionEnded: ReturnType<typeof vi.fn>;
+  }> {
+    const answer = deferred<Response>();
+    const onSessionEnded = vi.fn();
+    const { fetch, to } = server({
+      [REFRESH]: () => session('ann'),
+      [LOGIN]: () => session('ben'),
+      [LOGOUT]: () => json({}),
+      [STEP_UP]: () => answer.promise,
+      [STEP_UP_PASSKEY]: () =>
+        json({ challenge_id: 'ch', publicKey: { challenge: 'AA' } }),
+    });
+    const auth = authOver(fetch, {
+      onSessionEnded,
+      webAuthn: stubAuthenticator(),
+    });
+    await auth.initialize();
+    const started: Promise<unknown> = passkey
+      ? auth.stepUpWithPasskey()
+      : auth.stepUp({ code: '123456' });
+    const outcome = started.catch((error: unknown) => error);
+    await vi.waitFor(() => {
+      expect(to(STEP_UP)).toHaveLength(1);
+    });
+    onSessionEnded.mockClear();
+    return { auth, answer, outcome, onSessionEnded };
+  }
+
+  /** The answers the held step-up can get. */
+  const answers: [string, () => Response][] = [
+    ['accepted', () => session('ann', 2)],
+    ['refused', () => json({ detail: { code: 'mfa_invalid' } }, 400)],
+  ];
+
+  describe.each([
+    ['a code', false],
+    ['a passkey', true],
+  ])('with %s', (_method, passkey) => {
+    it.each(answers)('keeps a newer sign-in when %s', async (_name, reply) => {
+      const { auth, answer, outcome, onSessionEnded } = await held(passkey);
+      await auth.login(CREDENTIALS);
+      const before = auth.getState();
+
+      answer.resolve(reply());
+
+      await expect(outcome).resolves.toBeInstanceOf(AuthSessionEndedError);
+      expect(auth.getState()).toEqual(before);
+      expect(auth.getAccountId()).toBe('ben');
+      expect(auth.getAccessToken()).toBe(tokenFor('ben'));
+      expect(onSessionEnded).not.toHaveBeenCalled();
+    });
+
+    it.each(answers)('stays signed out when %s', async (_name, reply) => {
+      const { auth, answer, outcome } = await held(passkey);
+      await auth.logout();
+
+      answer.resolve(reply());
+
+      await expect(outcome).resolves.toBeInstanceOf(AuthSessionEndedError);
+      expect(auth.getState().status).toBe('anonymous');
+      expect(auth.getAccessToken()).toBeNull();
+    });
+
+    it.each(answers)('stays ended when %s', async (_name, reply) => {
+      const { auth, answer, outcome } = await held(passkey);
+      const [channel] = FakeChannel.open;
+      new FakeChannel(channel?.name ?? '').postMessage({
+        type: 'account-changed',
+        accountId: 'ann',
+      });
+      expect(auth.getState().status).toBe('anonymous');
+
+      answer.resolve(reply());
+
+      await expect(outcome).resolves.toMatchObject({
+        reason: 'account-changed',
+      });
+      expect(auth.getState()).toMatchObject({
+        status: 'anonymous',
+        sessionEnded: { reason: 'account-changed' },
+      });
+      expect(auth.getAccessToken()).toBeNull();
+    });
   });
 });
 
@@ -450,7 +745,13 @@ describe('requests made under the earlier account', () => {
       [NOTES]: () => json({}, 401),
     });
     const auth = authOver(fetch);
-    const api = createApiClient({ baseUrl: BASE_URL, fetch, auth });
+    const onUnauthorized = vi.fn();
+    const api = createApiClient({
+      baseUrl: BASE_URL,
+      fetch,
+      auth,
+      onUnauthorized,
+    });
     await auth.initialize();
 
     const writes = await Promise.allSettled([
@@ -458,10 +759,13 @@ describe('requests made under the earlier account', () => {
       api.post(NOTES, { text: 'two' }),
     ]);
 
-    expect(writes.map((write) => write.status)).toEqual([
-      'rejected',
-      'rejected',
-    ]);
+    for (const write of writes) {
+      expect(write).toMatchObject({
+        status: 'rejected',
+        reason: { name: 'AccountChangedError' },
+      });
+    }
+    expect(onUnauthorized).not.toHaveBeenCalled();
     expect(to(NOTES).map((request) => request.authorization)).toEqual([
       `Bearer ${tokenFor('ann')}`,
       `Bearer ${tokenFor('ann')}`,
@@ -486,5 +790,99 @@ describe('requests made under the earlier account', () => {
     await expect(write).rejects.toBeInstanceOf(AccountChangedError);
     await refreshing;
     expect(to(NOTES)).toHaveLength(0);
+  });
+
+  it.each<
+    [
+      string,
+      'get' | 'put' | 'post',
+      number,
+      'AccountChangedError' | 'ApiError',
+      Partial<ApiClientOptions>,
+    ]
+  >([
+    ['a read answered 503', 'get', 503, 'AccountChangedError', {}],
+    ['a write answered 503', 'put', 503, 'ApiError', {}],
+    [
+      'a write answered 429',
+      'post',
+      429,
+      'AccountChangedError',
+      {
+        rateLimit: {
+          retries: 1,
+          maxWaitMs: 50,
+          baseWaitMs: 1,
+          replayUnsafe: true,
+        },
+      },
+    ],
+  ])(
+    'never resends a request made while loading as another account: %s',
+    async (_name, method, status, rejection, options) => {
+      const loading = deferred<Response>();
+      const first = deferred<Response>();
+      const { fetch, to } = server({
+        [REFRESH]: () => loading.promise,
+        [LOGIN]: () => session('ben'),
+        [NOTES]: (call) => (call === 0 ? first.promise : json({})),
+      });
+      const auth = authOver(fetch);
+      const api = createApiClient({
+        baseUrl: BASE_URL,
+        fetch,
+        auth,
+        retryBaseDelayMs: 1,
+        ...options,
+      });
+      const started = auth.initialize();
+      const request = api[method](NOTES);
+      const settled = request.catch((error: unknown) => error);
+      loading.resolve(session('ann'));
+      await started;
+      await vi.waitFor(() => {
+        expect(to(NOTES)).toHaveLength(1);
+      });
+      await auth.login(CREDENTIALS);
+
+      first.resolve(json({}, status));
+
+      await expect(settled).resolves.toMatchObject({ name: rejection });
+      expect(to(NOTES).map((sent) => sent.authorization)).toEqual([
+        `Bearer ${tokenFor('ann')}`,
+      ]);
+    }
+  );
+
+  it('does not report a late 401 as the current session being refused', async () => {
+    const first = deferred<Response>();
+    const onUnauthorized = vi.fn();
+    const { fetch, to } = server({
+      [REFRESH]: () => session('ann'),
+      [LOGIN]: () => session('ben'),
+      [NOTES]: () => first.promise,
+    });
+    const auth = authOver(fetch);
+    const api = createApiClient({
+      baseUrl: BASE_URL,
+      fetch,
+      auth,
+      onUnauthorized,
+    });
+    await auth.initialize();
+    const settled = api.get(NOTES).catch((error: unknown) => error);
+    await vi.waitFor(() => {
+      expect(to(NOTES)).toHaveLength(1);
+    });
+    await auth.login(CREDENTIALS);
+
+    first.resolve(json({}, 401));
+
+    const error = await settled;
+    expect(error).toBeInstanceOf(AccountChangedError);
+    expect(error).toMatchObject({ cause: expect.any(ApiError) as ApiError });
+    expect(onUnauthorized).not.toHaveBeenCalled();
+    expect(to(NOTES)).toHaveLength(1);
+    expect(to(REFRESH)).toHaveLength(1);
   });
 });

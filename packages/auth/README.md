@@ -269,8 +269,8 @@ on top of the client's own option:
 - `sessionEnded` clears on the next successful `login` or `initialize`. A failed
   login leaves it alone.
 
-`reason` is `'refresh-failed'`, `'logged-out'`, `'no-session'` or
-`'account-changed'`.
+`reason` is `'refresh-failed'`, `'logged-out'`, `'no-session'`,
+`'account-changed'` or `'account-unknown'`.
 
 ### One account per client
 
@@ -284,7 +284,9 @@ token for a different account, or one whose account cannot be read:
   server's sign-out, and the other tabs still tied to that account end too,
 - no refresh runs again until a sign-in or a reload, and
 - `@webbpulse/api-client` rejects each request made under the earlier account
-  with `AccountChangedError` instead of sending, resending or replaying it.
+  with `AccountChangedError` instead of sending, resending or replaying it. A
+  401 that arrives for such a request rejects the same way, without calling
+  `onUnauthorized`.
 
 Clear what the page shows and reload it:
 
@@ -297,8 +299,15 @@ onSessionEnded: (error) => {
 ```
 
 Signing in with a password, a second factor, a passkey, a sign-up or a handoff
-ties the client to the new account. A backend whose tokens carry no readable
-`sub` is not checked.
+ties the client to the new account.
+
+The access token must be a JWT with a non-empty string `sub`. With no account
+known yet, a token without one is refused and the client is left signed out with
+an `AuthSessionEndedError` whose reason is `'account-unknown'`: a sign-in
+rejects with it, and a page load leaves it in `error`. A refused sign-in also
+ends the client's earlier session. The server's sign-out is not called, so the
+cookie that sign-in set remains, and the next page load is refused the same way.
+Show the error rather than reloading.
 
 ## Testing a component under the provider
 
@@ -381,6 +390,8 @@ const withPasskeys = stubAuthClient<User>({
 - The client starts unsettled: wrap it with
   `createAuthWrapper(client, { initializeOnMount: true })`, or
   `await client.initialize()` before rendering.
+- `stubAccessToken(accountId, id)` builds a token the client accepts. A token
+  that names no account, such as `'token'`, is refused.
 - `mockFetch(routes, options)` serves a route table keyed
   `"<METHOD> <path>"`. A route answers with `{ status, body }`, a `Response`,
   or a function of the recorded request. `requests` holds every request
@@ -1467,7 +1478,7 @@ the options and props types for each guard.
 `createStubAuthClient`, `createAuthWrapper`, `stubAuthState`, `StubAuthClient`
 and `STUB_ACCESS_TOKEN`, with `StubAuthSession`, `AuthWrapper` and
 `AuthWrapperOptions`. The fetch-driven helpers: `stubAuthClient`,
-`signedInAuthClient`, `stubAuthenticator`, `mockFetch`, `jsonResponse`,
+`signedInAuthClient`, `stubAccessToken`, `stubAuthenticator`, `mockFetch`, `jsonResponse`,
 `tokenResponse`, `unauthorizedResponse`, `errorResponse`, `STUB_API_BASE_URL`
 and `STUB_REQUEST_ID`, with `StubAuthClientOptions`, `StubAuthenticator`,
 `MockFetch`, `MockFetchOptions`, `RecordedRequest`, `RouteAnswer`,

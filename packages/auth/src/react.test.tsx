@@ -10,6 +10,9 @@ import {
   useSessionManager,
   useSessionState,
 } from './react.js';
+import { stubAccessToken } from './testing-fetch.js';
+
+const TOKEN = stubAccessToken('user-1', 'tok');
 
 interface User {
   id: number;
@@ -242,7 +245,7 @@ describe('useSessionState', () => {
 describe('useSession actions', () => {
   it('logs in and exposes the user', async () => {
     const manager = managerWith([
-      jsonResponse({ access_token: 'tok', user: ALICE }),
+      jsonResponse({ access_token: TOKEN, user: ALICE }),
     ]);
     let login: (credentials: { username: string }) => Promise<User | null>;
 

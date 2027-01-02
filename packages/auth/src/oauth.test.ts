@@ -10,6 +10,9 @@ import {
   readOAuthCallback,
   stripOAuthParams,
 } from './oauth.js';
+import { stubAccessToken } from './testing-fetch.js';
+
+const ACCESS_1 = stubAccessToken('user-1', 'access-1');
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -110,7 +113,7 @@ function headerOf(
 }
 
 const LOGIN_TOKENS = {
-  access_token: 'access-1',
+  access_token: ACCESS_1,
   token_type: 'Bearer',
   expires_in: 600,
 };
@@ -250,7 +253,7 @@ describe('linkOAuthProvider', () => {
     await auth.linkOAuthProvider(GOOGLE_PROVIDER);
 
     expect(headerOf(fetchMock, '/google/link', 'authorization')).toBe(
-      'Bearer access-1'
+      `Bearer ${ACCESS_1}`
     );
   });
 
@@ -431,7 +434,7 @@ describe('listOAuthLinks', () => {
     ]);
     expect(callTo(fetchMock, '/oauth/links').method).toBe('GET');
     expect(headerOf(fetchMock, '/oauth/links', 'authorization')).toBe(
-      'Bearer access-1'
+      `Bearer ${ACCESS_1}`
     );
   });
 
@@ -482,7 +485,7 @@ describe('unlinkOAuthProvider', () => {
     expect(outcome.ok).toBe(true);
     expect(callTo(fetchMock, '/google/link').method).toBe('DELETE');
     expect(headerOf(fetchMock, '/google/link', 'authorization')).toBe(
-      'Bearer access-1'
+      `Bearer ${ACCESS_1}`
     );
   });
 
