@@ -127,6 +127,11 @@ minimumReleaseAgeExclude:
 
 Do not list individual versions there, and do not lower `minimumReleaseAge`.
 
+The one exception is a fix for a published security advisory that is still
+inside the window. Its entry names the exact version, such as
+`'minimatch@11.0.28'`, never the whole package, and the pull request that adds it
+links the advisory and says when the entry can be removed.
+
 ## Toolchain
 
 Node 22, npm workspaces, TypeScript 6.0 strict, tsup emitting ESM with `tsc`
