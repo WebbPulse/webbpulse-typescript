@@ -63,6 +63,7 @@ export function stubAuthState<TUser>(
     sessionEnded: null,
     pendingMfa: null,
     settled: true,
+    retryAt: null,
   };
   if (session === 'signed-out') {
     return base;

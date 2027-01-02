@@ -119,11 +119,31 @@ What the client does instead, from the online signal in `@webbpulse/api-client`:
   at once when the shared reachability signal in `@webbpulse/api-client` sees
   the network answer again. Retrying stops on success, on sign-out, on
   `dispose()` and on any failure that is not at the network layer, such as a 401.
-- **Timeouts and server errors are unchanged.** Only `ApiNetworkError` holds
-  the session. A refresh endpoint that fails at the network layer while the rest
+- **Other server errors are unchanged.** A timeout or a 500 ends the session as
+  before. A refresh endpoint that fails at the network layer while the rest
   of the API answers, such as a CORS fault, keeps the session held with every
   authenticated call answering 401 until the refresh succeeds.
 - **`SessionManager` is unchanged**: any refresh failure leaves it anonymous.
+
+### When the server asks a refresh to wait
+
+A 429 or a 503 from the refresh endpoint says nothing about the session, so it
+is not a sign-out.
+
+- **Mid-session**, the user and status stay, the `ApiError` is in `error`, and
+  `onSessionEnded` does not fire. The refresh runs again after `Retry-After`, or
+  after the backoff above when that is longer. Until then `refresh` resolves to
+  null without a request, and the held token is dropped at its expiry, so
+  requests made after that go out without one.
+- **On a page load**, the status stays `loading` for the whole wait, and never
+  turns `anonymous` because of it. Requests that wait for the token stay unsent.
+- **`retryAt` in the auth state** is when the next try runs, in epoch
+  milliseconds, and null while nothing waits. Show a "couldn't check your
+  session yet" view, with a way to sign in, when `status` is `loading` and
+  `retryAt` is set.
+- **Signing in and signing out work throughout**, and either ends the wait. A
+  failed sign-in returns to `loading` and the wait goes on. A 401 ends the
+  session as usual.
 
 ## Which flag a route guard gates on
 
