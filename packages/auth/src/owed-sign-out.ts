@@ -82,6 +82,41 @@ export function saveOwedSignOut(baseUrl: string, owed: OwedSignOut): void {
 }
 
 /**
+ * Saves a sign-out as owed before its request is sent, so a page that goes away
+ * during the request still leaves it behind.
+ *
+ * @param baseUrl - The API the session belongs to.
+ * @param sessionId - The session being signed out.
+ * @returns What to call when the server did not confirm it: an aborted request
+ *   puts back what was owed before, any other failure records whether the
+ *   request may be repeated. It does nothing when the marker has changed since.
+ */
+export function beginOwedSignOut(
+  baseUrl: string,
+  sessionId: string
+): (failure: { aborted: boolean; repeatable: boolean }) => void {
+  const earlier = readOwedSignOut(baseUrl);
+  const owed = { sessionId, requestedAt: Date.now(), repeatable: false };
+  saveOwedSignOut(baseUrl, owed);
+  return ({ aborted, repeatable }) => {
+    const current = readOwedSignOut(baseUrl);
+    if (
+      current?.sessionId !== owed.sessionId ||
+      current.requestedAt !== owed.requestedAt
+    ) {
+      return;
+    }
+    if (!aborted) {
+      saveOwedSignOut(baseUrl, { ...owed, repeatable });
+    } else if (earlier === null) {
+      clearOwedSignOut(baseUrl);
+    } else {
+      saveOwedSignOut(baseUrl, earlier);
+    }
+  };
+}
+
+/**
  * Forgets the sign-out owed to one API.
  *
  * @param baseUrl - The API the session belongs to.

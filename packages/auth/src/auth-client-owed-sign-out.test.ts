@@ -138,7 +138,7 @@ function tab(routes: Routes): {
     onSessionEnded,
     bootData: receiveBootData({
       parse: (value: unknown) => value,
-      receive: boot,
+      onBoot: boot,
     }),
     clientOptions: {
       retries: 0,
@@ -277,6 +277,102 @@ describe('a sign-out the server does not confirm', () => {
     ).toEqual([
       { sessionId: 's1', requestedAt: Date.now(), repeatable: false },
     ]);
+  });
+
+  it('is finished on the next page load when the page went away unanswered', async () => {
+    const first = tab({
+      [LOGIN]: () => session('ann', 's1'),
+      [LOGOUT]: (_call, signal) => hanging(signal),
+    });
+    await first.auth.login(CREDENTIALS);
+    void first.auth.logout();
+    await settle();
+    expect(first.to(LOGOUT)).toHaveLength(1);
+
+    const next = tab({
+      [REFRESH]: () => session('ann', 's1'),
+      [LOGOUT]: () => json({ signed_out: true }),
+    });
+    await expect(next.auth.initialize()).resolves.toBeNull();
+
+    expect(next.to(LOGOUT)).toEqual([bearer('ann', 's1')]);
+    expect(next.auth.getState().status).toBe('anonymous');
+    expect(next.statuses).not.toContain('authenticated');
+    expect(next.boot).not.toHaveBeenCalled();
+    expect(stored.size).toBe(0);
+  });
+
+  it('is sent once when a refresh of the same tab answers meanwhile', async () => {
+    let answerRefresh = (): void => undefined;
+    let answerSignOut = (): void => undefined;
+    const { auth, to, onSessionEnded } = tab({
+      [LOGIN]: () => session('ann', 's1'),
+      [REFRESH]: () =>
+        new Promise((resolve) => {
+          answerRefresh = (): void => {
+            resolve(session('ann', 's1'));
+          };
+        }),
+      [LOGOUT]: () =>
+        new Promise((resolve) => {
+          answerSignOut = (): void => {
+            resolve(json({ signed_out: true }));
+          };
+        }),
+    });
+    await auth.login(CREDENTIALS);
+    const refreshing = auth.refresh();
+    const signingOut = auth.logout();
+    await settle();
+    answerRefresh();
+    await refreshing;
+    answerSignOut();
+
+    await expect(signingOut).resolves.toBe('confirmed');
+    expect(to(LOGOUT)).toHaveLength(1);
+    expect(onSessionEnded).toHaveBeenCalledOnce();
+    expect(auth.getAccessToken()).toBeNull();
+    expect(stored.size).toBe(0);
+  });
+
+  it('is settled by a 401 when the server had ended the session unanswered', async () => {
+    const first = tab({
+      [LOGIN]: () => session('ann', 's1'),
+      [LOGOUT]: (_call, signal) => hanging(signal),
+    });
+    await first.auth.login(CREDENTIALS);
+    void first.auth.logout();
+    await settle();
+
+    const next = tab({ [REFRESH]: () => json({}, 401) });
+    await next.auth.initialize();
+
+    expect(next.auth.getState().signOutUnconfirmed).toBe(false);
+    expect(stored.size).toBe(0);
+  });
+
+  it('stays settled when a sign-in elsewhere overtakes a request that then fails', async () => {
+    let fail = (): void => undefined;
+    const first = tab({
+      [LOGIN]: () => session('ann', 's1'),
+      [LOGOUT]: () =>
+        new Promise((_resolve, reject) => {
+          fail = (): void => {
+            reject(new TypeError('Failed to fetch'));
+          };
+        }),
+    });
+    await first.auth.login(CREDENTIALS);
+    const signingOut = first.auth.logout();
+    await settle();
+    expect(stored.size).toBe(1);
+
+    const second = tab({ [LOGIN]: () => session('bob', 's2') });
+    await second.auth.login(CREDENTIALS);
+    fail();
+
+    await expect(signingOut).resolves.toBe('unconfirmed');
+    expect(stored.size).toBe(0);
   });
 
   it('remembers nothing for an aborted request and keeps an earlier marker', async () => {
@@ -522,13 +618,16 @@ describe('a page load that still owes a sign-out', () => {
   });
 
   it('loads a different session and leaves it alone', async () => {
-    const { auth, to } = tab({ [REFRESH]: () => session('ann', 's2') });
+    const { auth, to, boot } = tab({
+      [REFRESH]: () => session('ann', 's2'),
+    });
     await auth.initialize();
 
     expect(auth.getState()).toMatchObject({
       status: 'authenticated',
       signOutUnconfirmed: false,
     });
+    expect(boot).toHaveBeenCalledOnce();
     expect(to(LOGOUT)).toHaveLength(0);
     expect(stored.size).toBe(0);
   });

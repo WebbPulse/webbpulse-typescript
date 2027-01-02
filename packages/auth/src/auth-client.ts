@@ -111,6 +111,7 @@ import {
   type WebAuthnAdapter,
 } from './passkeys.js';
 import {
+  beginOwedSignOut,
   canLockSignOut,
   clearOwedSignOut,
   holdLockForSignIn,
@@ -993,6 +994,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
   private sessionId: string | null = null;
   /** Whether a sign-out ended the session, after which no refresh is sent. */
   private signedOut = false;
+  private signingOut = false;
   /** The token an owed sign-out is repeated with. Never used for anything else. */
   private owedToken: string | null = null;
   /** The wait before an owed sign-out is repeated. */
@@ -2341,8 +2343,11 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * change of account nothing is sent, since the cookie then belongs to the other
    * account's session.
    *
-   * A sign-out the server did not confirm is remembered on this device by its
-   * session id, and the next page load ends that session instead of restoring it.
+   * The sign-out is remembered on this device by its session id from before the
+   * request is sent until the server confirms it, so a reload in between does not
+   * undo it. An aborted request leaves what was remembered before. While one is
+   * remembered, the next page load ends that session instead of restoring it. It
+   * does not end the account's other sessions when `everywhere` failed.
    * Only when the server answers that the same request may be sent again is it
    * repeated from this page, a few times and only where Web Locks keep it apart
    * from a sign-in in another tab.
@@ -2359,6 +2364,11 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     this.cancelRetryHold();
     this.cancelOwedRepeat();
     this.setState({ status: 'loading', error: null });
+    const keeps = this.accountChange === null && sessionId !== null;
+    const settleMarker = keeps
+      ? beginOwedSignOut(this.client.baseUrl, sessionId)
+      : null;
+    this.signingOut = true;
     const answer: SignOutAnswer | null =
       this.accountChange === null
         ? await this.sendSignOut(
@@ -2370,13 +2380,10 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
       answer === null || answer.kind === 'failed' ? 'unconfirmed' : answer.kind;
     if (answer !== null && answer.kind !== 'failed') {
       clearOwedSignOut(this.client.baseUrl);
-    } else if (answer !== null && !answer.aborted && sessionId !== null) {
-      saveOwedSignOut(this.client.baseUrl, {
-        sessionId,
-        requestedAt: Date.now(),
-        repeatable: answer.repeatable,
-      });
+    } else if (answer !== null) {
+      settleMarker?.(answer);
     }
+    this.signingOut = false;
     this.signedOut = true;
     this.setState({ signOutUnconfirmed: outcome === 'unconfirmed' });
     this.endSession(
@@ -2548,7 +2555,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * Checks a refreshed token against the sign-out this device still owes, before
    * anything else sees it. A token of another session settles the matter. A token
    * of the signed-out session, or one that names no session, is used once to end
-   * it and dropped.
+   * it and dropped. While `logout` is running here it ends the session itself, so
+   * the token is left to it.
    *
    * @param token - The refreshed token.
    * @param epoch - The session epoch the refresh ran in.
@@ -2564,7 +2572,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     startup: boolean
   ): Promise<boolean> {
     const owed = readOwedSignOut(this.client.baseUrl);
-    if (owed === null) {
+    if (owed === null || this.signingOut) {
       return true;
     }
     const sessionId = readSessionId(token);

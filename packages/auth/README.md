@@ -137,6 +137,8 @@ is not a sign-out.
   requests made after that go out without one.
 - **On a page load**, the status stays `loading` for the whole wait, and never
   turns `anonymous` because of it. Requests that wait for the token stay unsent.
+  The wait can last up to an hour, so an app that shows a spinner or hides its
+  sign-in page while `loading` needs a view for `retryAt`.
 - **`retryAt` in the auth state** is when the next try runs, in epoch
   milliseconds, and null while nothing waits. Show a "couldn't check your
   session yet" view, with a way to sign in, when `status` is `loading` and
@@ -157,9 +159,13 @@ is not a sign-out.
   state says the same for as long as it holds. Show "your sign-out is not
   confirmed yet" rather than "signed out".
 - **The next page load finishes it.** The session id, and never a token or an
-  account, is kept in `localStorage` for up to 90 days. A refresh that answers
+  account, is kept in `localStorage` from before the request is sent until the
+  server confirms it, for up to 90 days, so a reload during a slow sign-out
+  doesn't undo it. A refresh that answers
   with that session ends it before `loadUser`, `bootData` or any state sees it. A
-  refresh that answers with another session, or with a 401, settles the matter.
+  refresh that answers with another session, or with a 401, settles the matter. Only
+  this device's session is ended this way: a failed
+  `logout({ everywhere: true })` has to be asked for again after signing in.
 - **The same page repeats the request only when the server says it may**, with a
   503 whose `error_code` is `SIGN_OUT_INCOMPLETE`. That happens at most three
   times, never before `Retry-After`, and only where Web Locks keep it apart from
