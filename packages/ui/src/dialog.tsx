@@ -27,6 +27,27 @@ export type DialogSize = NonNullable<
 >;
 
 /**
+ * Finds where focus should go back to once a dialog closes. An item in an open
+ * menu is gone by then, so the control that opened the menu stands in for it,
+ * followed out through any submenus.
+ *
+ * @param active - The element focused when the dialog opened.
+ * @returns The element to focus again, or null when nothing held focus.
+ */
+function returnTarget(active: Element | null): HTMLElement | null {
+  const menu = active?.closest('[role="menu"]');
+  if (menu !== null && menu !== undefined && menu.id !== '') {
+    const opener = Array.from(
+      document.querySelectorAll('[aria-controls]')
+    ).find((element) => element.getAttribute('aria-controls') === menu.id);
+    if (opener !== undefined && !menu.contains(opener)) {
+      return returnTarget(opener);
+    }
+  }
+  return active instanceof HTMLElement ? active : null;
+}
+
+/**
  * Props for Dialog: its open state, its title and description, its content,
  * and DOM attributes such as `data-testid` that pass through to the panel.
  */
@@ -76,6 +97,7 @@ export interface DialogProps extends Omit<
  * A modal dialog on Radix Dialog: an overlay, a titled panel that traps focus,
  * Escape and an outside click to close, and focus returned on close to the element
  * that held it when the dialog opened, whether or not that was the trigger.
+ * A dialog opened from a menu item returns focus to the control that opened the menu.
  * It works controlled, through `open` and `onOpenChange`, or uncontrolled, through
  * `trigger` and `defaultOpen`. Other DOM attributes go to the panel.
  *
@@ -121,8 +143,7 @@ export function Dialog({
             ? {}
             : { 'aria-describedby': undefined })}
           onOpenAutoFocus={() => {
-            const active = document.activeElement;
-            returnFocus.current = active instanceof HTMLElement ? active : null;
+            returnFocus.current = returnTarget(document.activeElement);
           }}
           onCloseAutoFocus={(event) => {
             const target = returnFocus.current;
