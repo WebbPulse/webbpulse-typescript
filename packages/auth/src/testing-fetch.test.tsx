@@ -10,10 +10,13 @@ import {
   mockFetch,
   signedInAuthClient,
   stubAuthClient,
+  stubAccessToken,
   stubAuthenticator,
   tokenResponse,
   unauthorizedResponse,
 } from './testing.js';
+
+const A1 = stubAccessToken('user-1', 'a1');
 
 interface User {
   id: string;
@@ -45,14 +48,14 @@ describe('stubAuthClient', () => {
   it('resolves the user through a mockFetch route', async () => {
     const api = mockFetch({
       'POST /api/auth/refresh': {
-        body: { access_token: 'a1', expires_in: 600 },
+        body: { access_token: A1, expires_in: 600 },
       },
     });
     const client = stubAuthClient<User>({ fetch: api.fetch, user: USER });
 
     await expect(client.initialize()).resolves.toEqual(USER);
 
-    expect(client.getAccessToken()).toBe('a1');
+    expect(client.getAccessToken()).toBe(A1);
     expect(api.requests.map((r) => `${r.method} ${r.path}`)).toEqual([
       'POST /api/auth/refresh',
     ]);
@@ -69,7 +72,7 @@ describe('stubAuthClient', () => {
         },
       },
       'POST /api/auth/login/passkey/verify': {
-        body: { access_token: 'a1', expires_in: 600 },
+        body: { access_token: A1, expires_in: 600 },
       },
     });
     const client = stubAuthClient<User>({

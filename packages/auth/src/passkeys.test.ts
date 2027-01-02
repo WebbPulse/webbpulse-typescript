@@ -21,6 +21,10 @@ import {
   toCreationOptions,
   toRequestOptions,
 } from './passkeys.js';
+import { stubAccessToken } from './testing-fetch.js';
+
+const A1 = stubAccessToken('user-1', 'a1');
+const A2 = stubAccessToken('user-1', 'a2');
 
 interface User {
   id: string;
@@ -145,7 +149,7 @@ function passkeyRoutes(overrides: {
 }): Mock {
   return routedFetch({
     '/api/auth/login': () =>
-      jsonResponse({ access_token: 'a1', expires_in: 600, user: ALICE }),
+      jsonResponse({ access_token: A1, expires_in: 600, user: ALICE }),
     ...overrides,
   });
 }
@@ -856,7 +860,7 @@ describe('AuthClient.signInWithPasskey', () => {
           publicKey: { challenge: 'Y2hhbA', allowCredentials: [] },
         }),
       '/api/auth/login/passkey/verify': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600, user: ALICE }),
+        jsonResponse({ access_token: A1, expires_in: 600, user: ALICE }),
     });
     const auth = authWith(fetchMock, { webAuthn: stubWebAuthn() });
 
@@ -868,7 +872,7 @@ describe('AuthClient.signInWithPasskey', () => {
       user: ALICE,
       expiresIn: 600,
     });
-    expect(auth.getAccessToken()).toBe('a1');
+    expect(auth.getAccessToken()).toBe(A1);
     const options = fetchMock.mock.calls.find((call) =>
       String(call[0]).includes('/passkey/options')
     );
@@ -882,7 +886,7 @@ describe('AuthClient.signInWithPasskey', () => {
       '/api/auth/login/passkey/options': () =>
         jsonResponse({ challenge_id: 'ch_1', publicKey: {} }),
       '/api/auth/login/passkey/verify': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
     });
     const auth = authWith(fetchMock, { webAuthn: stubWebAuthn() });
 
@@ -901,7 +905,7 @@ describe('AuthClient.signInWithPasskey', () => {
       '/api/auth/login/passkey/options': () =>
         jsonResponse({ challenge_id: 'ch_9', publicKey: {} }),
       '/api/auth/login/passkey/verify': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
     });
     const auth = authWith(fetchMock, { webAuthn: stubWebAuthn() });
 
@@ -924,7 +928,7 @@ describe('AuthClient.signInWithPasskey', () => {
         '/api/auth/login/passkey/options': () =>
           jsonResponse({ challenge_id: 'ch_1', publicKey: {} }),
         '/api/auth/login/passkey/verify': () =>
-          jsonResponse({ access_token: 'a1', expires_in: 600 }),
+          jsonResponse({ access_token: A1, expires_in: 600 }),
       }),
       { webAuthn }
     );
@@ -1181,7 +1185,7 @@ describe('AuthClient.listPasskeys', () => {
       String(entry[0]).endsWith('/api/auth/passkeys')
     );
     const headers = new Headers((call?.[1] as RequestInit).headers);
-    expect(headers.get('authorization')).toBe('Bearer a1');
+    expect(headers.get('authorization')).toBe(`Bearer ${A1}`);
   });
 
   it('is an empty list rather than a throw for an unexpected body', async () => {
@@ -1361,7 +1365,7 @@ describe('AuthClient.stepUpWithPasskey', () => {
           publicKey: { userVerification: 'required' },
         }),
       '/api/auth/step-up': () =>
-        jsonResponse({ access_token: 'a2', expires_in: 600 }),
+        jsonResponse({ access_token: A2, expires_in: 600 }),
       ...overrides,
     });
   }
@@ -1373,7 +1377,7 @@ describe('AuthClient.stepUpWithPasskey', () => {
     const outcome = await auth.stepUpWithPasskey();
 
     expect(outcome).toEqual({ ok: true, expiresIn: 600 });
-    expect(auth.getAccessToken()).toBe('a2');
+    expect(auth.getAccessToken()).toBe(A2);
     expect(auth.getState().status).toBe('authenticated');
   });
 
@@ -1388,7 +1392,7 @@ describe('AuthClient.stepUpWithPasskey', () => {
     );
     const init = call?.[1] as RequestInit;
     expect(JSON.parse(init.body as string)).toEqual({});
-    expect(new Headers(init.headers).get('authorization')).toBe('Bearer a1');
+    expect(new Headers(init.headers).get('authorization')).toBe(`Bearer ${A1}`);
   });
 
   it('verifies on the step-up route with the challenge and the assertion', async () => {
@@ -1451,7 +1455,7 @@ describe('AuthClient.stepUpWithPasskey', () => {
       code: 'PASSKEY_NONE_REGISTERED',
       message: 'This account has no passkey.',
     });
-    expect(auth.getAccessToken()).toBe('a1');
+    expect(auth.getAccessToken()).toBe(A1);
     expect(auth.getState().status).toBe('authenticated');
   });
 
@@ -1468,7 +1472,7 @@ describe('AuthClient.stepUpWithPasskey', () => {
       reason: 'rejected',
       code: 'PASSKEY_REJECTED',
     });
-    expect(auth.getAccessToken()).toBe('a1');
+    expect(auth.getAccessToken()).toBe(A1);
   });
 
   it('reports a dismissed prompt as cancelled', async () => {
@@ -1557,7 +1561,7 @@ describe('AuthClient.stepUpWithPasskey', () => {
       '/identity/step-up/options': () =>
         jsonResponse({ challenge_id: 'ch_1', publicKey: {} }),
       '/identity/step-up': () =>
-        jsonResponse({ access_token: 'a2', expires_in: 600 }),
+        jsonResponse({ access_token: A2, expires_in: 600 }),
     });
     const auth = await signedIn(fetchMock, {
       webAuthn: stubWebAuthn(),
@@ -1591,7 +1595,7 @@ describe('AuthClient.completeMfaWithPasskey', () => {
           publicKey: { userVerification: 'required' },
         }),
       '/api/auth/login/mfa/passkey/verify': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600, user: ALICE }),
+        jsonResponse({ access_token: A1, expires_in: 600, user: ALICE }),
       ...overrides,
     });
   }
@@ -1617,7 +1621,7 @@ describe('AuthClient.completeMfaWithPasskey', () => {
       user: ALICE,
       expiresIn: 600,
     });
-    expect(auth.getAccessToken()).toBe('a1');
+    expect(auth.getAccessToken()).toBe(A1);
     expect(auth.getState()).toMatchObject({
       status: 'authenticated',
       user: ALICE,
@@ -1854,7 +1858,7 @@ describe('AuthClient.completeMfaWithPasskey', () => {
       '/identity/mfa-pk/options': () =>
         jsonResponse({ challenge_id: 'ch_1', publicKey: {} }),
       '/identity/mfa-pk/verify': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
     });
     const auth = await challenged(fetchMock, {
       webAuthn: stubWebAuthn(),
@@ -1868,7 +1872,7 @@ describe('AuthClient.completeMfaWithPasskey', () => {
       ok: true,
       kind: 'signed-in',
     });
-    expect(auth.getAccessToken()).toBe('a1');
+    expect(auth.getAccessToken()).toBe(A1);
   });
 });
 
@@ -1902,7 +1906,7 @@ describe('passkey path overrides', () => {
       '/identity/pk/options': () =>
         jsonResponse({ challenge_id: 'ch_1', publicKey: {} }),
       '/identity/pk/verify': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
     });
     const auth = authWith(fetchMock, {
       webAuthn: stubWebAuthn(),
@@ -1960,7 +1964,7 @@ describe('the browser own JSON parsers', () => {
             publicKey: { challenge: 'Y2hhbA' },
           }),
         '/api/auth/login/passkey/verify': () =>
-          jsonResponse({ access_token: 'a1', expires_in: 600 }),
+          jsonResponse({ access_token: A1, expires_in: 600 }),
       }),
       { webAuthn }
     );

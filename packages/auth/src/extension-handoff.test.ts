@@ -13,6 +13,10 @@ import {
   readExtensionHandoffTarget,
   type ChromeExtensionHandoffTarget,
 } from './extension-handoff.js';
+import { stubAccessToken } from './testing-fetch.js';
+
+const WEB_TOKEN = stubAccessToken('user-1', 'web-token');
+const EXTENSION_TOKEN = stubAccessToken('user-1', 'extension-token');
 
 /**
  * Narrows a test user.
@@ -108,7 +112,7 @@ function requestedPaths(fetchMock: Mock): string[] {
 
 const loginRoute = {
   '/api/auth/login': () =>
-    jsonResponse({ access_token: 'web-token', user: { id: 'u1' } }),
+    jsonResponse({ access_token: WEB_TOKEN, user: { id: 'u1' } }),
 };
 
 async function signedIn(fetchMock: Mock): Promise<AuthClient<{ id: string }>> {
@@ -410,7 +414,7 @@ describe('AuthClient.mintExtensionHandoff', () => {
     const headers = new Headers(
       callTo(fetchMock, '/api/auth/extension/handoff').headers
     );
-    expect(headers.get('authorization')).toBe('Bearer web-token');
+    expect(headers.get('authorization')).toBe(`Bearer ${WEB_TOKEN}`);
   });
 
   it('refuses an unknown extension without a request', async () => {
@@ -533,7 +537,7 @@ describe('AuthClient.exchangeExtensionHandoff', () => {
     const fetchMock = routedFetch({
       '/api/auth/extension/token': () =>
         jsonResponse({
-          access_token: 'extension-token',
+          access_token: EXTENSION_TOKEN,
           expires_in: 900,
           user: { id: 'u1' },
         }),
@@ -552,7 +556,7 @@ describe('AuthClient.exchangeExtensionHandoff', () => {
       code_verifier: VERIFIER,
       redirect_uri: EXTENSION_URI,
     });
-    expect(auth.getAccessToken()).toBe('extension-token');
+    expect(auth.getAccessToken()).toBe(EXTENSION_TOKEN);
   });
 
   it('refuses an unknown extension and a malformed verifier without a request', async () => {
@@ -597,7 +601,7 @@ describe('AuthClient.completeExtensionHandoff', () => {
   it('reads the callback fragment, checks the state and exchanges', async () => {
     const fetchMock = routedFetch({
       '/api/auth/extension/token': () =>
-        jsonResponse({ access_token: 'extension-token', user: { id: 'u1' } }),
+        jsonResponse({ access_token: EXTENSION_TOKEN, user: { id: 'u1' } }),
     });
     const auth = authWith(fetchMock);
 

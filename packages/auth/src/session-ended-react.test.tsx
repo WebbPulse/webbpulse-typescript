@@ -7,6 +7,7 @@ import { AuthSessionEndedError } from './errors.js';
 import { useSessionEnded, createAuthContext } from './react.js';
 import {
   errorResponse,
+  stubAccessToken,
   tokenResponse,
   unauthorizedResponse,
 } from './testing.js';
@@ -121,7 +122,7 @@ describe('sessionEnded on AuthState', () => {
       if (call === 1) {
         return unauthorizedResponse();
       }
-      return tokenResponse('a2');
+      return tokenResponse(stubAccessToken('stub-user', 'a2'));
     });
 
     render(
@@ -151,7 +152,9 @@ describe('sessionEnded on AuthState', () => {
 
   it('is cleared by a later successful initialize', async () => {
     const { client } = clientWith((call) =>
-      call === 0 ? tokenResponse() : tokenResponse('a2')
+      call === 0
+        ? tokenResponse()
+        : tokenResponse(stubAccessToken('stub-user', 'a2'))
     );
 
     render(
@@ -339,5 +342,49 @@ describe('sessionEnded on AuthState', () => {
     });
 
     expect(screen.getByTestId('ended').textContent).toBe('refresh-failed');
+  });
+});
+
+/** An application that shows its sign-in view while nobody is signed in. */
+function App(): React.ReactNode {
+  const { status, error } = typed.useAuthState();
+  return status === 'authenticated' ? (
+    <p>Notes</p>
+  ) : status === 'loading' ? (
+    <p>Loading</p>
+  ) : (
+    <form aria-label="Sign in">
+      {error !== null && <p role="alert">{error.message}</p>}
+    </form>
+  );
+}
+
+describe('a token that names no account', () => {
+  it('leaves a page load on the sign-in view with the error, asked for once', async () => {
+    const { client, fetchMock } = clientWith(() =>
+      tokenResponse('opaque-token')
+    );
+    const onSessionEnded = vi.fn();
+    const view = (
+      <StrictMode>
+        <typed.AuthProvider client={client} onSessionEnded={onSessionEnded}>
+          <App />
+        </typed.AuthProvider>
+      </StrictMode>
+    );
+
+    const { rerender } = render(view);
+
+    expect(await screen.findByRole('form', { name: 'Sign in' })).toBeDefined();
+    const message = screen.getByRole('alert').textContent;
+    expect(message).not.toBe('');
+    expect(message).not.toContain('opaque-token');
+
+    rerender(view);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    expect(screen.getByRole('form', { name: 'Sign in' })).toBeDefined();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(onSessionEnded).not.toHaveBeenCalled();
   });
 });

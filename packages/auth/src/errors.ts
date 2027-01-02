@@ -128,6 +128,14 @@ export function describeAuthError(
   return fallback;
 }
 
+/** Why a session ended. */
+export type AuthSessionEndedReason =
+  | 'refresh-failed'
+  | 'logged-out'
+  | 'no-session'
+  | 'account-changed'
+  | 'account-unknown';
+
 /**
  * Raised when the session ends with no HTTP error to point at: a silent
  * refresh that found no cookie, or one the server refused.
@@ -135,13 +143,18 @@ export function describeAuthError(
 export class AuthSessionEndedError extends Error {
   /** The identity code the refusal carried, when the server sent one. */
   readonly code: AuthErrorCode | undefined;
-  /** Why the session ended, for a caller that logs rather than renders. */
-  readonly reason: 'refresh-failed' | 'logged-out' | 'no-session';
+  /**
+   * Why the session ended. On `'account-changed'` the browser's session now
+   * belongs to a different account, so the application should clear what it
+   * shows and reload. On `'account-unknown'` the server answered with an access
+   * token that names no account, which reloading does not repair.
+   */
+  readonly reason: AuthSessionEndedReason;
 
   constructor(init: {
     message?: string;
     code?: AuthErrorCode | undefined;
-    reason: 'refresh-failed' | 'logged-out' | 'no-session';
+    reason: AuthSessionEndedReason;
     cause?: unknown;
   }) {
     super(init.message ?? 'The session has ended.', { cause: init.cause });

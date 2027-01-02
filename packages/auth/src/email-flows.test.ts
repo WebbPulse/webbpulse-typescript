@@ -14,6 +14,9 @@ import {
   retryAfterSeconds,
 } from './email-flows.js';
 import { AuthSessionEndedError } from './errors.js';
+import { stubAccessToken } from './testing-fetch.js';
+
+const A1 = stubAccessToken('user-1', 'a1');
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -508,7 +511,7 @@ describe('confirmPasswordReset', () => {
   it('drops the local session, because the reset revoked every family', async () => {
     const fetchMock = routedFetch({
       '/api/auth/refresh': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
       '/api/auth/reset/confirm': () => jsonResponse({ reset: true }),
     });
     const onSessionEnded = vi.fn();
@@ -519,7 +522,7 @@ describe('confirmPasswordReset', () => {
       onSessionEnded,
     });
     await auth.initialize();
-    expect(auth.getAccessToken()).toBe('a1');
+    expect(auth.getAccessToken()).toBe(A1);
 
     await auth.confirmPasswordReset({
       token: 'tok',
@@ -567,7 +570,7 @@ describe('confirmPasswordReset', () => {
         fetch: routedFetch({
           '/api/auth/refresh': () =>
             jsonResponse({
-              access_token: 'a1',
+              access_token: A1,
               expires_in: 600,
               boot: { workspaces: ['w1'] },
             }),
@@ -639,7 +642,7 @@ describe('confirmPasswordReset', () => {
   it('keeps the session when the reset was refused', async () => {
     const fetchMock = routedFetch({
       '/api/auth/refresh': () =>
-        jsonResponse({ access_token: 'a1', expires_in: 600 }),
+        jsonResponse({ access_token: A1, expires_in: 600 }),
       '/api/auth/reset/confirm': () =>
         envelope(400, 'INVALID_LINK', 'No longer valid.'),
     });
@@ -651,7 +654,7 @@ describe('confirmPasswordReset', () => {
       newPassword: 'p'.repeat(16),
     });
 
-    expect(auth.getAccessToken()).toBe('a1');
+    expect(auth.getAccessToken()).toBe(A1);
   });
 
   it('returns rate-limited on a 429', async () => {

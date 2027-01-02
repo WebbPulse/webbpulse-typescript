@@ -1,4 +1,5 @@
 import {
+  AccountChangedError,
   ApiError,
   ApiNetworkError,
   ApiTimeoutError,
@@ -63,6 +64,12 @@ export interface AuthTokenProvider {
    * falls back to the synchronous read.
    */
   waitForToken?(): Promise<string | null>;
+  /**
+   * The account the session belongs to, or null while none is known. A request
+   * made under one account is never sent, resent or replayed under another.
+   * Optional: without it that check is skipped.
+   */
+  getAccountId?(): string | null;
 }
 
 /** Per request options. */
@@ -371,6 +378,12 @@ async function parseBody(response: Response): Promise<unknown> {
   return text;
 }
 
+/** The account one request is tied to, shared by all of its attempts. */
+interface RequestAccount {
+  /** The account, or null until an attempt carries a token for one. */
+  id: string | null;
+}
+
 /**
  * Typed fetch client. Framework free: no React, no axios, no DOM beyond
  * `fetch`, `AbortController` and the standard `Headers` type, so it runs
@@ -506,6 +519,8 @@ export class ApiClient {
    * @returns The response of the first attempt or of the replay.
    * @throws {@link ApiError} from the replay, or the original error when no
    * refresh and replay is possible.
+   * @throws {@link AccountChangedError} when the account changed before the
+   * request finished.
    */
   private async requestWithAuthRetry(
     method: string,
@@ -513,16 +528,17 @@ export class ApiClient {
     options: RequestOptions
   ): Promise<ApiResponse<unknown>> {
     const auth = this.options.auth;
+    const account: RequestAccount = { id: auth?.getAccountId?.() ?? null };
     if (
       auth === undefined ||
       options.skipAuthRetry === true ||
       options.skipUnauthorizedHandling === true
     ) {
-      return this.requestOnce(method, path, options);
+      return this.requestOnce(method, path, options, account);
     }
 
     try {
-      return await this.requestOnce(method, path, options);
+      return await this.requestOnce(method, path, options, account);
     } catch (error) {
       if (
         !(error instanceof ApiError) ||
@@ -535,14 +551,37 @@ export class ApiClient {
         throw error;
       }
       const token = await auth.refresh();
+      if (this.hasAccountChanged(account)) {
+        throw new AccountChangedError({
+          url: error.url,
+          method: error.method,
+          cause: error,
+        });
+      }
       if (token === null) {
         throw error;
       }
-      return this.requestOnce(method, path, {
-        ...options,
-        skipAuthRetry: true,
-      });
+      return this.requestOnce(
+        method,
+        path,
+        { ...options, skipAuthRetry: true },
+        account
+      );
     }
+  }
+
+  /**
+   * Whether the session has left the account a request was made under.
+   *
+   * @param account - The account the request is tied to.
+   * @returns True when an account was known and is no longer the current one.
+   */
+  private hasAccountChanged(account: RequestAccount): boolean {
+    return (
+      account.id !== null &&
+      this.options.auth?.getAccountId !== undefined &&
+      this.options.auth.getAccountId() !== account.id
+    );
   }
 
   /**
@@ -555,12 +594,15 @@ export class ApiClient {
    * @param method - The HTTP method.
    * @param path - The path relative to the base URL.
    * @param options - Per-request options such as body, headers and signal.
+   * @param account - The account the request is tied to, filled in by the first
+   *   attempt to carry a token when none was known.
    * @returns The response of the attempt that succeeded.
    */
   private async requestOnce(
     method: string,
     path: string,
-    options: RequestOptions = {}
+    options: RequestOptions,
+    account: RequestAccount
   ): Promise<ApiResponse<unknown>> {
     const upperMethod = method.toUpperCase();
     const queryString = serializeQuery(options.query);
@@ -590,9 +632,21 @@ export class ApiClient {
           url,
           options,
           requestId,
-          attempt
+          attempt,
+          account
         );
       } catch (error) {
+        if (
+          error instanceof ApiError &&
+          error.isUnauthorized &&
+          this.hasAccountChanged(account)
+        ) {
+          throw new AccountChangedError({
+            url,
+            method: upperMethod,
+            cause: error,
+          });
+        }
         if (
           rateLimit !== undefined &&
           error instanceof ApiError &&
@@ -787,6 +841,8 @@ export class ApiClient {
    * @param requestId - The id sent in the request id header, shared by every
    *   attempt.
    * @param attempt - The zero based attempt number.
+   * @param account - The account the request is tied to, filled in by the first
+   *   attempt to carry a token when none was known.
    * @returns The parsed response.
    */
   private async attempt(
@@ -794,7 +850,8 @@ export class ApiClient {
     url: string,
     options: RequestOptions,
     requestId: string,
-    attempt: number
+    attempt: number,
+    account: RequestAccount
   ): Promise<ApiResponse<unknown>> {
     const timeoutMs = options.timeoutMs ?? this.options.timeoutMs ?? 30_000;
     const controller = new AbortController();
@@ -824,6 +881,13 @@ export class ApiClient {
       }
     }
 
+    const release = (): void => {
+      clearTimeout(timer);
+      for (const remove of abortHandlers) {
+        remove();
+      }
+    };
+
     const headers = new Headers();
     for (const [key, value] of Object.entries(this.options.headers ?? {})) {
       headers.set(key, value);
@@ -843,7 +907,12 @@ export class ApiClient {
         : auth.waitForToken === undefined
           ? auth.getAccessToken()
           : await auth.waitForToken();
+    if (this.hasAccountChanged(account)) {
+      release();
+      throw new AccountChangedError({ url, method });
+    }
     if (typeof token === 'string' && token !== '') {
+      account.id ??= auth?.getAccountId?.() ?? null;
       headers.set('authorization', `Bearer ${token}`);
     } else if (token !== null && token !== undefined) {
       throw new TypeError(
@@ -875,12 +944,7 @@ export class ApiClient {
       reportNetworkFailure(this.probe);
       throw new ApiNetworkError({ url, method, cause: error });
     } finally {
-      if (timer !== undefined) {
-        clearTimeout(timer);
-      }
-      for (const remove of abortHandlers) {
-        remove();
-      }
+      release();
     }
 
     reportNetworkSuccess();

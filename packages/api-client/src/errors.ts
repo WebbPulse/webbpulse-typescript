@@ -618,6 +618,34 @@ export class ApiNetworkError extends Error {
 }
 
 /**
+ * Thrown when the session moved to a different account, or was signed out,
+ * before a request finished. The request is not sent, retried or replayed from
+ * then on. When the server had already refused it with a 401, `cause` holds that
+ * answer, which says nothing about the current session.
+ */
+export class AccountChangedError extends Error {
+  /** Absolute URL the request was for. */
+  readonly url: string;
+  /** HTTP method, upper cased. */
+  readonly method: string;
+
+  /**
+   * Builds the error for one request.
+   *
+   * @param init - The request, and the 401 it was answered with, if any.
+   */
+  constructor(init: { url: string; method: string; cause?: unknown }) {
+    super('The account changed before this request finished.', {
+      cause: init.cause,
+    });
+    this.name = 'AccountChangedError';
+    this.url = init.url;
+    this.method = init.method;
+    Object.setPrototypeOf(this, AccountChangedError.prototype);
+  }
+}
+
+/**
  * Thrown when a 2xx response body fails the parser the caller supplied. The
  * message names the request but never carries the body, so it is safe to log
  * or render; the parser's own error is kept as `cause` for debugging.

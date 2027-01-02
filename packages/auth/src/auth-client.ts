@@ -60,6 +60,7 @@ import {
   readExtensionHandoffRequest,
   readExtensionHandoffTarget,
 } from './extension-handoff.js';
+import { openAccountChannel, type AccountChannel } from './account-channel.js';
 import { AuthSessionEndedError, getAuthErrorCode } from './errors.js';
 import {
   classifyOAuthError,
@@ -106,7 +107,7 @@ import {
   type PasskeyStepUpOutcome,
   type WebAuthnAdapter,
 } from './passkeys.js';
-import { readAuthTime } from './token-claims.js';
+import { readAuthTime, readSubject } from './token-claims.js';
 import { currentLocation, currentNavigator, readField } from './guards.js';
 
 /** Status of the session, as a single field. */
@@ -214,6 +215,11 @@ export interface AuthTokenProvider {
    * out anonymous. Starts no refresh of its own.
    */
   waitForToken(): Promise<string | null>;
+  /**
+   * The account this client is tied to, or null while none is known. A request
+   * compares it with the account it was made under before it is sent.
+   */
+  getAccountId(): string | null;
 }
 
 export type { WebAuthnAdapter } from './passkeys.js';
@@ -413,6 +419,30 @@ interface TokenResponseBody {
   boot: unknown;
 }
 
+/**
+ * The refusal of an access token that names no account.
+ *
+ * @returns The error, which carries nothing from the token.
+ */
+function accountUnknownError(): AuthSessionEndedError {
+  return new AuthSessionEndedError({
+    message: 'Sign-in could not be completed because the account is unknown.',
+    reason: 'account-unknown',
+  });
+}
+
+/**
+ * Whether an error is the refusal of a token that names no account.
+ *
+ * @param error - The thrown value.
+ * @returns True for that refusal.
+ */
+function isAccountUnknown(error: unknown): boolean {
+  return (
+    error instanceof AuthSessionEndedError && error.reason === 'account-unknown'
+  );
+}
+
 /** A refresh the server accepted: the new token and what the body embedded. */
 interface RefreshOutcome {
   token: string;
@@ -420,6 +450,8 @@ interface RefreshOutcome {
   user: unknown;
   /** The embedded boot data, unparsed. */
   boot: unknown;
+  /** The session epoch the refresh ran in. */
+  epoch: number;
 }
 
 /**
@@ -771,6 +803,18 @@ function parseRequestOptions(json: Record<string, unknown>): unknown {
 }
 
 /**
+ * What a refresh throws when a sign-in or sign-out happened while it ran. It
+ * stays inside the client, which answers from the newer session instead.
+ */
+class RefreshOvertakenError extends Error {
+  constructor() {
+    super('A sign-in or sign-out overtook this refresh.');
+    this.name = 'RefreshOvertakenError';
+    Object.setPrototypeOf(this, RefreshOvertakenError.prototype);
+  }
+}
+
+/**
  * The auth client.
  *
  * ```ts
@@ -814,6 +858,18 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
   /** Whether the session is being kept through a refresh that failed offline. */
   private holdingThroughOutage = false;
   private disposed = false;
+  /**
+   * The account the session belongs to, or null while none is known. Kept apart
+   * from the token, so it outlives a token dropped at its expiry and a session
+   * that expired.
+   */
+  private accountId: string | null = null;
+  /** The ending recorded when a different account took the session over. */
+  private accountChange: AuthSessionEndedError | null = null;
+  /** Counts sign-ins and sign-outs, so a refresh can tell one overtook it. */
+  private sessionEpoch = 0;
+  /** The channel to this origin's other tabs, opened with the first account. */
+  private accountChannel: AccountChannel | null = null;
 
   private state: AuthState<TUser> = {
     status: 'unknown',
@@ -872,6 +928,18 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
   }
 
   /**
+   * The account this client is tied to, read from the token's `sub` claim. It
+   * is set by the first token of the page and by every sign-in, survives an
+   * expired session, and is null before the first token, after a sign-out, after
+   * a change of account, and after a token that names no account is refused.
+   *
+   * @returns The account id, or null while none is known.
+   */
+  getAccountId(): string | null {
+    return this.accountId;
+  }
+
+  /**
    * The token to send on a request, awaiting the first refresh of the page load
    * when one is still in flight. A hard reload leaves the token field null until
    * that refresh lands, so a domain request racing it would otherwise go out
@@ -880,7 +948,9 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * It starts no refresh of its own: with no session being restored it resolves
    * to the current token immediately, so a page that never signs in never waits.
    * A failed refresh resolves to null rather than rejecting, so a caller is
-   * never left hanging on an ending session.
+   * never left hanging on an ending session. It also resolves to null when the
+   * account changed during the wait, so the caller never receives a token for an
+   * account it did not ask about.
    *
    * @returns The access token, or null when there is no session.
    */
@@ -889,12 +959,22 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     if (pending === null) {
       return this.accessToken;
     }
-    try {
-      await pending;
-    } catch {
-      return this.accessToken;
-    }
-    return this.accessToken;
+    const accountId = this.accountId;
+    await pending.catch(() => undefined);
+    return this.tokenFor(accountId);
+  }
+
+  /**
+   * The held token, for a caller that began waiting under `accountId`.
+   *
+   * @param accountId - The account at the start of the wait, or null when none
+   *   was known.
+   * @returns The held token, or null when the account has changed since.
+   */
+  private tokenFor(accountId: string | null): string | null {
+    return accountId === null || accountId === this.accountId
+      ? this.accessToken
+      : null;
   }
 
   /**
@@ -952,6 +1032,85 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
         ? Date.now() + expiresIn * 1000
         : null;
     this.scheduleProactiveRefresh(expiresIn);
+  }
+
+  /**
+   * Adopts the token of a deliberate sign-in and ties the client to its
+   * account, whichever account it was tied to before. A token that names no
+   * account is refused, and ends any earlier session too, because the server has
+   * already replaced that session's cookie.
+   *
+   * @param token - The new access token.
+   * @param expiresIn - The token lifetime in seconds, when the server sent one.
+   * @throws AuthSessionEndedError with reason `account-unknown` when the token
+   *   is refused, leaving the client signed out.
+   */
+  private adoptSignIn(token: string, expiresIn: number | undefined): void {
+    if (readSubject(token) === null) {
+      const refused = accountUnknownError();
+      const hadSession = this.accessToken !== null;
+      this.endSession(refused, {
+        notify: hadSession,
+        recordError: true,
+        recordEnding: hadSession,
+      });
+      throw refused;
+    }
+    this.sessionEpoch += 1;
+    this.accountChange = null;
+    this.accountId = null;
+    this.adoptRenewal(token, expiresIn);
+  }
+
+  /**
+   * Adopts a token that renews the current session, refusing one issued to a
+   * different account before it is stored. Once an account is known, a token
+   * that names no account counts as different. With none known, it is refused.
+   *
+   * @param token - The renewed access token.
+   * @param expiresIn - The token lifetime in seconds, when the server sent one.
+   * @throws AuthSessionEndedError with reason `account-changed`, after the
+   *   session has ended, or `account-unknown`, which the caller settles.
+   */
+  private adoptRenewal(token: string, expiresIn: number | undefined): void {
+    const accountId = readSubject(token);
+    if (this.accountId !== null && accountId !== this.accountId) {
+      this.accountChannel?.announce(this.accountId);
+      throw this.endForAccountChange();
+    }
+    if (accountId === null) {
+      throw accountUnknownError();
+    }
+    this.accountId = accountId;
+    if (this.accountChannel === null && !this.disposed) {
+      this.accountChannel = openAccountChannel(
+        this.client.baseUrl,
+        (replaced) => {
+          if (replaced === this.accountId) {
+            this.endForAccountChange();
+          }
+        }
+      );
+    }
+    this.adoptToken(token, expiresIn);
+  }
+
+  /**
+   * Ends this client's session because the browser's session now belongs to a
+   * different account. The server is not called, since that would sign the other
+   * account out, and no refresh runs again until a deliberate sign-in.
+   *
+   * @returns The recorded ending.
+   */
+  private endForAccountChange(): AuthSessionEndedError {
+    const ended = new AuthSessionEndedError({
+      message: 'The session now belongs to a different account.',
+      reason: 'account-changed',
+    });
+    this.accountChange = ended;
+    this.accountId = null;
+    this.endSession(ended, { notify: true, recordError: false });
+    return ended;
   }
 
   /**
@@ -1109,6 +1268,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     this.disposed = true;
     this.cancelProactiveRefresh();
     this.cancelOutageHold();
+    this.accountChannel?.close();
+    this.accountChannel = null;
     this.listeners.clear();
   }
 
@@ -1126,12 +1287,22 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     if (this.initializePromise !== null) {
       return this.initializePromise;
     }
+    if (this.accountChange !== null) {
+      return null;
+    }
     const run = async (): Promise<TUser | null> => {
       this.setState({ status: 'loading', error: null });
       try {
         const outcome = await this.performRefresh({ startup: true });
-        return await this.settleAuthenticated(outcome.user, outcome.boot);
+        return await this.settleAuthenticated(
+          outcome.user,
+          outcome.boot,
+          outcome.epoch
+        );
       } catch (error) {
+        if (error instanceof RefreshOvertakenError) {
+          return this.state.user;
+        }
         if (
           error instanceof AuthSessionEndedError &&
           error.cause instanceof ApiNetworkError &&
@@ -1160,7 +1331,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * Refreshes the access token, sharing one in-flight request: the promise is
    * stored before it is awaited, so a caller arriving mid-request joins it
    * rather than starting a second rotation. Resolves to null when the session is
-   * gone rather than rejecting.
+   * gone rather than rejecting, and when a different account holds the session.
    *
    * @returns The new access token, or null when the session has ended.
    */
@@ -1168,12 +1339,15 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     if (this.refreshInFlight !== null) {
       return this.refreshInFlight;
     }
+    const accountId = this.accountId;
     const run = async (): Promise<string | null> => {
       try {
         const outcome = await this.performRefresh({ startup: false });
         return outcome.token;
-      } catch {
-        return null;
+      } catch (error) {
+        return error instanceof RefreshOvertakenError
+          ? this.tokenFor(accountId)
+          : null;
       } finally {
         this.refreshInFlight = null;
       }
@@ -1193,15 +1367,22 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * @throws AuthSessionEndedError when the session could not be refreshed, or
    *   the network error itself while a mid-session refresh holds through an
    *   outage.
+   * @throws RefreshOvertakenError when a sign-in or sign-out happened while the
+   *   refresh ran, whose answer then says nothing about the current session.
    */
   private async performRefresh(opts: {
     startup: boolean;
   }): Promise<RefreshOutcome> {
+    if (this.accountChange !== null) {
+      throw this.accountChange;
+    }
+    const epoch = this.sessionEpoch;
     try {
       const response = await this.client.post(this.paths.refresh, undefined, {
         parse: parseTokenResponse,
         retries: 0,
       });
+      this.assertNotOvertaken(epoch);
       const token = response.data.access_token;
       if (typeof token !== 'string' || token === '') {
         throw new AuthSessionEndedError({
@@ -1213,7 +1394,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
         typeof response.data.expires_in === 'number'
           ? response.data.expires_in
           : undefined;
-      this.adoptToken(token, expiresIn);
+      this.adoptRenewal(token, expiresIn);
       if (this.holdingThroughOutage) {
         this.holdingThroughOutage = false;
         this.setState({ hasAccessToken: true, error: null });
@@ -1222,8 +1403,10 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
         token,
         user: response.data.user,
         boot: response.data.boot,
+        epoch,
       };
     } catch (error) {
+      this.assertNotOvertaken(epoch);
       if (
         !opts.startup &&
         error instanceof ApiNetworkError &&
@@ -1239,7 +1422,11 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
             ? error.message
             : 'The session could not be refreshed.',
         code,
-        reason: opts.startup ? 'no-session' : 'refresh-failed',
+        reason: isAccountUnknown(error)
+          ? 'account-unknown'
+          : opts.startup
+            ? 'no-session'
+            : 'refresh-failed',
         cause: error,
       });
       this.endSession(ended, {
@@ -1248,6 +1435,33 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
         recordEnding: !opts.startup,
       });
       throw ended;
+    }
+  }
+
+  /**
+   * Whether the session an operation started under has since been replaced by a
+   * sign-in, a sign-out or a change of account.
+   *
+   * @param epoch - The session epoch when the operation started.
+   * @returns True when its answer no longer applies.
+   */
+  private hasMovedOn(epoch: number): boolean {
+    return this.accountChange !== null || epoch !== this.sessionEpoch;
+  }
+
+  /**
+   * Stops a refresh whose answer no longer applies.
+   *
+   * @param epoch - The session epoch when the refresh started.
+   * @throws AuthSessionEndedError when the account changed since.
+   * @throws RefreshOvertakenError when a sign-in or sign-out happened since.
+   */
+  private assertNotOvertaken(epoch: number): void {
+    if (this.accountChange !== null) {
+      throw this.accountChange;
+    }
+    if (epoch !== this.sessionEpoch) {
+      throw new RefreshOvertakenError();
     }
   }
 
@@ -1267,6 +1481,10 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     opts: { notify: boolean; recordError: boolean; recordEnding?: boolean }
   ): void {
     this.clearToken();
+    if (error.reason === 'logged-out' || error.reason === 'account-unknown') {
+      this.sessionEpoch += 1;
+      this.accountId = null;
+    }
     this.setState({
       status: 'anonymous',
       user: null,
@@ -1325,8 +1543,12 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     }
     const expiresIn =
       typeof data.expires_in === 'number' ? data.expires_in : undefined;
-    this.adoptToken(token, expiresIn);
-    const user = await this.settleAuthenticated(data.user, data.boot);
+    this.adoptSignIn(token, expiresIn);
+    const user = await this.settleAuthenticated(
+      data.user,
+      data.boot,
+      this.sessionEpoch
+    );
     return { signedIn: true, user, expiresIn };
   }
 
@@ -1868,7 +2090,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
   /**
    * Signs out. Calls the backend, which revokes the whole refresh family and
    * clears the cookie, then clears memory whether or not the call succeeded, and
-   * fires `onSessionEnded` exactly once.
+   * fires `onSessionEnded` exactly once. After a change of account nothing is
+   * sent, since the cookie then belongs to the other account's session.
    */
   async logout(options: { everywhere?: boolean } = {}): Promise<void> {
     const path =
@@ -1877,9 +2100,11 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     this.cancelOutageHold();
     this.setState({ status: 'loading', error: null });
     try {
-      await this.client
-        .post(path, undefined, { retries: 0, headers })
-        .catch(() => undefined);
+      if (this.accountChange === null) {
+        await this.client
+          .post(path, undefined, { retries: 0, headers })
+          .catch(() => undefined);
+      }
     } finally {
       this.endSession(
         new AuthSessionEndedError({
@@ -2261,17 +2486,23 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
   async stepUp(
     input: { code: string } | { password: string }
   ): Promise<StepUpOutcome | PasswordStepUpOutcome> {
+    if (this.accountChange !== null) {
+      throw this.accountChange;
+    }
+    const epoch = this.sessionEpoch;
     this.setState({ status: 'loading', error: null });
     if ('password' in input) {
       try {
-        return await this.runStepUp({ password: input.password });
+        return await this.runStepUp({ password: input.password }, epoch);
       } catch (error) {
+        this.assertStepUpCurrent(epoch);
         return this.settleRefusal(error, classifyPasswordStepUpError(error));
       }
     }
     try {
-      return await this.runStepUp({ code: input.code });
+      return await this.runStepUp({ code: input.code }, epoch);
     } catch (error) {
+      this.assertStepUpCurrent(epoch);
       return this.settleMfaRefusal(error, CODE_REASONS);
     }
   }
@@ -2310,6 +2541,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
         reason: 'no-session',
       });
     }
+    const epoch = this.sessionEpoch;
     this.setState({ status: 'loading', error: null });
     try {
       const webAuthn = this.requireWebAuthn();
@@ -2318,6 +2550,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
         {},
         { headers: this.authorizationHeader() }
       );
+      this.assertStepUpCurrent(epoch);
       const request: Record<string, unknown> = {
         publicKey: parseRequestOptions(challenge.publicKey),
       };
@@ -2325,11 +2558,16 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
         request['signal'] = input.signal;
       }
       const assertion = await webAuthn.get(request);
-      return await this.runStepUp({
-        challenge_id: challenge.challengeId,
-        credential: credentialToJSON(assertion),
-      });
+      this.assertStepUpCurrent(epoch);
+      return await this.runStepUp(
+        {
+          challenge_id: challenge.challengeId,
+          credential: credentialToJSON(assertion),
+        },
+        epoch
+      );
     } catch (error) {
+      this.assertStepUpCurrent(epoch);
       return this.settlePasskeyRefusal(error, PASSKEY_STEP_UP_REASONS);
     }
   }
@@ -2342,10 +2580,13 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * against a reason set of its own.
    *
    * @param body - The step-up request body.
+   * @param epoch - The session epoch when the step-up started.
    * @returns The verified step-up and the new token's lifetime.
+   * @throws AuthSessionEndedError when the session it started in is gone.
    */
   private async runStepUp(
-    body: Record<string, unknown>
+    body: Record<string, unknown>,
+    epoch: number
   ): Promise<{ ok: true; expiresIn: number | undefined }> {
     const response = await this.client.post(this.paths.stepUp, body, {
       parse: parseTokenResponse,
@@ -2353,6 +2594,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
       headers: this.authorizationHeader(),
       skipUnauthorizedHandling: true,
     });
+    this.assertStepUpCurrent(epoch);
     const token = response.data.access_token;
     if (typeof token !== 'string' || token === '') {
       throw new AuthSessionEndedError({
@@ -2364,13 +2606,32 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
       typeof response.data.expires_in === 'number'
         ? response.data.expires_in
         : undefined;
-    this.adoptToken(token, expiresIn);
+    this.adoptRenewal(token, expiresIn);
     this.setState({
       status: 'authenticated',
       hasAccessToken: true,
       error: null,
     });
     return { ok: true, expiresIn };
+  }
+
+  /**
+   * Stops a step-up whose session has since been replaced or ended, leaving the
+   * current session and its state alone.
+   *
+   * @param epoch - The session epoch when the step-up started.
+   * @throws AuthSessionEndedError when that session is no longer the current one.
+   */
+  private assertStepUpCurrent(epoch: number): void {
+    if (this.accountChange !== null) {
+      throw this.accountChange;
+    }
+    if (epoch !== this.sessionEpoch) {
+      throw new AuthSessionEndedError({
+        message: 'The session this step-up started in has ended.',
+        reason: 'no-session',
+      });
+    }
   }
 
   /**
@@ -2623,8 +2884,12 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
       }
       const expiresIn =
         typeof data.expires_in === 'number' ? data.expires_in : undefined;
-      this.adoptToken(token, expiresIn);
-      const user = await this.settleAuthenticated(data.user, data.boot);
+      this.adoptSignIn(token, expiresIn);
+      const user = await this.settleAuthenticated(
+        data.user,
+        data.boot,
+        this.sessionEpoch
+      );
       return { ok: true, user, expiresIn };
     } catch (error) {
       return this.settleRefusal(
@@ -2894,8 +3159,12 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
       }
       const expiresIn =
         typeof data.expires_in === 'number' ? data.expires_in : undefined;
-      this.adoptToken(token, expiresIn);
-      const user = await this.settleAuthenticated(data.user, data.boot);
+      this.adoptSignIn(token, expiresIn);
+      const user = await this.settleAuthenticated(
+        data.user,
+        data.boot,
+        this.sessionEpoch
+      );
       return { mfaRequired: false, user, expiresIn };
     } catch (error) {
       const asError = error instanceof Error ? error : new Error(String(error));
@@ -2954,7 +3223,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * A 401 means the token this client holds is no longer good, so the session is
    * ended exactly as a failed refresh ends it, `onSessionEnded` included. Any
    * other failure leaves the session alone and lands in `error`, because a
-   * profile route being down is not a reason to sign someone out.
+   * profile route being down is not a reason to sign someone out. An answer that
+   * arrives after the session moved on is dropped.
    *
    * @returns The reloaded user, or null.
    */
@@ -2963,11 +3233,18 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     if (loadUser === undefined) {
       return this.state.user;
     }
+    const epoch = this.sessionEpoch;
     try {
       const user = await loadUser(this.client);
+      if (this.hasMovedOn(epoch)) {
+        return this.state.user;
+      }
       this.setState({ user, error: null });
       return user;
     } catch (error) {
+      if (this.hasMovedOn(epoch)) {
+        return this.state.user;
+      }
       if (error instanceof ApiError && error.isUnauthorized) {
         const ended = new AuthSessionEndedError({
           message: error.message,
@@ -2992,16 +3269,22 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    *
    * Boot data, when the response embedded any and a receiver was given, is
    * delivered first, so the product's cache is seeded before the status flips.
+   * A session that ended, or was replaced, while the user loaded stays as it is.
    *
    * @param embeddedUser - The user the response embedded, if any, unparsed.
    * @param embeddedBoot - The boot data the response embedded, if any,
    *   unparsed.
+   * @param epoch - The session epoch the response belongs to.
    * @returns The user, or null.
    */
   private async settleAuthenticated(
     embeddedUser: unknown,
-    embeddedBoot: unknown
+    embeddedBoot: unknown,
+    epoch: number
   ): Promise<TUser | null> {
+    if (this.hasMovedOn(epoch)) {
+      return this.state.user;
+    }
     this.options.bootData?.receive(embeddedBoot);
     let user: TUser | null = null;
     let loadError: Error | null = null;
@@ -3024,6 +3307,9 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
       } catch (error) {
         loadError = error instanceof Error ? error : new Error(String(error));
       }
+    }
+    if (this.hasMovedOn(epoch)) {
+      return this.state.user;
     }
     this.setState({
       status: 'authenticated',

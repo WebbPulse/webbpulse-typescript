@@ -19,10 +19,24 @@ import type { WebAuthnAdapter } from './passkeys.js';
 export const STUB_API_BASE_URL = 'https://api.test';
 
 /**
+ * An unsigned access token that names an account, which is what the client
+ * requires of every token it accepts.
+ *
+ * @param accountId - The account the token names. Defaults to `stub-user`.
+ * @param id - Tells apart tokens for the same account. Defaults to `stub`.
+ * @returns The token.
+ */
+export function stubAccessToken(accountId = 'stub-user', id = 'stub'): string {
+  const encode = (value: Record<string, string>): string =>
+    btoa(JSON.stringify(value)).replace(/=+$/, '');
+  return `${encode({ alg: 'none' })}.${encode({ sub: accountId, jti: id })}.stub`;
+}
+
+/**
  * The access token a signed-in stub client hands out, and the one
  * {@link tokenResponse} answers with by default.
  */
-export const STUB_ACCESS_TOKEN = 'stub-access-token';
+export const STUB_ACCESS_TOKEN = stubAccessToken();
 
 /** The request id every canned error envelope carries. */
 export const STUB_REQUEST_ID = 'r-test';
@@ -69,7 +83,8 @@ export function unauthorizedResponse(message = 'No session.'): Response {
 /**
  * The body a successful login or refresh answers with.
  *
- * @param token - The access token. Defaults to `stub-access-token`.
+ * @param token - The access token. Defaults to
+ *   {@link STUB_ACCESS_TOKEN}.
  * @param expiresIn - The token lifetime in seconds. Defaults to 3600.
  * @returns The response.
  */
