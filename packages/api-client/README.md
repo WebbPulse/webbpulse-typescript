@@ -1061,6 +1061,13 @@ root.render(<App />);
   during server rendering or without IndexedDB. A custom `QueryCacheStore`
   needs the optional `clearAll` or `listNamespaces` methods for these to reach
   it; both built-in stores implement them.
+- **Tie it to the signed-in session.** Pass
+  `store: createQueryCacheSession({ owner, keeps })` and hold that store for as
+  long as the person stays signed in. Every read and write checks the session
+  in its own transaction and rejects with `QueryCacheSessionEndedError` once
+  `clearAllPersistedPolledQueries()` ran or another owner's session began, in
+  any tab. Beginning a session deletes the namespaces `keeps` refuses. Use a
+  new store after each sign in.
 - **One persister at a time.** A second call stops the first, which is how a
   workspace switch moves to a new namespace. Call `clearPolledQueryCache()`
   as well when the switch should not paint the old workspace's data.

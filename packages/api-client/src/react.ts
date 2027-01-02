@@ -2809,9 +2809,12 @@ export {
 export {
   createIndexedDbQueryStore,
   createMemoryQueryCacheStore,
+  createQueryCacheSession,
   QUERY_CACHE_DATABASE_NAME,
+  QueryCacheSessionEndedError,
   type IndexedDbQueryStoreOptions,
   type PersistedQuery,
+  type QueryCacheSessionOptions,
   type QueryCacheStore,
 } from './persist.js';
 export {

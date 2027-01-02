@@ -12,6 +12,8 @@ import {
 import {
   createIndexedDbQueryStore,
   createMemoryQueryCacheStore,
+  createQueryCacheSession,
+  QueryCacheSessionEndedError,
   type PersistedQuery,
   type QueryCacheStore,
 } from './persist.js';
@@ -180,5 +182,138 @@ describe('online signal', () => {
     fail = false;
     await expect(client.get('/x')).rejects.toThrow();
     expect(isOnline()).toBe(true);
+  });
+});
+
+describe('createQueryCacheSession', () => {
+  let factory: IDBFactory;
+
+  /** One tab's session store for a person, on the shared factory. */
+  const tab = (owner: string): Required<QueryCacheStore> => {
+    const store = createQueryCacheSession({
+      owner,
+      keeps: (namespace) => namespace.startsWith(`${owner}:`),
+      indexedDB: factory,
+    });
+    if (store === undefined) {
+      throw new Error('expected a store');
+    }
+    return store;
+  };
+
+  /** The plain store on the same database, as sign-out and older builds use. */
+  const plain = (): Required<QueryCacheStore> => {
+    const store = createIndexedDbQueryStore({ indexedDB: factory });
+    if (store === undefined) {
+      throw new Error('expected a store');
+    }
+    return store;
+  };
+
+  beforeEach(() => {
+    factory = new IDBFactory();
+  });
+
+  it('is undefined without IndexedDB', () => {
+    expect(
+      createQueryCacheSession({ owner: 'u1', keeps: () => true })
+    ).toBeUndefined();
+  });
+
+  it('shares one session between the tabs of one person', async () => {
+    const first = tab('u1');
+    const second = tab('u1');
+    await first.save('u1:w1', [record('a')]);
+    await second.save('u1:w1', [record('b')]);
+
+    expect(byKey(await first.load('u1:w1'))).toEqual([
+      record('a'),
+      record('b'),
+    ]);
+  });
+
+  it('refuses a write from a tab that slept through the sign-out', async () => {
+    const asleep = tab('u1');
+    await asleep.save('u1:w1', [record('a')]);
+
+    await plain().clearAll();
+
+    await expect(asleep.save('u1:w1', [record('a')])).rejects.toBeInstanceOf(
+      QueryCacheSessionEndedError
+    );
+    await expect(asleep.load('u1:w1')).rejects.toBeInstanceOf(
+      QueryCacheSessionEndedError
+    );
+    expect(await plain().listNamespaces()).toEqual([]);
+  });
+
+  it('keeps refusing after the same person signs in again', async () => {
+    const asleep = tab('u1');
+    await asleep.load('u1:w1');
+    await plain().clearAll();
+    const fresh = tab('u1');
+    await fresh.save('u1:w1', [record('new')]);
+
+    await expect(asleep.save('u1:w1', [record('old')])).rejects.toBeInstanceOf(
+      QueryCacheSessionEndedError
+    );
+    expect(await fresh.load('u1:w1')).toEqual([record('new')]);
+  });
+
+  it('refuses the first person once a second one has signed in', async () => {
+    const first = tab('u1');
+    await first.save('u1:w1', [record('a')]);
+    const second = tab('u2');
+    await second.save('u2:w1', [record('b')]);
+
+    await expect(first.save('u1:w1', [record('a')])).rejects.toBeInstanceOf(
+      QueryCacheSessionEndedError
+    );
+    expect(await plain().listNamespaces()).toEqual(['u2:w1']);
+  });
+
+  it('leaves nothing behind when a write races the sign-out', async () => {
+    const other = tab('u1');
+    await other.load('u1:w1');
+
+    await Promise.allSettled([
+      other.save('u1:w1', [record('a')]),
+      plain().clearAll(),
+      other.save('u1:w1', [record('b')]),
+    ]);
+
+    expect(await plain().listNamespaces()).toEqual([]);
+  });
+
+  it('deletes what earlier people left when a session begins', async () => {
+    await plain().save('u1:w1', [record('a')]);
+    await plain().save('u2:w1', [record('b')]);
+
+    expect(await tab('u2').load('u2:w1')).toEqual([record('b')]);
+    expect(await plain().listNamespaces()).toEqual(['u2:w1']);
+  });
+
+  it("refuses a namespace that is not the owner's", async () => {
+    await expect(tab('u1').save('u2:w1', [record('a')])).rejects.toBeInstanceOf(
+      QueryCacheSessionEndedError
+    );
+  });
+
+  it('rejects with the cause when a value cannot be stored', async () => {
+    const store = tab('u1');
+    await expect(
+      store.save('u1:w1', [{ ...record('a'), data: () => undefined }])
+    ).rejects.toMatchObject({ name: 'DataCloneError' });
+    await store.save('u1:w1', [record('b')]);
+    expect(await store.load('u1:w1')).toEqual([record('b')]);
+  });
+
+  it('removes and clears like the plain store', async () => {
+    const store = tab('u1');
+    await store.save('u1:w1', [record('a'), record('b')]);
+    await store.remove('u1:w1', ['a']);
+    expect(await store.load('u1:w1')).toEqual([record('b')]);
+    await store.clear('u1:w1');
+    expect(await store.load('u1:w1')).toEqual([]);
   });
 });

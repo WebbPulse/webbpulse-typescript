@@ -54,6 +54,41 @@ const OBJECT_STORE = 'queries';
 const NAMESPACE_INDEX = 'namespace';
 const DATABASE_VERSION = 1;
 
+/** The key of the one row that says whose session may write. */
+const SESSION_MARKER_KEY: [string, string] = ['@@session', 'marker'];
+
+/** The row naming the session that may write, replaced when one ends. */
+interface SessionMarker {
+  namespace: string;
+  key: string;
+  /** Who the session belongs to, or null once everything was cleared. */
+  owner: string | null;
+  /** Changes whenever a session ends or another owner's begins. */
+  id: string;
+}
+
+/**
+ * The write or read was refused because the session it belongs to has ended,
+ * here or in another tab. Nothing was written.
+ */
+export class QueryCacheSessionEndedError extends Error {
+  constructor() {
+    super('The session this query cache belongs to has ended.');
+    this.name = 'QueryCacheSessionEndedError';
+  }
+}
+
+/** Options for {@link createQueryCacheSession}. */
+export interface QueryCacheSessionOptions extends IndexedDbQueryStoreOptions {
+  /** Who is signed in, such as the user id. */
+  owner: string;
+  /**
+   * Whether a namespace belongs to `owner`. Every other namespace is deleted
+   * when the session begins, so nothing an earlier person saved stays.
+   */
+  keeps: (namespace: string) => boolean;
+}
+
 /** Options for {@link createIndexedDbQueryStore}. */
 export interface IndexedDbQueryStoreOptions {
   /** The database name. Defaults to {@link QUERY_CACHE_DATABASE_NAME}. */
@@ -217,6 +252,35 @@ function isRecord(value: unknown): value is StoredRecord {
   );
 }
 
+/**
+ * A marker for `owner` with an id no earlier marker had.
+ *
+ * @param owner - Who may write, or null for nobody.
+ * @returns The marker row.
+ */
+function newMarker(owner: string | null): SessionMarker {
+  const [namespace, key] = SESSION_MARKER_KEY;
+  const bytes = globalThis.crypto.getRandomValues(new Uint32Array(4));
+  return { namespace, key, owner, id: [...bytes].join('-') };
+}
+
+/**
+ * Whether a stored value is the session marker.
+ *
+ * @param value - The stored value.
+ * @returns True for a well-formed marker.
+ */
+function isMarker(value: unknown): value is SessionMarker {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'id' in value &&
+    typeof value.id === 'string' &&
+    'owner' in value &&
+    (value.owner === null || typeof value.owner === 'string')
+  );
+}
+
 /** The IndexedDB backed {@link QueryCacheStore}. */
 class IndexedDbQueryStore implements Required<QueryCacheStore> {
   private readonly factory: IDBFactory;
@@ -233,7 +297,7 @@ class IndexedDbQueryStore implements Required<QueryCacheStore> {
    *
    * @returns A promise of the open database.
    */
-  private database(): Promise<IDBDatabase> {
+  protected database(): Promise<IDBDatabase> {
     this.connection ??= openDatabase(this.factory, this.name).then(
       (database) => {
         database.onclose = () => {
@@ -257,7 +321,7 @@ class IndexedDbQueryStore implements Required<QueryCacheStore> {
    * @param body - Writes into the object store.
    * @returns A promise that resolves once the transaction commits.
    */
-  private async write(body: (store: IDBObjectStore) => void): Promise<void> {
+  protected async write(body: (store: IDBObjectStore) => void): Promise<void> {
     const database = await this.database();
     const transaction = database.transaction(OBJECT_STORE, 'readwrite');
     const done = committed(transaction);
@@ -359,7 +423,10 @@ class IndexedDbQueryStore implements Required<QueryCacheStore> {
           resolve(found);
           return;
         }
-        if (typeof cursor.key === 'string') {
+        if (
+          typeof cursor.key === 'string' &&
+          cursor.key !== SESSION_MARKER_KEY[0]
+        ) {
           found.push(cursor.key);
         }
         cursor.continue();
@@ -371,15 +438,188 @@ class IndexedDbQueryStore implements Required<QueryCacheStore> {
   }
 
   /**
-   * Deletes every record in one transaction.
+   * Deletes every record and ends every session in one transaction, so a
+   * write another tab still has pending is refused.
    *
    * @returns A promise that resolves once the delete commits.
    */
   clearAll(): Promise<void> {
     return this.write((store) => {
       store.clear();
+      store.put(newMarker(null));
     });
   }
+}
+
+/** A store whose reads and writes stop for good once its session ends. */
+class SessionQueryStore extends IndexedDbQueryStore {
+  private readonly owner: string;
+  private readonly keeps: (namespace: string) => boolean;
+  private session: Promise<string> | undefined;
+
+  constructor(
+    factory: IDBFactory,
+    name: string,
+    options: QueryCacheSessionOptions
+  ) {
+    super(factory, name);
+    this.owner = options.owner;
+    this.keeps = options.keeps;
+  }
+
+  /**
+   * Begins the session once: joins the one the owner already has in another
+   * tab, or replaces another owner's, and deletes every namespace that is not
+   * the owner's in the same transaction.
+   *
+   * @returns The id the marker must still hold for a write to land.
+   */
+  private begin(): Promise<string> {
+    this.session ??= this.claim().catch((thrown: unknown) => {
+      this.session = undefined;
+      throw asError(thrown);
+    });
+    return this.session;
+  }
+
+  /**
+   * The one transaction {@link begin} runs.
+   *
+   * @returns The marker's id.
+   */
+  private async claim(): Promise<string> {
+    let id = '';
+    await this.write((store) => {
+      const held = store.get(SESSION_MARKER_KEY);
+      held.onsuccess = () => {
+        const current: unknown = held.result;
+        const marker =
+          isMarker(current) && current.owner === this.owner
+            ? current
+            : newMarker(this.owner);
+        id = marker.id;
+        store.put(marker);
+      };
+      const keys = store.index(NAMESPACE_INDEX).getAllKeys();
+      keys.onsuccess = () => {
+        for (const key of keys.result) {
+          const namespace: unknown = Array.isArray(key) ? key[0] : undefined;
+          if (
+            typeof namespace === 'string' &&
+            namespace !== SESSION_MARKER_KEY[0] &&
+            !this.keeps(namespace)
+          ) {
+            store.delete(key);
+          }
+        }
+      };
+    });
+    return id;
+  }
+
+  /**
+   * Runs `body` only if the session is still the one this store began, checked
+   * in the transaction `body` writes in.
+   *
+   * @param mode - The transaction mode.
+   * @param body - Reads or writes the object store.
+   * @returns A promise that resolves once the transaction commits.
+   * @throws QueryCacheSessionEndedError when the session has ended.
+   */
+  private async guarded(
+    mode: IDBTransactionMode,
+    body: (store: IDBObjectStore) => void
+  ): Promise<void> {
+    const id = await this.begin();
+    const database = await this.database();
+    const transaction = database.transaction(OBJECT_STORE, mode);
+    const store = transaction.objectStore(OBJECT_STORE);
+    let refusal: Error | undefined;
+    const held = store.get(SESSION_MARKER_KEY);
+    held.onsuccess = () => {
+      const current: unknown = held.result;
+      if (!isMarker(current) || current.id !== id) {
+        refusal = new QueryCacheSessionEndedError();
+        abortQuietly(transaction);
+        return;
+      }
+      try {
+        body(store);
+      } catch (thrown) {
+        refusal = asError(thrown);
+        abortQuietly(transaction);
+      }
+    };
+    try {
+      await committed(transaction);
+    } catch (thrown) {
+      throw refusal ?? asError(thrown);
+    }
+  }
+
+  /**
+   * Reads a namespace's records while the session is current.
+   *
+   * @param namespace - The namespace to read.
+   * @returns Its records.
+   * @throws QueryCacheSessionEndedError once the session ended.
+   */
+  override async load(namespace: string): Promise<PersistedQuery[]> {
+    await this.guarded('readonly', () => undefined);
+    return super.load(namespace);
+  }
+
+  /**
+   * Writes records in the same transaction that checks the session.
+   *
+   * @param namespace - The namespace to write.
+   * @param queries - The records.
+   * @returns Once the write is committed.
+   * @throws QueryCacheSessionEndedError once the session ended.
+   */
+  override save(
+    namespace: string,
+    queries: readonly PersistedQuery[]
+  ): Promise<void> {
+    if (!this.keeps(namespace)) {
+      return Promise.reject(new QueryCacheSessionEndedError());
+    }
+    return this.guarded('readwrite', (store) => {
+      for (const query of queries) {
+        const record: StoredRecord = { ...query, namespace };
+        store.put(record);
+      }
+    });
+  }
+}
+
+/**
+ * An IndexedDB store tied to one signed in session, for
+ * `persistPolledQueryCache`. Hold one per page for as long as the person stays
+ * signed in, and pass it each time persisting starts.
+ *
+ * Once any tab calls `clearAllPersistedPolledQueries`, or begins a session for
+ * someone else, every read and write here rejects with
+ * {@link QueryCacheSessionEndedError}. The check runs in the same transaction
+ * as the write, so a tab that was hidden, frozen or offline through the
+ * sign-out cannot put the old data back. Starting the session also deletes
+ * every namespace `keeps` refuses.
+ *
+ * @param options - The owner, the namespaces that are theirs, and the database.
+ * @returns The store, or undefined without IndexedDB.
+ */
+export function createQueryCacheSession(
+  options: QueryCacheSessionOptions
+): Required<QueryCacheStore> | undefined {
+  const factory = options.indexedDB ?? globalFactory();
+  if (factory === undefined) {
+    return undefined;
+  }
+  return new SessionQueryStore(
+    factory,
+    options.databaseName ?? QUERY_CACHE_DATABASE_NAME,
+    options
+  );
 }
 
 /**
