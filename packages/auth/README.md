@@ -269,7 +269,36 @@ on top of the client's own option:
 - `sessionEnded` clears on the next successful `login` or `initialize`. A failed
   login leaves it alone.
 
-`reason` is `'refresh-failed'`, `'logged-out'` or `'no-session'`.
+`reason` is `'refresh-failed'`, `'logged-out'`, `'no-session'` or
+`'account-changed'`.
+
+### One account per client
+
+A client stays tied to the account it first loaded with, read from the token's
+`sub` claim and available as `getAccountId()`. When a refresh answers with a
+token for a different account, or one whose account cannot be read:
+
+- the token is dropped before it is stored, and `refresh` and `waitForToken`
+  resolve to null,
+- the session ends once with reason `'account-changed'`, without calling the
+  server's sign-out, and the other tabs still tied to that account end too,
+- no refresh runs again until a sign-in or a reload, and
+- `@webbpulse/api-client` rejects each request made under the earlier account
+  with `AccountChangedError` instead of sending, resending or replaying it.
+
+Clear what the page shows and reload it:
+
+```ts
+onSessionEnded: (error) => {
+  if (error.reason === 'account-changed') {
+    window.location.reload();
+  }
+},
+```
+
+Signing in with a password, a second factor, a passkey, a sign-up or a handoff
+ties the client to the new account. A backend whose tokens carry no readable
+`sub` is not checked.
 
 ## Testing a component under the provider
 

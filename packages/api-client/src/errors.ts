@@ -618,6 +618,31 @@ export class ApiNetworkError extends Error {
 }
 
 /**
+ * Thrown in place of sending a request when the session moved to a different
+ * account, or was signed out, after the request was made. Nothing was sent, and
+ * the request is never retried.
+ */
+export class AccountChangedError extends Error {
+  /** Absolute URL the request was for. */
+  readonly url: string;
+  /** HTTP method, upper cased. */
+  readonly method: string;
+
+  /**
+   * Builds the error for one unsent request.
+   *
+   * @param init - The request that was not sent.
+   */
+  constructor(init: { url: string; method: string }) {
+    super('The account changed before this request was sent.');
+    this.name = 'AccountChangedError';
+    this.url = init.url;
+    this.method = init.method;
+    Object.setPrototypeOf(this, AccountChangedError.prototype);
+  }
+}
+
+/**
  * Thrown when a 2xx response body fails the parser the caller supplied. The
  * message names the request but never carries the body, so it is safe to log
  * or render; the parser's own error is kept as `cause` for debugging.

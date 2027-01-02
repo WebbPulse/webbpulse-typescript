@@ -256,6 +256,7 @@ export {
 export {
   AUTH_ERROR_CODES,
   AuthSessionEndedError,
+  type AuthSessionEndedReason,
   StepUpCancelledError,
   describeAuthError,
   getAuthErrorCode,

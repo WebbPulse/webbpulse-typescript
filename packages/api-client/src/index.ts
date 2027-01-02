@@ -37,6 +37,7 @@ export {
   type EnvelopeOptions,
 } from './envelope.js';
 export {
+  AccountChangedError,
   ApiError,
   ApiNetworkError,
   ApiResponseValidationError,
