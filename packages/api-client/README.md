@@ -1061,13 +1061,42 @@ root.render(<App />);
   during server rendering or without IndexedDB. A custom `QueryCacheStore`
   needs the optional `clearAll` or `listNamespaces` methods for these to reach
   it; both built-in stores implement them.
-- **Tie it to the signed-in session.** Pass
-  `store: createQueryCacheSession({ owner, keeps })` and hold that store for as
-  long as the person stays signed in. Every read and write checks the session
-  in its own transaction and rejects with `QueryCacheSessionEndedError` once
-  `clearAllPersistedPolledQueries()` ran or another owner's session began, in
-  any tab. Beginning a session deletes the namespaces `keeps` refuses. Use a
-  new store after each sign in.
+- **Tie it to the signed-in session.** Give each sign-in its own random id,
+  keep it in a record every tab shares, such as a local storage entry, and
+  begin the session before persisting:
+
+  ```tsx
+  const session = {
+    id: signIn.id,
+    keeps: (namespace: string) => namespace.startsWith(`${user.id}:`),
+  };
+  await beginQueryCacheSession({
+    ...session,
+    isCurrent: () => readSignIn()?.id === signIn.id,
+  });
+  persistPolledQueryCache({
+    namespace: `${user.id}:${workspace.id}`,
+    prefixes: ['issues'],
+    store: createQueryCacheSessionStore(session),
+  });
+  ```
+
+  - Call `beginQueryCacheSession` only after a sign-in, or at page start once
+    the server confirmed who is signed in. It ends any other session and
+    deletes the namespaces `keeps` refuses. It rejects when storage fails, and
+    with `QueryCacheSessionEndedError` when `isCurrent` returns false.
+    Catch it and carry on: the store then refuses and the cache stays in
+    memory.
+  - The store never begins a session. Each call checks the session in the
+    transaction it reads or writes in, and rejects with
+    `QueryCacheSessionEndedError` if the session never began or has ended, in
+    any tab. Only `clearAll` is not checked, so sign out always works.
+  - On sign out, change the shared record first, then call
+    `clearAllPersistedPolledQueries()`, which ends the session in every tab.
+    `isCurrent` runs inside the begin transaction, so with this order a begin
+    that was delayed or retried cannot outlast the sign out.
+  - Stores from `createIndexedDbQueryStore` are not checked.
+
 - **One persister at a time.** A second call stops the first, which is how a
   workspace switch moves to a new namespace. Call `clearPolledQueryCache()`
   as well when the switch should not paint the old workspace's data.
