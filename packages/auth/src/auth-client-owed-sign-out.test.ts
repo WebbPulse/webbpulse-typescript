@@ -93,7 +93,10 @@ function fakeLocks(): {
           queue.shift()?.();
         }
       };
-      callback().then(resolve, reject).finally(done).catch(() => undefined);
+      callback()
+        .then(resolve, reject)
+        .finally(done)
+        .catch(() => undefined);
     });
   return {
     request: (_name, second, third) => {
@@ -133,7 +136,10 @@ function tab(routes: Routes): {
   const auth = new AuthClient({
     baseUrl: BASE_URL,
     onSessionEnded,
-    bootData: receiveBootData({ parse: (value: unknown) => value, receive: boot }),
+    bootData: receiveBootData({
+      parse: (value: unknown) => value,
+      receive: boot,
+    }),
     clientOptions: {
       retries: 0,
       fetch: (input, init) => {
@@ -266,9 +272,11 @@ describe('a sign-out the server does not confirm', () => {
     await auth.login(CREDENTIALS);
     await auth.logout();
 
-    expect([...stored.values()].map((value): unknown => JSON.parse(value))).toEqual(
-      [{ sessionId: 's1', requestedAt: Date.now(), repeatable: false }]
-    );
+    expect(
+      [...stored.values()].map((value): unknown => JSON.parse(value))
+    ).toEqual([
+      { sessionId: 's1', requestedAt: Date.now(), repeatable: false },
+    ]);
   });
 
   it('remembers nothing for an aborted request and keeps an earlier marker', async () => {
@@ -354,7 +362,8 @@ describe('a sign-out the server says may be repeated', () => {
   it('is sent again with the same token until it is confirmed', async () => {
     const { auth, to, onSessionEnded } = tab({
       [LOGIN]: () => session('ann', 's1'),
-      [LOGOUT]: (call) => (call < 2 ? incomplete() : json({ signed_out: true })),
+      [LOGOUT]: (call) =>
+        call < 2 ? incomplete() : json({ signed_out: true }),
     });
     await auth.login(CREDENTIALS);
     await expect(auth.logout()).resolves.toBe('unconfirmed');
