@@ -2807,11 +2807,16 @@ export {
   type ReachabilityProbe,
 } from './online.js';
 export {
+  beginQueryCacheSession,
   createIndexedDbQueryStore,
   createMemoryQueryCacheStore,
+  createQueryCacheSessionStore,
   QUERY_CACHE_DATABASE_NAME,
+  QueryCacheSessionEndedError,
+  type BeginQueryCacheSessionOptions,
   type IndexedDbQueryStoreOptions,
   type PersistedQuery,
+  type QueryCacheSessionOptions,
   type QueryCacheStore,
 } from './persist.js';
 export {
