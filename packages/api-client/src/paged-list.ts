@@ -144,6 +144,11 @@ export interface PagedListPollingOptions<T> {
    * are. Ticks pause while the document is hidden and resume when it is
    * visible again. A failed tick leaves the list as it was. Must be positive.
    *
+   * When the fresh page one shares no row with the rows held, rows may be
+   * missing between them, so the list starts again from the fresh page: later
+   * pages are dropped, a page in flight is aborted, and `fetchNext` reads on
+   * from there.
+   *
    * A tick also drops the rows it can tell were deleted: a held row the fresh
    * page no longer lists, when it sits within the span that page covers. With
    * `order: 'oldest-first'` the tick reads the last page read instead of page
@@ -499,7 +504,29 @@ function reconcile<T>(
 }
 
 /**
- * Merges a fresh read of page one into the rows held: rows with a new key go
+ * Whether a fresh read of page one shares no row with the rows held. Rows may
+ * then sit unread between the two, so the fresh page cannot be merged in.
+ *
+ * @param held - The rows read so far, across every page.
+ * @param head - The fresh page one.
+ * @param getKey - The row identity.
+ * @returns False when the two share a row or both are empty.
+ */
+function isDisjoint<T>(
+  held: readonly T[],
+  head: TickSnapshot<T>,
+  getKey: (item: T) => string
+): boolean {
+  if (held.length === 0 && head.items.length === 0) {
+    return false;
+  }
+  const incoming = byKey(head.items, getKey);
+  return !held.some((item) => incoming.has(getKey(item)));
+}
+
+/**
+ * Merges a fresh read of page one into the rows held, for a page that shares a
+ * row with them or when both are empty. Rows with a new key go
  * on top in page-one order, rows already held are replaced in place, and a
  * held row page one no longer lists is dropped when it sits above the last
  * held row page one still lists, or anywhere when page one is the whole list
@@ -905,6 +932,29 @@ export function usePagedListState<T>(
       return;
     }
     appliedHead.current = head;
+    const current = stateRef.current;
+    if (
+      orderRef.current === 'newest-first' &&
+      head.cursor === null &&
+      current.key === head.key &&
+      current.items !== null &&
+      isDisjoint(current.items, head, keyOf)
+    ) {
+      controller.current?.abort();
+      controller.current = undefined;
+      setStored({
+        key: head.key,
+        status: 'idle',
+        items: head.items,
+        cursor: head.nextCursor ?? undefined,
+        tailCursor: undefined,
+        error: null,
+        failedRead: null,
+        pageCount: 1,
+        count: head.count,
+      });
+      return;
+    }
     setStored((previous) => {
       if (previous.key !== head.key || previous.items === null) {
         return previous;
@@ -973,8 +1023,9 @@ export function usePagedListState<T>(
  * With `refetchInterval`, page one is read again on that interval through
  * {@link usePolledQuery}, which pauses while the document is hidden, and the
  * fresh rows are merged in by `getKey` without touching later pages, the
- * cursor or `hasMore`. A tick never reads past page one, and one in flight is
- * aborted when the key changes, the list reloads or the hook unmounts.
+ * cursor or `hasMore`. A fresh page one that shares no row with the rows held
+ * starts the list again from itself instead. A tick never reads past page one,
+ * and one in flight is aborted when the key changes, the list reloads or the hook unmounts.
  *
  * @param options - The page fetcher, the list's key, whether it is enabled,
  *   the cache's freshness and lifetime, the auth provider, and the optional
@@ -1017,7 +1068,8 @@ export function usePagedList<T>(
  * With `refetchInterval`, page one is read again on that interval exactly as
  * {@link usePagedList} does it: the fresh rows are merged in by `getKey`, the
  * later pages already drained stay as they are, and ticks pause while the
- * document is hidden. A tick never re-drains the later pages.
+ * document is hidden. A tick re-drains the later pages only when the fresh page
+ * one shares no row with the rows held, and the old rows stay until it is done.
  *
  * @param options - The reason, the page fetcher, the list's key, whether it
  *   is enabled, the cache's freshness and lifetime, the auth provider, and the

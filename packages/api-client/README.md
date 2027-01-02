@@ -695,6 +695,12 @@ Ticks pause while the document is hidden and resume when it is visible again. A
 tick in flight is aborted when the key changes, the list reloads or the hook
 unmounts, and a failed tick leaves the list as it was.
 
+When more than a page of new rows arrives between ticks, page one shares no row
+with the rows held and the rows between them are unread. The list then starts
+again from the fresh page one: later pages are dropped, a page in flight is
+aborted, and `fetchNext` reads on from there. `useAllPages` drains again and
+keeps its old rows on screen until it is done.
+
 A tick also drops rows it can tell were deleted. A held row page one no longer
 lists is dropped when it sits above the last held row page one still lists, or
 anywhere when page one is the whole list and every page has been read. Rows

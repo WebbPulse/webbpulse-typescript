@@ -554,6 +554,117 @@ describe('usePagedList refetchInterval', () => {
     expect(result.current.hasMore).toBe(false);
   });
 
+  it('starts again from page one when a tick shares no row with the rows held', async () => {
+    const server: Server = {
+      head: [row('e'), row('f')],
+      tail: [[row('g')]],
+      failHead: false,
+    };
+    const { result } = renderHook(() =>
+      usePagedList({
+        fetchPage: serverFetcher(server),
+        queryKey: 'rows-gap',
+        refetchInterval: 1000,
+        getKey,
+      })
+    );
+    await settle();
+    act(() => {
+      result.current.fetchNext();
+    });
+    await settle();
+    expect(result.current.items).toEqual([row('e'), row('f'), row('g')]);
+    expect(result.current.hasMore).toBe(false);
+
+    server.head = [row('a'), row('b')];
+    server.tail = [[row('c'), row('d')], [row('e'), row('f')], [row('g')]];
+    await advance(1000);
+    expect(result.current.items).toEqual([row('a'), row('b')]);
+    expect(result.current.hasMore).toBe(true);
+    expect(result.current.pageCount).toBe(1);
+
+    for (let page = 0; page < 3; page += 1) {
+      act(() => {
+        result.current.fetchNext();
+      });
+      await settle();
+    }
+    expect(result.current.items?.map(getKey).join('')).toBe('abcdefg');
+    expect(result.current.hasMore).toBe(false);
+  });
+
+  it('throws away a page in flight when a tick starts the list again', async () => {
+    let head: CursorPage<Row> = { items: [row('c')], nextCursor: 'old' };
+    let landOld: (page: CursorPage<Row>) => void = () => undefined;
+    const signals: AbortSignal[] = [];
+    const fetchPage = (
+      cursor: string | undefined,
+      { signal }: PageFetchContext
+    ): Promise<CursorPage<Row>> => {
+      if (cursor === undefined) {
+        return Promise.resolve(head);
+      }
+      if (cursor === 'old') {
+        signals.push(signal);
+        return new Promise((resolve) => {
+          landOld = resolve;
+        });
+      }
+      return Promise.resolve({ items: [row('b')], nextCursor: null });
+    };
+    const { result } = renderHook(() =>
+      usePagedList({
+        fetchPage,
+        queryKey: 'rows-gap-in-flight',
+        refetchInterval: 1000,
+        getKey,
+      })
+    );
+    await settle();
+    act(() => {
+      result.current.fetchNext();
+    });
+    await settle();
+    expect(result.current.isFetchingNext).toBe(true);
+
+    head = { items: [row('a')], nextCursor: 'new' };
+    await advance(1000);
+    expect(signals[0]?.aborted).toBe(true);
+    expect(result.current.isFetchingNext).toBe(false);
+    landOld({ items: [row('d')], nextCursor: null });
+    await settle();
+    expect(result.current.items).toEqual([row('a')]);
+    expect(result.current.hasMore).toBe(true);
+
+    act(() => {
+      result.current.fetchNext();
+    });
+    await settle();
+    expect(result.current.items).toEqual([row('a'), row('b')]);
+    expect(result.current.hasMore).toBe(false);
+  });
+
+  it('has more when an empty list gains more than a page between ticks', async () => {
+    const server: Server = { head: [], tail: [], failHead: false };
+    const { result } = renderHook(() =>
+      usePagedList({
+        fetchPage: serverFetcher(server),
+        queryKey: 'rows-gap-empty',
+        refetchInterval: 1000,
+        getKey,
+      })
+    );
+    await settle();
+    expect(result.current.items).toEqual([]);
+    expect(result.current.hasMore).toBe(false);
+
+    server.head = [row('a')];
+    server.tail = [[row('b')]];
+    await advance(1000);
+    expect(result.current.items).toEqual([row('a')]);
+    expect(result.current.hasMore).toBe(true);
+  });
+
   it('pauses while the document is hidden and resumes when it is visible', async () => {
     const server: Server = { head: [row('b')], tail: [], failHead: false };
     const fetchPage = serverFetcher(server);
@@ -711,7 +822,7 @@ describe('usePagedList refetchInterval', () => {
     expect(result.current.items).toEqual([row('a')]);
   });
 
-  it('keeps every row when page one shares none with the rows held', async () => {
+  it('keeps rows pushed off page one within reach when it shares none with the rows held', async () => {
     const server: Server = {
       head: [row('a'), row('b')],
       tail: [[row('c')]],
@@ -729,7 +840,13 @@ describe('usePagedList refetchInterval', () => {
     await settle();
 
     server.head = [row('x'), row('y')];
+    server.tail = [[row('a'), row('b')], [row('c')]];
     await advance(1000);
+    expect(result.current.hasMore).toBe(true);
+    act(() => {
+      result.current.fetchNext();
+    });
+    await settle();
     expect(result.current.items).toEqual([
       row('x'),
       row('y'),
@@ -1000,6 +1117,33 @@ describe('useAllPages refetchInterval', () => {
     await settle();
     expect(fetchPage).toHaveBeenCalledTimes(3);
     expect(result.current.items).toEqual([row('a'), row('b', 2), row('c')]);
+  });
+
+  it('drains again when a tick shares no row with the rows held', async () => {
+    const server: Server = {
+      head: [row('d')],
+      tail: [[row('e')]],
+      failHead: false,
+    };
+    const fetchPage = serverFetcher(server);
+    const { result } = renderHook(() =>
+      useAllPages({
+        reason: 'export',
+        fetchPage,
+        queryKey: 'drain-gap',
+        refetchInterval: 1000,
+        getKey,
+      })
+    );
+    await settle();
+    expect(result.current.items).toEqual([row('d'), row('e')]);
+
+    server.head = [row('a')];
+    server.tail = [[row('b')], [row('c')], [row('d')], [row('e')]];
+    await advance(1000);
+    await settle();
+    expect(result.current.items?.map(getKey).join('')).toBe('abcde');
+    expect(result.current.isLoading).toBe(false);
   });
 
   it('requires getKey with refetchInterval at type level', () => {
