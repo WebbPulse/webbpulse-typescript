@@ -1584,10 +1584,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * @returns The new access token and the user and boot data the body
    *   embedded, still unparsed.
    * @throws AuthSessionEndedError when the session could not be refreshed or was
-   *   still to be signed out, or the failure itself while a mid-session refresh waits to run again.
-   * @throws RefreshDeferredError when the server asked a startup refresh to wait.
-   * @throws RefreshOvertakenError when a sign-in or sign-out happened while the
-   *   refresh ran, whose answer then says nothing about the current session.
+   *   still to be signed out, or the failure itself while a mid-session refresh
+   *   waits to run again.
    */
   private async performRefresh(opts: {
     startup: boolean;

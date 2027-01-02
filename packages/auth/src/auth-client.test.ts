@@ -1069,14 +1069,18 @@ describe('AuthClient sessionEnded', () => {
   });
 
   it('is cleared by a later successful initialize', async () => {
+    const answers = [
+      jsonResponse({ access_token: A2, expires_in: 600 }),
+      new Response(null, { status: 401 }),
+    ];
     const fetchMock = routedFetch({
-      '/api/auth/logout': () => new Response(null, { status: 204 }),
       '/api/auth/refresh': () =>
-        jsonResponse({ access_token: A2, expires_in: 600 }),
+        answers.shift() ?? jsonResponse({ access_token: A2, expires_in: 600 }),
     });
     const auth = authWith(fetchMock);
 
-    await auth.logout();
+    await auth.initialize();
+    await auth.refresh();
     expect(auth.getState().sessionEnded).not.toBeNull();
 
     await auth.initialize();

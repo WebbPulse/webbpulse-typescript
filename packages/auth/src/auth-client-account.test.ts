@@ -310,7 +310,8 @@ describe('AuthClient account', () => {
 
   it('forgets the account on a sign-out', async () => {
     const { fetch } = server({
-      [REFRESH]: (call) => session(call === 0 ? 'ann' : 'ben'),
+      [REFRESH]: () => session('ann'),
+      [LOGIN]: () => session('ben'),
       [LOGOUT]: () => json({}),
     });
     const auth = authOver(fetch);
@@ -318,7 +319,7 @@ describe('AuthClient account', () => {
     await auth.logout();
     expect(auth.getAccountId()).toBeNull();
 
-    await auth.initialize();
+    await auth.login(CREDENTIALS);
     expect(auth.getAccountId()).toBe('ben');
   });
 
