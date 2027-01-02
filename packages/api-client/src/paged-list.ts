@@ -793,8 +793,9 @@ export function usePagedListState<T>(
     const snapshot = reloaded
       ? undefined
       : readSnapshot<T>(serializedKey, drainAll);
+    const next = initialState<T>(serializedKey, true, snapshot);
+    stateRef.current = next;
     setStored((previous) => {
-      const next = initialState<T>(serializedKey, true, snapshot);
       return reloaded && previous.key === serializedKey
         ? { ...next, count: previous.count }
         : next;
@@ -942,7 +943,7 @@ export function usePagedListState<T>(
     ) {
       controller.current?.abort();
       controller.current = undefined;
-      setStored({
+      const restarted: PagedState<T> = {
         key: head.key,
         status: 'idle',
         items: head.items,
@@ -952,7 +953,9 @@ export function usePagedListState<T>(
         failedRead: null,
         pageCount: 1,
         count: head.count,
-      });
+      };
+      stateRef.current = restarted;
+      setStored(restarted);
       return;
     }
     setStored((previous) => {
@@ -1025,7 +1028,8 @@ export function usePagedListState<T>(
  * fresh rows are merged in by `getKey` without touching later pages, the
  * cursor or `hasMore`. A fresh page one that shares no row with the rows held
  * starts the list again from itself instead. A tick never reads past page one,
- * and one in flight is aborted when the key changes, the list reloads or the hook unmounts.
+ * and one in flight is aborted when the key changes, the list reloads or the
+ * hook unmounts.
  *
  * @param options - The page fetcher, the list's key, whether it is enabled,
  *   the cache's freshness and lifetime, the auth provider, and the optional

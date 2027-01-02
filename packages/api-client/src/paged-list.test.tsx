@@ -644,6 +644,52 @@ describe('usePagedList refetchInterval', () => {
     expect(result.current.hasMore).toBe(false);
   });
 
+  it('finishes a reload that starts as a tick finds a gap', async () => {
+    let landTick: (page: CursorPage<Row>) => void = () => undefined;
+    let landReload: (page: CursorPage<Row>) => void = () => undefined;
+    const signals: AbortSignal[] = [];
+    const fetchPage = (
+      _cursor: string | undefined,
+      { signal }: PageFetchContext
+    ): Promise<CursorPage<Row>> => {
+      signals.push(signal);
+      if (signals.length === 1) {
+        return Promise.resolve({ items: [row('c')], nextCursor: null });
+      }
+      return new Promise((resolve) => {
+        if (signals.length === 2) {
+          landTick = resolve;
+        } else {
+          landReload = resolve;
+        }
+      });
+    };
+    const { result } = renderHook(() =>
+      usePagedList({
+        fetchPage,
+        queryKey: 'rows-gap-reload',
+        refetchInterval: 1000,
+        getKey,
+      })
+    );
+    await settle();
+    await advance(1000);
+    expect(signals).toHaveLength(2);
+
+    await act(async () => {
+      landTick({ items: [row('b')], nextCursor: null });
+      invalidateQueries('rows-gap-reload');
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await settle();
+    expect(signals).toHaveLength(3);
+    expect(signals[2]?.aborted).toBe(false);
+    landReload({ items: [row('a')], nextCursor: null });
+    await settle();
+    expect(result.current.items).toEqual([row('a')]);
+    expect(result.current.isLoading).toBe(false);
+  });
+
   it('has more when an empty list gains more than a page between ticks', async () => {
     const server: Server = { head: [], tail: [], failHead: false };
     const { result } = renderHook(() =>
@@ -1141,6 +1187,58 @@ describe('useAllPages refetchInterval', () => {
     server.head = [row('a')];
     server.tail = [[row('b')], [row('c')], [row('d')], [row('e')]];
     await advance(1000);
+    await settle();
+    expect(result.current.items?.map(getKey).join('')).toBe('abcde');
+    expect(result.current.isLoading).toBe(false);
+  });
+
+  it('drains again when a page lands together with a tick that finds a gap', async () => {
+    let landTick: (page: CursorPage<Row>) => void = () => undefined;
+    let landOld: (page: CursorPage<Row>) => void = () => undefined;
+    let headReadCount = 0;
+    const fetchPage = (
+      cursor: string | undefined
+    ): Promise<CursorPage<Row>> => {
+      if (cursor === undefined) {
+        headReadCount += 1;
+        return headReadCount === 1
+          ? Promise.resolve({ items: [row('c')], nextCursor: 'old' })
+          : new Promise((resolve) => {
+              landTick = resolve;
+            });
+      }
+      if (cursor === 'old') {
+        return new Promise((resolve) => {
+          landOld = resolve;
+        });
+      }
+      return Promise.resolve(
+        cursor === 'old-2'
+          ? { items: [row('e')], nextCursor: null }
+          : {
+              items: ['b', 'c', 'd', 'e'].map((id) => row(id)),
+              nextCursor: null,
+            }
+      );
+    };
+    const { result } = renderHook(() =>
+      useAllPages({
+        reason: 'export',
+        fetchPage,
+        queryKey: 'drain-gap-together',
+        refetchInterval: 1000,
+        getKey,
+      })
+    );
+    await settle();
+    await advance(1000);
+    expect(headReadCount).toBe(2);
+
+    await act(async () => {
+      landOld({ items: [row('d')], nextCursor: 'old-2' });
+      landTick({ items: [row('a')], nextCursor: 'new' });
+      await vi.advanceTimersByTimeAsync(0);
+    });
     await settle();
     expect(result.current.items?.map(getKey).join('')).toBe('abcde');
     expect(result.current.isLoading).toBe(false);
