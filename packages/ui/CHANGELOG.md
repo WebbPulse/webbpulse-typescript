@@ -1,5 +1,11 @@
 # @webbpulse/ui
 
+## 0.9.1
+
+### Patch Changes
+
+- 4f890a5: A `Dialog` or `ConfirmDialog` opened from a `MenuItem` returns focus to the control that opened the menu when it closes, instead of leaving it on the page body.
+
 ## 0.9.0
 
 ### Minor Changes
