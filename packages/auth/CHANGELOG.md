@@ -1,5 +1,12 @@
 # @webbpulse/auth
 
+## 0.47.0
+
+### Minor Changes
+
+- 2c66d46: Keep the session when the refresh endpoint answers 429 or 503. The refresh runs again after `Retry-After`, no other refresh is sent meanwhile, and a held token is still dropped at its expiry. On a page load the status stays `loading` for the whole wait, and the new `retryAt` in the auth state says when the next try runs. That wait can last up to an hour, so an application that shows a spinner or hides its sign-in page while `loading` needs a view for `retryAt` that offers a way to sign in. Signing in by hand ends the wait. A 401 ends the session as before. Code that builds an `AuthState` by hand needs the new `retryAt: null` field. A product needs webbpulse-python 0.265.0 or later running in production before it takes this version.
+- 2c66d46: `AuthClient.logout()` resolves to `confirmed`, `partial` or `unconfirmed`, and the auth state has a new `signOutUnconfirmed` field, so an application can say when the server has not confirmed a sign-out. An unconfirmed sign-out is finished on the next page load, for this device's session only even after `logout({ everywhere: true })`, and repeated from the same page only when the server answers 503 with `SIGN_OUT_INCOMPLETE`. No refresh is sent after a sign-out until someone signs in or the page reloads. Code that builds an `AuthState` by hand needs the new `signOutUnconfirmed: false` field, and a subclass that overrides `logout` must return the outcome. `SessionManager` is unchanged.
+
 ## 0.46.0
 
 ### Minor Changes
