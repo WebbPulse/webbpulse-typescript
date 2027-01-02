@@ -182,6 +182,7 @@ describe('AuthClient construction', () => {
       error: null,
       sessionEnded: null,
       pendingMfa: null,
+      retryAt: null,
       settled: false,
     });
   });
@@ -413,6 +414,7 @@ describe('AuthClient refresh failure', () => {
       hasAccessToken: false,
       error: null,
       pendingMfa: null,
+      retryAt: null,
       settled: true,
     });
     expect(seen.at(-1)?.status).toBe('anonymous');

@@ -266,9 +266,7 @@ describe('a refresh the server asks to wait while signed in', () => {
         error: null,
       });
       await api.get(NOTES);
-      expect(to(NOTES)[0]?.authorization).toBe(
-        `Bearer ${tokenFor('ann', 3)}`
-      );
+      expect(to(NOTES)[0]?.authorization).toBe(`Bearer ${tokenFor('ann', 3)}`);
       expect(onSessionEnded).not.toHaveBeenCalled();
     }
   );
