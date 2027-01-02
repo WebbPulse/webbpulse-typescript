@@ -36,6 +36,7 @@ export {
   type LoginOutcome,
   type MfaChallenge,
   type PasswordCredentials,
+  type SignOutOutcome,
   type SignUpOutcome,
   type TimerHandle,
   type TypedAuthClientOptions,

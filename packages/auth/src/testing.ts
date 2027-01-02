@@ -8,7 +8,11 @@
  */
 
 import { createElement, type ReactNode } from 'react';
-import { AuthClient, type AuthState } from './auth-client.js';
+import {
+  AuthClient,
+  type AuthState,
+  type SignOutOutcome,
+} from './auth-client.js';
 import { AuthProvider, type AuthProviderProps } from './react.js';
 import { STUB_ACCESS_TOKEN } from './testing-fetch.js';
 
@@ -64,6 +68,7 @@ export function stubAuthState<TUser>(
     pendingMfa: null,
     settled: true,
     retryAt: null,
+    signOutUnconfirmed: false,
   };
   if (session === 'signed-out') {
     return base;
@@ -200,11 +205,11 @@ export class StubAuthClient<TUser> extends AuthClient<TUser> {
   /**
    * Signs the stub out without a request.
    *
-   * @returns A promise that settles once the stub is signed out.
+   * @returns `confirmed`, once the stub is signed out.
    */
-  override logout(): Promise<void> {
+  override logout(): Promise<SignOutOutcome> {
     this.moveTo('signed-out');
-    return Promise.resolve();
+    return Promise.resolve('confirmed');
   }
 
   /** Drops every subscriber. */

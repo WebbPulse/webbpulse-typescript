@@ -77,3 +77,19 @@ export function readSubject(token: string | null): string | null {
   const value = decodeJwtClaims(token)?.['sub'];
   return typeof value === 'string' && value !== '' ? value : null;
 }
+
+/**
+ * The `sid` claim of a JWT, the id of the session the token belongs to, or null
+ * when the token does not decode or carries no non-empty string `sid`. The id
+ * has no format a client may rely on.
+ *
+ * @param token - The JWT, or null.
+ * @returns The session id, or null.
+ */
+export function readSessionId(token: string | null): string | null {
+  if (token === null || token === '') {
+    return null;
+  }
+  const value = decodeJwtClaims(token)?.['sid'];
+  return typeof value === 'string' && value !== '' ? value : null;
+}

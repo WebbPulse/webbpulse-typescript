@@ -23,6 +23,7 @@ function stubClient(initial: Partial<AuthState<unknown>>): {
     sessionEnded: null,
     pendingMfa: null,
     retryAt: null,
+    signOutUnconfirmed: false,
     settled: false,
     ...initial,
   };

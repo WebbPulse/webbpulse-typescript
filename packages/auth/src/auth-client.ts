@@ -9,11 +9,14 @@
 import {
   ApiError,
   ApiNetworkError,
+  ApiTimeoutError,
   createApiClient,
+  getWebbPulseError,
   parseResponse,
   subscribeToNetworkRecovery,
   type ApiClient,
   type ApiClientOptions,
+  type ApiResponse,
   type ResponseParser,
 } from '@webbpulse/api-client';
 
@@ -107,7 +110,16 @@ import {
   type PasskeyStepUpOutcome,
   type WebAuthnAdapter,
 } from './passkeys.js';
-import { readAuthTime, readSubject } from './token-claims.js';
+import {
+  canLockSignOut,
+  clearOwedSignOut,
+  holdLockForSignIn,
+  readOwedSignOut,
+  saveOwedSignOut,
+  withSignOutLock,
+  type OwedSignOut,
+} from './owed-sign-out.js';
+import { readAuthTime, readSessionId, readSubject } from './token-claims.js';
 import { currentLocation, currentNavigator, readField } from './guards.js';
 
 /** Status of the session, as a single field. */
@@ -157,7 +169,21 @@ export interface AuthState<TUser> {
    * yet, which is neither signed in nor signed out.
    */
   retryAt: number | null;
+  /**
+   * Whether the last sign-out on this device is not confirmed by the server, so
+   * its session may still be open there. Show that instead of "signed out".
+   */
+  signOutUnconfirmed: boolean;
 }
+
+/**
+ * What the server said about a sign-out. The client is signed out either way.
+ *
+ * - `confirmed`: everything asked for was ended.
+ * - `partial`: this session was ended, but not every other one was.
+ * - `unconfirmed`: the session may still be open on the server.
+ */
+export type SignOutOutcome = 'confirmed' | 'partial' | 'unconfirmed';
 
 /** What the server returns when a login needs a second factor. */
 export interface MfaChallenge {
@@ -836,6 +862,61 @@ class RefreshDeferredError extends Error {
   }
 }
 
+/** The server's code for a sign-out that may be sent again. */
+const SIGN_OUT_INCOMPLETE = 'SIGN_OUT_INCOMPLETE';
+
+/** The least wait before each repeat of a sign-out, in milliseconds. */
+const SIGN_OUT_REPEAT_MS: readonly number[] = [5_000, 20_000, 60_000];
+
+/** The longest `Retry-After` a repeat of a sign-out waits out. */
+const MAX_SIGN_OUT_WAIT_MS = 600_000;
+
+/** What one sign-out request came back with. */
+type SignOutAnswer =
+  | { kind: 'confirmed' | 'partial' }
+  | {
+      kind: 'failed';
+      /** Whether the request was abandoned here rather than refused. */
+      aborted: boolean;
+      /** Whether the server said the same request may be sent again. */
+      repeatable: boolean;
+      /** The wait the server asked for, in milliseconds. */
+      waitMs: number;
+    };
+
+/**
+ * Whether a request was abandoned by this page rather than failed.
+ *
+ * @param error - What the request failed with.
+ * @returns True for an abort other than the client's own timeout.
+ */
+function isAborted(error: unknown): boolean {
+  if (error instanceof ApiTimeoutError) {
+    return error.timeoutMs === undefined;
+  }
+  const cause = error instanceof ApiNetworkError ? error.cause : error;
+  return cause instanceof Error && cause.name === 'AbortError';
+}
+
+/**
+ * Classifies a failed sign-out request.
+ *
+ * @param error - What the request failed with.
+ * @returns The failure.
+ */
+function signOutFailure(error: unknown): SignOutAnswer {
+  return {
+    kind: 'failed',
+    aborted: isAborted(error),
+    repeatable:
+      error instanceof ApiError &&
+      error.status === 503 &&
+      getWebbPulseError(error).errorCode === SIGN_OUT_INCOMPLETE,
+    waitMs:
+      error instanceof ApiError ? (error.retryAfterSeconds ?? 0) * 1000 : 0,
+  };
+}
+
 /** The longest `Retry-After` a refresh waits out before it tries again. */
 const MAX_REFRESH_WAIT_MS = 3_600_000;
 
@@ -908,6 +989,16 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * that expired.
    */
   private accountId: string | null = null;
+  /** The last session id seen on a token of the current session. */
+  private sessionId: string | null = null;
+  /** Whether a sign-out ended the session, after which no refresh is sent. */
+  private signedOut = false;
+  /** The token an owed sign-out is repeated with. Never used for anything else. */
+  private owedToken: string | null = null;
+  /** The wait before an owed sign-out is repeated. */
+  private owedTimer: TimerHandle | null = null;
+  /** Stops the owed sign-out being sent. */
+  private owedRequest: AbortController | null = null;
   /** The ending recorded when a different account took the session over. */
   private accountChange: AuthSessionEndedError | null = null;
   /** Counts sign-ins and sign-outs, so a refresh can tell one overtook it. */
@@ -924,6 +1015,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     pendingMfa: null,
     settled: false,
     retryAt: null,
+    signOutUnconfirmed: false,
   };
 
   constructor(options: AuthClientOptions<TUser>) {
@@ -1091,6 +1183,9 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    *   is refused, leaving the client signed out.
    */
   private adoptSignIn(token: string, expiresIn: number | undefined): void {
+    this.forgetOwedSignOut();
+    this.signedOut = false;
+    this.sessionId = null;
     if (readSubject(token) === null) {
       const refused = accountUnknownError();
       const hadSession = this.accessToken !== null;
@@ -1127,6 +1222,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
       throw accountUnknownError();
     }
     this.accountId = accountId;
+    this.sessionId = readSessionId(token) ?? this.sessionId;
     if (this.accountChannel === null && !this.disposed) {
       this.accountChannel = openAccountChannel(
         this.client.baseUrl,
@@ -1154,6 +1250,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     });
     this.accountChange = ended;
     this.accountId = null;
+    this.sessionId = null;
     this.endSession(ended, { notify: true, recordError: false });
     return ended;
   }
@@ -1345,6 +1442,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     this.disposed = true;
     this.cancelProactiveRefresh();
     this.cancelRetryHold();
+    this.cancelOwedRepeat();
     this.accountChannel?.close();
     this.accountChannel = null;
     this.listeners.clear();
@@ -1360,20 +1458,27 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * the server asks it to wait the status stays `loading`, with the next try in
    * `retryAt`, until a refresh answers or someone signs in.
    *
+   * When an earlier sign-out is still unconfirmed, a refresh that answers with
+   * that session ends it instead of signing in, and a refresh that cannot be
+   * answered leaves the page signed out while it is retried. After a sign-out on
+   * this page it does nothing.
+   *
    * @returns The signed-in user, or null.
    */
   async initialize(): Promise<TUser | null> {
     if (this.initializePromise !== null) {
       return this.initializePromise;
     }
-    if (this.accountChange !== null) {
+    if (this.accountChange !== null || this.signedOut) {
       return null;
     }
     if (this.refreshPaused) {
       return this.state.user;
     }
     const run = async (): Promise<TUser | null> => {
-      this.setState({ status: 'loading', error: null });
+      if (!this.state.signOutUnconfirmed) {
+        this.setState({ status: 'loading', error: null });
+      }
       try {
         const outcome = await this.refreshAtStartup();
         return await this.settleAuthenticated(
@@ -1387,8 +1492,12 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
         }
         const cause =
           error instanceof AuthSessionEndedError ? error.cause : undefined;
-        if (cause instanceof ApiNetworkError && !this.disposed) {
-          this.waitToRetry(null, () => {
+        const requestedMs = requestedWaitMs(cause);
+        if (
+          (cause instanceof ApiNetworkError || requestedMs !== null) &&
+          !this.disposed
+        ) {
+          this.waitToRetry(requestedMs, () => {
             if (
               this.state.status === 'anonymous' &&
               this.state.pendingMfa === null &&
@@ -1437,7 +1546,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * rather than starting a second rotation. Resolves to null when the session is
    * gone rather than rejecting, and when a different account holds the session.
    * While the server has asked refreshes to wait it resolves to null without a
-   * request, and the session stays.
+   * request, and the session stays. After a sign-out it resolves to null without
+   * a request.
    *
    * @returns The new access token, or null when the session has ended.
    */
@@ -1445,7 +1555,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     if (this.refreshInFlight !== null) {
       return this.refreshInFlight;
     }
-    if (this.refreshPaused) {
+    if (this.refreshPaused || this.signedOut) {
       return null;
     }
     const accountId = this.accountId;
@@ -1473,8 +1583,8 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * @param opts - Whether this is the startup refresh.
    * @returns The new access token and the user and boot data the body
    *   embedded, still unparsed.
-   * @throws AuthSessionEndedError when the session could not be refreshed, or
-   *   the failure itself while a mid-session refresh waits to run again.
+   * @throws AuthSessionEndedError when the session could not be refreshed or was
+   *   still to be signed out, or the failure itself while a mid-session refresh waits to run again.
    * @throws RefreshDeferredError when the server asked a startup refresh to wait.
    * @throws RefreshOvertakenError when a sign-in or sign-out happened while the
    *   refresh ran, whose answer then says nothing about the current session.
@@ -1499,26 +1609,37 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
           reason: 'refresh-failed',
         });
       }
-      const expiresIn =
-        typeof response.data.expires_in === 'number'
-          ? response.data.expires_in
-          : undefined;
-      this.adoptRenewal(token, expiresIn);
-      if (this.holdingSession) {
-        this.holdingSession = false;
-        this.setState({ hasAccessToken: true, error: null });
+      if (await this.mayAdopt(token, epoch, opts.startup)) {
+        const expiresIn =
+          typeof response.data.expires_in === 'number'
+            ? response.data.expires_in
+            : undefined;
+        this.adoptRenewal(token, expiresIn);
+        if (this.holdingSession) {
+          this.holdingSession = false;
+          this.setState({ hasAccessToken: true, error: null });
+        }
+        return {
+          token,
+          user: response.data.user,
+          boot: response.data.boot,
+          epoch,
+        };
       }
-      return {
-        token,
-        user: response.data.user,
-        boot: response.data.boot,
-        epoch,
-      };
     } catch (error) {
+      if (this.signedOut && error instanceof AuthSessionEndedError) {
+        throw error;
+      }
       this.assertNotOvertaken(epoch);
+      if (error instanceof ApiError && error.isUnauthorized) {
+        this.forgetOwedSignOut();
+      }
+      const owed = readOwedSignOut(this.client.baseUrl) !== null;
       const requestedMs = requestedWaitMs(error);
       if (opts.startup) {
-        if (requestedMs !== null && !this.disposed) {
+        if (owed) {
+          this.setState({ signOutUnconfirmed: true });
+        } else if (requestedMs !== null && !this.disposed) {
           throw new RefreshDeferredError(requestedMs);
         }
       } else if (
@@ -1550,6 +1671,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
       });
       throw ended;
     }
+    return this.performRefresh(opts);
   }
 
   /**
@@ -1562,7 +1684,9 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     if (this.accessToken !== null) {
       return 'authenticated';
     }
-    return this.initializePromise === null ? 'anonymous' : 'loading';
+    return this.initializePromise === null || this.state.signOutUnconfirmed
+      ? 'anonymous'
+      : 'loading';
   }
 
   /**
@@ -1611,6 +1735,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
     if (error.reason === 'logged-out' || error.reason === 'account-unknown') {
       this.sessionEpoch += 1;
       this.accountId = null;
+      this.sessionId = null;
     }
     this.setState({
       status: 'anonymous',
@@ -1659,10 +1784,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
    * @returns The sign-up outcome.
    */
   async signUp(body: Record<string, unknown>): Promise<SignUpOutcome<TUser>> {
-    const response = await this.client.post(this.paths.register, body, {
-      parse: parseTokenResponse,
-      retries: 0,
-    });
+    const response = await this.postSignIn(this.paths.register, body);
     const data = response.data;
     const token = data.access_token;
     if (typeof token !== 'string' || token === '') {
@@ -2215,32 +2337,270 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
   }
 
   /**
-   * Signs out. Calls the backend, which revokes the whole refresh family and
-   * clears the cookie, then clears memory whether or not the call succeeded, and
-   * fires `onSessionEnded` exactly once. After a change of account nothing is
-   * sent, since the cookie then belongs to the other account's session.
+   * Signs out. Asks the backend to end the session and clear the cookie, then
+   * clears memory whether or not it could, and fires `onSessionEnded` exactly
+   * once. No refresh is sent afterwards until a sign-in or a reload. After a
+   * change of account nothing is sent, since the cookie then belongs to the other
+   * account's session.
+   *
+   * A sign-out the server did not confirm is remembered on this device by its
+   * session id, and the next page load ends that session instead of restoring it.
+   * Only when the server answers that the same request may be sent again is it
+   * repeated from this page, a few times and only where Web Locks keep it apart
+   * from a sign-in in another tab.
+   *
+   * @param options - Whether to end every session of the account.
+   * @returns What the server said, without waiting for a repeat.
    */
-  async logout(options: { everywhere?: boolean } = {}): Promise<void> {
-    const path =
-      options.everywhere === true ? this.paths.logoutAll : this.paths.logout;
-    const headers = this.authorizationHeader();
+  async logout(
+    options: { everywhere?: boolean } = {}
+  ): Promise<SignOutOutcome> {
+    const everywhere = options.everywhere === true;
+    const token = this.accessToken ?? this.owedToken;
+    const sessionId = readSessionId(token) ?? this.sessionId;
     this.cancelRetryHold();
+    this.cancelOwedRepeat();
     this.setState({ status: 'loading', error: null });
+    const answer: SignOutAnswer | null =
+      this.accountChange === null
+        ? await this.sendSignOut(
+            everywhere ? this.paths.logoutAll : this.paths.logout,
+            token
+          )
+        : null;
+    const outcome: SignOutOutcome =
+      answer === null || answer.kind === 'failed' ? 'unconfirmed' : answer.kind;
+    if (answer !== null && answer.kind !== 'failed') {
+      clearOwedSignOut(this.client.baseUrl);
+    } else if (answer !== null && !answer.aborted && sessionId !== null) {
+      saveOwedSignOut(this.client.baseUrl, {
+        sessionId,
+        requestedAt: Date.now(),
+        repeatable: answer.repeatable,
+      });
+    }
+    this.signedOut = true;
+    this.setState({ signOutUnconfirmed: outcome === 'unconfirmed' });
+    this.endSession(
+      new AuthSessionEndedError({
+        message: 'Signed out.',
+        reason: 'logged-out',
+      }),
+      { notify: true, recordError: false }
+    );
+    if (answer?.kind === 'failed' && answer.repeatable && !everywhere) {
+      this.repeatSignOut(token, answer.waitMs, 0);
+    }
+    return outcome;
+  }
+
+  /**
+   * Sends one sign-out request.
+   *
+   * @param path - The sign-out route.
+   * @param token - The token naming the session, or null for none.
+   * @param signal - Abandons the request.
+   * @returns What came back. It never rejects.
+   */
+  private async sendSignOut(
+    path: string,
+    token: string | null,
+    signal?: AbortSignal
+  ): Promise<SignOutAnswer> {
     try {
-      if (this.accountChange === null) {
-        await this.client
-          .post(path, undefined, { retries: 0, headers })
-          .catch(() => undefined);
+      const response = await this.client.post(path, undefined, {
+        retries: 0,
+        headers: token === null ? {} : { authorization: `Bearer ${token}` },
+        ...(signal === undefined ? {} : { signal }),
+      });
+      return {
+        kind:
+          readField(response.data, 'partial') === true
+            ? 'partial'
+            : 'confirmed',
+      };
+    } catch (error) {
+      return signOutFailure(error);
+    }
+  }
+
+  /**
+   * Sends the sign-out this device still owes, holding the lock a sign-in takes
+   * over. The marker is read again just before sending.
+   *
+   * @param token - A token of the session to end.
+   * @param needsLock - Whether to send nothing where the lock cannot be had.
+   * @param accept - Whether the marker still asks for this request.
+   * @returns What came back, or null when nothing was sent because the marker is
+   *   gone or has changed.
+   */
+  private async sendOwedSignOut(
+    token: string,
+    needsLock: boolean,
+    accept: (owed: OwedSignOut) => boolean
+  ): Promise<SignOutAnswer | null> {
+    const baseUrl = this.client.baseUrl;
+    const request = new AbortController();
+    this.owedRequest = request;
+    const answer = await withSignOutLock(baseUrl, needsLock, async (signal) => {
+      signal.addEventListener('abort', () => {
+        request.abort();
+      });
+      const owed = readOwedSignOut(baseUrl);
+      if (owed === null || request.signal.aborted || !accept(owed)) {
+        return null;
       }
-    } finally {
-      this.endSession(
-        new AuthSessionEndedError({
+      const sent = await this.sendSignOut(
+        this.paths.logout,
+        token,
+        request.signal
+      );
+      if (sent.kind !== 'failed') {
+        clearOwedSignOut(baseUrl);
+      } else if (sent.repeatable && !owed.repeatable) {
+        saveOwedSignOut(baseUrl, { ...owed, repeatable: true });
+      }
+      return sent;
+    });
+    if (this.owedRequest === request) {
+      this.owedRequest = null;
+    }
+    return answer;
+  }
+
+  /**
+   * Sends an incomplete sign-out again after a wait, with the same token. It
+   * stops once the server confirms it, a sign-in succeeds in any tab, the page
+   * goes away or the few tries are used. It never starts without Web Locks.
+   *
+   * @param token - The token of the session to end, or null for none.
+   * @param waitMs - The wait the server asked for.
+   * @param attempt - How many repeats were sent before.
+   */
+  private repeatSignOut(
+    token: string | null,
+    waitMs: number,
+    attempt: number
+  ): void {
+    const leastMs = SIGN_OUT_REPEAT_MS[attempt];
+    const sessionId = readOwedSignOut(this.client.baseUrl)?.sessionId;
+    if (
+      token === null ||
+      leastMs === undefined ||
+      sessionId === undefined ||
+      waitMs > MAX_SIGN_OUT_WAIT_MS ||
+      this.disposed ||
+      !canLockSignOut()
+    ) {
+      this.owedToken = null;
+      return;
+    }
+    this.owedToken = token;
+    const send = async (): Promise<void> => {
+      this.owedTimer = null;
+      const answer = await this.sendOwedSignOut(
+        token,
+        true,
+        (owed) => owed.repeatable && owed.sessionId === sessionId
+      );
+      if (this.owedToken !== token) {
+        return;
+      }
+      if (answer?.kind === 'failed') {
+        this.repeatSignOut(token, answer.waitMs, attempt + 1);
+        return;
+      }
+      this.owedToken = null;
+      if (answer !== null) {
+        this.setState({ signOutUnconfirmed: false });
+      }
+    };
+    const setTimeoutImpl = this.options.setTimeoutImpl ?? setGlobalTimeout;
+    this.owedTimer = setTimeoutImpl(
+      () => {
+        void send();
+      },
+      Math.max(leastMs, waitMs)
+    );
+  }
+
+  /** Stops repeating an owed sign-out and drops the token it was sent with. */
+  private cancelOwedRepeat(): void {
+    this.owedToken = null;
+    this.owedRequest?.abort();
+    this.owedRequest = null;
+    if (this.owedTimer !== null) {
+      const clearTimeoutImpl =
+        this.options.clearTimeoutImpl ?? clearGlobalTimeout;
+      clearTimeoutImpl(this.owedTimer);
+      this.owedTimer = null;
+    }
+  }
+
+  /** Forgets an owed sign-out the browser's session no longer depends on. */
+  private forgetOwedSignOut(): void {
+    this.cancelOwedRepeat();
+    clearOwedSignOut(this.client.baseUrl);
+    if (this.state.signOutUnconfirmed) {
+      this.setState({ signOutUnconfirmed: false });
+    }
+  }
+
+  /**
+   * Checks a refreshed token against the sign-out this device still owes, before
+   * anything else sees it. A token of another session settles the matter. A token
+   * of the signed-out session, or one that names no session, is used once to end
+   * it and dropped.
+   *
+   * @param token - The refreshed token.
+   * @param epoch - The session epoch the refresh ran in.
+   * @param startup - Whether this is the startup refresh.
+   * @returns True to adopt the token, or false to refresh again because a sign-in
+   *   or another tab settled the sign-out first.
+   * @throws AuthSessionEndedError once the client is signed out.
+   * @throws RefreshOvertakenError when a sign-in happened meanwhile.
+   */
+  private async mayAdopt(
+    token: string,
+    epoch: number,
+    startup: boolean
+  ): Promise<boolean> {
+    const owed = readOwedSignOut(this.client.baseUrl);
+    if (owed === null) {
+      return true;
+    }
+    const sessionId = readSessionId(token);
+    if (sessionId !== null && sessionId !== owed.sessionId) {
+      this.forgetOwedSignOut();
+      return true;
+    }
+    const answer = await this.sendOwedSignOut(
+      token,
+      false,
+      (current) => current.sessionId === owed.sessionId
+    );
+    this.assertNotOvertaken(epoch);
+    if (answer === null) {
+      return false;
+    }
+    const unnamed = readSubject(token) === null;
+    const ended = unnamed
+      ? accountUnknownError()
+      : new AuthSessionEndedError({
           message: 'Signed out.',
           reason: 'logged-out',
-        }),
-        { notify: true, recordError: false }
-      );
+        });
+    this.signedOut = true;
+    this.setState({ signOutUnconfirmed: answer.kind === 'failed' });
+    this.endSession(ended, {
+      notify: !startup,
+      recordError: unnamed,
+      recordEnding: !startup,
+    });
+    if (answer.kind === 'failed' && answer.repeatable) {
+      this.repeatSignOut(token, answer.waitMs, 0);
     }
+    throw ended;
   }
 
   /**
@@ -2999,9 +3359,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
   ): Promise<DesktopHandoffExchangeOutcome<TUser>> {
     this.setState({ status: 'loading', error: null, pendingMfa: null });
     try {
-      const response = await this.client.post(path, body, {
-        parse: parseTokenResponse,
-        retries: 0,
+      const response = await this.postSignIn(path, body, {
         skipUnauthorizedHandling: true,
       });
       const data = response.data;
@@ -3238,6 +3596,30 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
   }
 
   /**
+   * Posts a sign-in, stopping an owed sign-out in any tab while it runs, so that
+   * neither clears the cookie the other relies on. The sign-in waits for nothing.
+   *
+   * @param path - The sign-in route.
+   * @param body - The request body.
+   * @param init - Whether to skip the client's 401 handling.
+   * @returns The response.
+   */
+  private postSignIn(
+    path: string,
+    body: unknown,
+    init: { skipUnauthorizedHandling?: boolean } = {}
+  ): Promise<ApiResponse<TokenResponseBody>> {
+    this.owedRequest?.abort();
+    const posted = this.client.post(path, body, {
+      parse: parseTokenResponse,
+      retries: 0,
+      ...init,
+    });
+    holdLockForSignIn(this.client.baseUrl, posted);
+    return posted;
+  }
+
+  /**
    * Posts to a route that answers with a token, an MFA challenge, or an error.
    * Shared by every login shaped call, so the MFA branch, the token adoption and
    * the error handling are written once. None of these routes retries.
@@ -3254,11 +3636,7 @@ export class AuthClient<TUser = unknown> implements AuthTokenProvider {
   ): Promise<LoginOutcome<TUser>> {
     this.setState({ status: 'loading', error: null, pendingMfa: null });
     try {
-      const response = await this.client.post(path, body, {
-        parse: parseTokenResponse,
-        retries: 0,
-        ...init,
-      });
+      const response = await this.postSignIn(path, body, init);
       const data = response.data;
 
       if (data.mfa_required === true) {

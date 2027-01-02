@@ -145,6 +145,30 @@ is not a sign-out.
   failed sign-in returns to `loading` and the wait goes on. A 401 ends the
   session as usual.
 
+### When the server does not confirm a sign-out
+
+`logout` always signs the client out and resolves to what the server said.
+
+- **`confirmed`** means everything asked for was ended, and **`partial`** that
+  this session was ended but `logout({ everywhere: true })` did not reach every
+  other one, so don't say "signed out everywhere".
+- **`unconfirmed`** means the request was refused, failed or got no answer, so
+  the session may still be open on the server. `signOutUnconfirmed` in the auth
+  state says the same for as long as it holds. Show "your sign-out is not
+  confirmed yet" rather than "signed out".
+- **The next page load finishes it.** The session id, and never a token or an
+  account, is kept in `localStorage` for up to 90 days. A refresh that answers
+  with that session ends it before `loadUser`, `bootData` or any state sees it. A
+  refresh that answers with another session, or with a 401, settles the matter.
+- **The same page repeats the request only when the server says it may**, with a
+  503 whose `error_code` is `SIGN_OUT_INCOMPLETE`. That happens at most three
+  times, never before `Retry-After`, and only where Web Locks keep it apart from
+  a sign-in in another tab. Signing in from any tab stops it.
+- **No refresh is sent after a sign-out** until someone signs in or the page
+  reloads.
+- **With storage blocked, or a token that carries no `sid`**, nothing is kept and
+  the outcome is the only sign.
+
 ## Which flag a route guard gates on
 
 `status` moves to `'loading'` for the duration of every session call, so a guard

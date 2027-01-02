@@ -19,6 +19,7 @@ function stubClient(waitForToken: () => Promise<string | null>): AnyAuthClient {
     sessionEnded: null,
     pendingMfa: null,
     retryAt: null,
+    signOutUnconfirmed: false,
     settled: true,
   };
   return {
